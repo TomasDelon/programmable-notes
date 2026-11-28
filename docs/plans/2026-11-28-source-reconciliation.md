@@ -61,9 +61,9 @@ transaction. A changed input discards the calculation and reconciles current dat
 ## Durable reconciliation sets
 
 Extend the existing private immutable Recovery store rather than create a parallel
-database or encode semantic roles into opaque identifiers. Proposed metadata schema 2
-adds an explicit reconciliation identity and role (base/local/external, with a
-separate terminal resolution record). The PNRECOVERY1 envelope remains version1;
+database or encode semantic roles into opaque identifiers. The unconnected native library metadata schema 2
+adds an explicit reconciliation identity and role (base/local/external). A separate
+terminal resolution record remains future work; no set is currently unpinned. The PNRECOVERY1 envelope remains version1;
 metadata schema distinguishes the extension. Legacy schema 1 records retain their
 exact serialization/digest and are never rewritten.
 
@@ -84,8 +84,20 @@ and restart. A legitimate partial set is incomplete, not corrupt; malformed or
 inconsistent manifests fail closed. Idempotent retry requires exact immutable
 metadata/source agreement plus a renewed sync/readback, not merely existence.
 
+The library-only `retain_reconciliation` method requires a writable Recovery
+handle. No registered command or application caller can invoke it yet. It returns
+local/base/external receipts in that order and stops on a non-durable receipt.
+Schema1 omission and digest compatibility are pinned by a pre-change 388-byte
+fixture, including a strict refusal of a present null extension. Native and
+independent witness decoders verify role source hashes/derived lineages; the
+frontend catalog validates historical metadata, deep-copies it and warns on
+partial/inconsistent sets. Native library tests model partial publication by
+retaining fixture roles outside the store; this is not crash/fsync-fault acceptance.
+
 Reuse descriptor-relative private-file checks, lock, no-replace publication,
-integrity, fsync/readback and existing 64-record/8 MiB quotas. Preflight the complete
+integrity, fsync/readback and existing 64-record/8 MiB committed-record quotas.
+The separately retained legacy recovered.mdx copy preserves ADR008 behavior; this
+is not a whole-directory byte cap. Preflight the complete
 set before creating records; retain partial publications on later failure. Write
 the pending local version first. Never delete existing records to fit a set or
 claim both versions durable after a partial/non-durable result. Retention runs

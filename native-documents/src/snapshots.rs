@@ -13,6 +13,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod reconciliation;
+pub use reconciliation::{
+    ReconciliationInput, ReconciliationManifest, ReconciliationMetadata, ReconciliationRole,
+    SourceIdentity,
+};
+
 pub const MAX_VERSIONS: usize = 5;
 pub const MAX_RECORDS: usize = 64;
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -39,6 +45,12 @@ pub struct Metadata {
     pub generation: u64,
     pub created_at_ms: u64,
     pub source_bytes: usize,
+    #[serde(
+        default,
+        deserialize_with = "reconciliation::deserialize_extension",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reconciliation: Option<ReconciliationMetadata>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,7 +302,7 @@ impl Recovery {
         let header: Header =
             serde_json::from_slice(&rest[..split]).map_err(|_| "Invalid recovery metadata")?;
         let m = &header.metadata;
-        if m.schema != 1
+        if !reconciliation::valid_metadata(m)
             || m.generation == 0
             || !valid_hex(&m.document_id, 32)
             || !valid_name(&m.name)
@@ -305,6 +317,9 @@ impl Recovery {
             std::str::from_utf8(&rest[split + 1..]).map_err(|_| "Recovery source is not UTF-8")?;
         if source.len() != m.source_bytes || digest(m, source)? != header.digest {
             return Err("Recovery integrity check failed".into());
+        }
+        if !reconciliation::valid_source(m, source) {
+            return Err("Recovery reconciliation source mismatch".into());
         }
         Ok((
             Snapshot {
@@ -361,6 +376,7 @@ impl Recovery {
                 });
             }
         }
+        reconciliation::validate_inventory(&mut inventory);
         if let Some(message) = &self.maintenance_warning {
             inventory.errors.push(RecordError {
                 file: String::new(),
@@ -379,6 +395,9 @@ impl Recovery {
         let mut current = "";
         let mut count = 0;
         for snapshot in &inventory.snapshots {
+            if reconciliation::protected(&inventory, &snapshot.metadata.document_id) {
+                continue;
+            }
             if current != snapshot.metadata.document_id {
                 current = &snapshot.metadata.document_id;
                 count = 0;
@@ -444,6 +463,11 @@ impl Recovery {
         if !record_name(file) {
             return Err("Invalid recovery record identifier".into());
         }
+        // An explicit removal must still work for a damaged legacy record.
+        // The validated filename supplies only its namespace, never a path.
+        if reconciliation::protected(&self.list()?, &file[..32]) {
+            return Err("Reconciliation records must remain together".into());
+        }
         private(&self.at(file, libc::O_RDONLY | libc::O_NONBLOCK, 0)?)?;
         self.unlink(file)?;
         self.directory.sync_all().map_err(|e| e.to_string())
@@ -458,6 +482,9 @@ impl Recovery {
             return Err("Invalid recovery input or source exceeds 500 KB".into());
         }
         let inventory = self.list()?;
+        if reconciliation::protected(&inventory, &input.document_id) {
+            return Err("Recovery lineage belongs to an immutable reconciliation set".into());
+        }
         if !inventory.errors.is_empty() {
             return Err("Recovery has damaged or ambiguous records; restore valid versions or explicitly remove damaged records first".into());
         }
@@ -504,6 +531,7 @@ impl Recovery {
                 .try_into()
                 .map_err(|_| "Invalid clock")?,
             source_bytes: input.source.len(),
+            reconciliation: None,
         };
         let id = digest(&metadata, &input.source)?;
         let header = serde_json::to_vec(&Header {
@@ -540,10 +568,11 @@ impl Recovery {
             .collect::<Result<Vec<_>, _>>()?
             .iter()
             .sum::<usize>();
-        if inventory.snapshots.len() + 1 > MAX_RECORDS + 1
-            || inventory.snapshots.len() + 1 - obsolete.len() > MAX_RECORDS
-            || used + bytes.len() - reclaimed > MAX_BYTES
-            || used + bytes.len() > MAX_BYTES + MAX_RECORD_BYTES
+        let (reserved_records, reserved_bytes) = reconciliation::reserved(&inventory)?;
+        if inventory.snapshots.len() + 1 + reserved_records > MAX_RECORDS + 1
+            || inventory.snapshots.len() + 1 + reserved_records - obsolete.len() > MAX_RECORDS
+            || used + bytes.len() + reserved_bytes - reclaimed > MAX_BYTES
+            || used + bytes.len() + reserved_bytes > MAX_BYTES + MAX_RECORD_BYTES
         {
             return Err("Recovery storage is full; previous snapshots retained".into());
         }

@@ -95,6 +95,24 @@ lint, strict TypeScript,1128units/100files,253tooling/0skips,165browser,9Pages a
 4local storage cases. This does not transfer installed Phase3 acceptance to merged
 writes or complete Phase4.
 
+The next unconnected Recovery library extension retains immutable schema2
+base/local/external roles with one shared manifest. Exact retries re-sync/read
+back; partial sets reserve missing roles plus a full terminal-record slot across
+restart and ordinary append. Protected namespaces cannot rotate or be removed
+individually. Historical schema1 bytes/digests remain unchanged; explicitly
+selected damaged legacy records remain removable. Strict native, historical
+frontend and external-witness decoders understand this extension. There is no new
+IPC command or product retention caller, no terminal writer/unpinning, and no
+installed reconciliation or new native fault-injection acceptance yet.
+
+Retention packet validation passed125native tests (seven reported ignores with
+prior accounting), native formatting/libraryClippy, and the full local check:
+1140units/101files,260tooling/0skips,165browser,9Pages,4local storage cases plus
+format/lint/strict TypeScript. Scoped independent reviews found no material issue
+after the damaged-legacy-removal regression was reproduced and corrected. The
+existing8MiB quota covers committed-record bytes; the retained legacy copy remains
+separate. This packet still has no installed reconciliation acceptance.
+
 ## Purpose
 
 Deliver one coherent application whose document is the actual local file, whose

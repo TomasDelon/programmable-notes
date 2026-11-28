@@ -45,6 +45,7 @@ export function decodeRecoveryRecord(bytes, file) {
     'generation',
     'createdAtMs',
     'sourceBytes',
+    ...(m.schema === 2 ? ['reconciliation'] : []),
   ]);
   // Native writers emit compact JSON. Reject duplicate-key or alternate-header
   // interpretations rather than accepting a differently parsed witness.
@@ -53,7 +54,7 @@ export function decodeRecoveryRecord(bytes, file) {
     encodedHeader,
     'Canonical recovery header',
   );
-  assert.equal(m.schema, 1, 'Recovery schema');
+  assert(m.schema === 1 || m.schema === 2, 'Recovery schema');
   assert(hex(m.documentId, 32), 'Recovery document identity');
   assert.equal(typeof m.name, 'string', 'Recovery source name');
   const dot = m.name.lastIndexOf('.');
@@ -107,6 +108,81 @@ export function decodeRecoveryRecord(bytes, file) {
     createdAtMs: m.createdAtMs,
     sourceBytes: m.sourceBytes,
   };
+  if (m.schema === 2) {
+    const r = m.reconciliation;
+    exactKeys(r, ['manifest', 'role']);
+    const manifest = r.manifest;
+    exactKeys(manifest, [
+      'setId',
+      'name',
+      'createdAtMs',
+      'base',
+      'local',
+      'external',
+    ]);
+    assert(hex(manifest.setId, 32), 'Reconciliation identity');
+    assert(
+      ['base', 'local', 'external'].includes(r.role),
+      'Reconciliation role',
+    );
+    assert.equal(manifest.name, m.name, 'Reconciliation name');
+    assert.equal(
+      manifest.createdAtMs,
+      m.createdAtMs,
+      'Reconciliation timestamp',
+    );
+    assert.equal(m.generation, 1, 'Immutable reconciliation generation');
+    assert.equal(m.parent, null, 'Immutable reconciliation parent');
+    for (const identity of [manifest.base, manifest.local, manifest.external]) {
+      exactKeys(identity, ['sha256', 'sourceBytes']);
+      assert(hex(identity.sha256, 64), 'Captured source digest');
+      assert(
+        Number.isSafeInteger(identity.sourceBytes) &&
+          identity.sourceBytes >= 0 &&
+          identity.sourceBytes <= 500000,
+        'Captured source bytes',
+      );
+    }
+    assert.equal(m.baseline, manifest.base.sha256, 'Captured common base');
+    assert.equal(
+      m.sourceBytes,
+      manifest[r.role].sourceBytes,
+      'Captured role bytes',
+    );
+    assert.equal(
+      createHash('sha256').update(sourceBytes).digest('hex'),
+      manifest[r.role].sha256,
+      'Captured role digest',
+    );
+    const documentId = createHash('sha256')
+      .update('programmable-notes:reconciliation-v1\0')
+      .update(manifest.setId)
+      .update(Buffer.from([0]))
+      .update(r.role)
+      .digest('hex')
+      .slice(0, 32);
+    assert.equal(m.documentId, documentId, 'Derived reconciliation lineage');
+    canonicalMetadata.reconciliation = {
+      manifest: {
+        setId: manifest.setId,
+        name: manifest.name,
+        createdAtMs: manifest.createdAtMs,
+        base: {
+          sha256: manifest.base.sha256,
+          sourceBytes: manifest.base.sourceBytes,
+        },
+        local: {
+          sha256: manifest.local.sha256,
+          sourceBytes: manifest.local.sourceBytes,
+        },
+        external: {
+          sha256: manifest.external.sha256,
+          sourceBytes: manifest.external.sourceBytes,
+        },
+      },
+      role: r.role,
+    };
+  }
   const digest = createHash('sha256')
     .update(magic)
     .update(JSON.stringify(canonicalMetadata))

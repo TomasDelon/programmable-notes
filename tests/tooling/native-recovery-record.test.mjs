@@ -49,6 +49,86 @@ test('verifies exact native format digest, filename, BOM and mixed Unicode sourc
   assert.equal(decoded.id, r.header.digest);
   assert.deepEqual(decoded.metadata, r.header.metadata);
 });
+function reconciliationRecord(alter = () => {}) {
+  const setId = 'b'.repeat(32),
+    role = 'local';
+  const identity = {
+    sha256: createHash('sha256').update(source).digest('hex'),
+    sourceBytes: Buffer.byteLength(source),
+  };
+  const manifest = {
+    setId,
+    name: 'primary.mdx',
+    createdAtMs: 1795872000000,
+    base: { ...identity },
+    local: { ...identity },
+    external: { ...identity },
+  };
+  const documentId = createHash('sha256')
+    .update('programmable-notes:reconciliation-v1\0')
+    .update(setId)
+    .update(Buffer.from([0]))
+    .update(role)
+    .digest('hex')
+    .slice(0, 32);
+  const overrides = {
+    schema: 2,
+    documentId,
+    baseline: manifest.base.sha256,
+    reconciliation: { manifest, role },
+  };
+  alter(overrides);
+  return record(overrides);
+}
+test('independently verifies schema2 shared manifest, derived lineage and source digest', () => {
+  const r = reconciliationRecord();
+  assert.deepEqual(
+    decodeRecoveryRecord(r.bytes, r.file).metadata,
+    r.header.metadata,
+  );
+});
+for (const [label, alter] of [
+  [
+    'wrong lineage',
+    (m) => {
+      m.documentId = 'a'.repeat(32);
+    },
+  ],
+  [
+    'foreign source hash',
+    (m) => {
+      m.reconciliation.manifest.local.sha256 = '0'.repeat(64);
+    },
+  ],
+  [
+    'manifest path',
+    (m) => {
+      m.reconciliation.manifest.name = '../note.md';
+    },
+  ],
+  [
+    'unknown manifest field',
+    (m) => {
+      m.reconciliation.manifest.grant = 'unsafe';
+    },
+  ],
+  [
+    'unknown role',
+    (m) => {
+      m.reconciliation.role = 'resolution';
+    },
+  ],
+  [
+    'parent on immutable role',
+    (m) => {
+      m.parent = '1'.repeat(64);
+    },
+  ],
+])
+  test(`rejects integrity-signed schema2 ${label}`, () => {
+    const r = reconciliationRecord(alter);
+    assert.throws(() => decodeRecoveryRecord(r.bytes, r.file));
+  });
 for (const [name, overrides] of [
   ['schema', { schema: 2 }],
   ['document identity', { documentId: '../outside' }],
