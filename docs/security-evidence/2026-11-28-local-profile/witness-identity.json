@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "accountUid": 1001,
+  "accountGid": 1001,
+  "cases": [
+    {
+      "journey": "registration",
+      "scope": "Fresh XDG profile/default preservation plus existing old59 empty-shell registration only; not current native retention/runtime/React/containment acceptance",
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "installedProductionSha256": "827ce097b6ea1cd8c130460435d07705457d4b2fe139a6ed81c99d29aa183833",
+      "payload": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/registration-app": "59ca91ca7ecffe7d2725c8bb8916ca30f9b436d39565ce89ec73bb508e857136",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "38bc655ecc6eacab8d39c0e5935caf830320e46fb0c75aee9cba5751880bae66",
+        "scripts/native-observation-controls.mjs": "c626cef13155f495b11124c1f1512602c64788d23fff0dd6248d5dd17a71ced5",
+        "scripts/native-observation-registration.mjs": "8c132164798c4c0a4bf00b55c7818142c927a24eb24228795dd0f625516a13a7",
+        "scripts/native-recovery-record.mjs": "75e4ecbafc0a164570a0585606ac247c20e48f5b225acd31f2e3810127d26a3b",
+        "scripts/native-shared-editor.mjs": "7735c57dc59632fb964d691b4a54802978d2b1f665b6547fe1374b27f0f213f4",
+        "scripts/native-shared-external.mjs": "03451611f0c937511527acdb47a8e785bfc43005ecb6adf672c6f42358980ebf",
+        "scripts/native-shared-profile.mjs": "b53c20682f67c0bcd797480a6de924c97579477b5209e407989f4d57e837e963",
+        "scripts/native-shared-recovery.mjs": "dc0818ede386d7dfdd0525d6336162347c9e24a231b884db2d801ccdf85ce843",
+        "scripts/native-ui-lib.mjs": "27ca6f43ea142c452de00d03f4e07e8104efd05508fa6784be2bdeec23449334",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      }
+    },
+    {
+      "journey": "editor",
+      "scope": "Existing installed f8 single-writer editing/reopen plus private-XDG Recovery writes/default preservation only; not current reconciliation/runtime/React/containment acceptance",
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "installedProductionSha256": "827ce097b6ea1cd8c130460435d07705457d4b2fe139a6ed81c99d29aa183833",
+      "payload": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "38bc655ecc6eacab8d39c0e5935caf830320e46fb0c75aee9cba5751880bae66",
+        "scripts/native-observation-controls.mjs": "c626cef13155f495b11124c1f1512602c64788d23fff0dd6248d5dd17a71ced5",
+        "scripts/native-observation-registration.mjs": "8c132164798c4c0a4bf00b55c7818142c927a24eb24228795dd0f625516a13a7",
+        "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+        "scripts/native-shared-editor.mjs": "a146530486e350524db3f1c9459d2329c440698a0107cfce6e1d391800e9a241",
+        "scripts/native-shared-external.mjs": "03451611f0c937511527acdb47a8e785bfc43005ecb6adf672c6f42358980ebf",
+        "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+        "scripts/native-shared-recovery.mjs": "dc0818ede386d7dfdd0525d6336162347c9e24a231b884db2d801ccdf85ce843",
+        "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      }
+    }
+  ],
+  "receiptSha256": {
+    "registration-receipt.json": "96b2a25a795a865cbaae23ccac7d7a2633577fdc23cefa3a0999ff2d7169cc70",
+    "registration-infrastructure.json": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f",
+    "editor-receipt.json": "bf2ae2ce04d5b22355ec52fca29e04c89c6cd882287cd8a0dc19637a69cfa78b",
+    "editor-infrastructure.json": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+  }
+}

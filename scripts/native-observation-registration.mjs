@@ -1,14 +1,14 @@
 /** Narrow real registered-IPC witness; no authored payload, service or workload. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   verifyEditorObservationCommands,
   verifyPreviewObservationCommands,
 } from './native-observation-controls.mjs';
-import { guardRetainedRecoveryStore } from './native-recovery-record.mjs';
+import { admitInstalledProfile } from './native-shared-profile.mjs';
 
 export async function runObservationRegistration(ports) {
   let sessionsClosed = 0;
@@ -62,8 +62,14 @@ async function main() {
     output,
     /^\/home\/pn-local-20261128\/evidence-[A-Za-z0-9]{6}\/native-observation-registration\.json$/,
   );
-  const retained = await guardRetainedRecoveryStore(
-    join(process.env.HOME, '.local/share/dev.programmablenotes.app/recovery'),
+  const profile = await admitInstalledProfile();
+  const retained = profile.retained;
+  const wrapper = join(dirname(output), 'registration-driver');
+  const pidFile = join(dirname(output), 'registration.pid');
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\nprintf '%s\\n' "$$" > '${pidFile}'\nexec '${binary}' "$@"\n`,
+    { flag: 'wx', mode: 0o700 },
   );
   const result = {
     schema: 1,
@@ -77,15 +83,35 @@ async function main() {
     sessionsClosed: 0,
     retainedEntries: retained.entries,
     retainedPreserved: false,
+    defaultRetainedEntries: profile.defaultRetainedEntries,
+    defaultRetainedPreserved: false,
     scope:
       'Test-feature empty-shell registered editor/preview IPC; no authored code, process isolation or production runtime acceptance',
   };
   let protocol;
   try {
-    process.env.NATIVE_BINARY = binary;
+    process.env.NATIVE_BINARY = wrapper;
     protocol = await import('./native-webdriver-lib.mjs');
     await protocol.preflight();
-    Object.assign(result, await runObservationRegistration(protocol));
+    Object.assign(
+      result,
+      await runObservationRegistration({
+        invoke: protocol.invoke,
+        close: protocol.close,
+        async launch(args) {
+          await profile.beforeLaunch();
+          await protocol.launch(args);
+          const pid = Number(await readFile(pidFile, 'utf8'));
+          assert(Number.isSafeInteger(pid) && pid > 0);
+          assert.equal(await readlink(`/proc/${pid}/exe`), binary);
+          const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+          await profile.assertProcess(
+            pid,
+            stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19],
+          );
+        },
+      }),
+    );
     result.result = 'passed';
     result.failure = 'none';
   } catch {
@@ -100,8 +126,9 @@ async function main() {
       process.exitCode = 1;
     }
     try {
-      await retained.assertPreserved();
+      await profile.assertPreserved();
       result.retainedPreserved = true;
+      result.defaultRetainedPreserved = true;
     } catch {
       result.result = 'failed';
       result.failure = 'retained-data';

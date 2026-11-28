@@ -11,8 +11,8 @@ import {
   rename,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { guardRetainedRecoveryStore } from './native-recovery-record.mjs';
+import { join } from 'node:path';
+import { installedProfilePaths } from './native-shared-profile.mjs';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 async function scopedFile(fixture) {
@@ -268,35 +268,20 @@ export async function verifyBackgroundExternalHistory({
   };
 }
 
-export async function prepareInstalledExternal({ fixture, original }) {
+export async function prepareInstalledExternal({ fixture, original, profile }) {
   assert.equal(
     process.getuid(),
     1001,
     'Retained external-writer account required',
   );
   assert.equal(process.env.HOME, '/home/pn-local-20261128');
-  const store = join(
-    process.env.HOME,
-    '.local/share/dev.programmablenotes.app/recovery',
+  assert.equal(
+    profile.store,
+    installedProfilePaths(process.env, process.getuid(), process.geteuid())
+      .store,
   );
-  for (const path of [
-    process.env.HOME,
-    join(process.env.HOME, '.local'),
-    join(process.env.HOME, '.local/share'),
-    dirname(store),
-    store,
-  ]) {
-    const m = await lstat(path);
-    assert(
-      m.isDirectory() &&
-        !m.isSymbolicLink() &&
-        m.uid === process.getuid() &&
-        !(m.mode & 0o022),
-      'Owned retained recovery directory chain',
-    );
-    assert.equal(await realpath(path), path);
-  }
-  const retained = await guardRetainedRecoveryStore(store);
+  await profile.checkTarget();
+  const retained = profile.retained;
   const { file } = await scopedFile(fixture);
   assert.deepEqual(await readFile(file), Buffer.from(original));
   const direct = original.replace('Shared editor', 'Writer editor');

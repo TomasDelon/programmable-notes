@@ -23,6 +23,7 @@ const names = Object.freeze([
   'native-observation-registration.mjs',
   'native-observation-controls.mjs',
   'native-recovery-record.mjs',
+  'native-shared-profile.mjs',
   'native-webdriver-lib.mjs',
   'native-ui-lib.mjs',
   'native-dialog.py',

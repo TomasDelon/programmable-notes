@@ -14,6 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { admitInstalledProfile } from './native-shared-profile.mjs';
 
 assert.equal(process.platform, 'linux', 'Linux required');
 assert.equal(
@@ -84,6 +85,8 @@ let binarySha256;
 let recoveryResult = null;
 let externalResult = null;
 let external;
+let profile;
+let profileResult = null;
 let interruptionState = 'not_started';
 const absence = (error) => error.code === 'ENOENT' || error.code === 'ESRCH';
 function classifyAssertion(error) {
@@ -432,6 +435,10 @@ async function chooseAndOpen(name = 'primary.mdx') {
   );
 }
 async function start() {
+  if (profile) {
+    startupPhase = 'profile_admission';
+    await profile.beforeLaunch();
+  }
   startupPhase = 'driver_session';
   await protocol.launch();
   startupPhase = 'pid_identity';
@@ -440,6 +447,10 @@ async function start() {
   assert.equal(await readlink(`/proc/${pid}/exe`), installed);
   startupPhase = 'process_capture';
   await capture(pid);
+  if (profile) {
+    startupPhase = 'profile_identity';
+    await profile.assertProcess(pid, owned.get(pid));
+  }
   startupPhase = 'product_ready';
   await waitFor(() =>
     sync(
@@ -472,10 +483,14 @@ async function interrupt(pid) {
 }
 async function normalClose(pid) {
   await capture(pid);
-  execFileSync('python3', ['scripts/native-close-window.py', String(pid)], {
-    timeout: 10_000,
-    stdio: 'ignore',
-  });
+  execFileSync(
+    '/usr/bin/python3',
+    ['-I', 'scripts/native-close-window.py', String(pid)],
+    {
+      timeout: 10_000,
+      stdio: 'ignore',
+    },
+  );
   await waitFor(async () => !(await identity(pid)));
   await closeSession();
   await waitFor(async () => (await liveOwned()).length === 0);
@@ -511,11 +526,19 @@ try {
     'WebDriver required',
   );
   let recovery;
+  if (
+    journey !== 'editor' ||
+    process.env.HOME === '/home/pn-local-20261128' ||
+    process.env.NATIVE_LOCAL_PROFILE !== undefined
+  ) {
+    stage = 'profile_preflight';
+    profile = await admitInstalledProfile();
+  }
   if (journey === 'external') {
     stage = 'external_preflight';
     const { prepareInstalledExternal } =
       await import('./native-shared-external.mjs');
-    external = await prepareInstalledExternal({ fixture, original });
+    external = await prepareInstalledExternal({ fixture, original, profile });
     externalResult = external.evidence;
   }
   if (journey === 'recovery') {
@@ -528,6 +551,7 @@ try {
       file,
       original,
       evidence,
+      profile,
     });
   }
   stage = 'installed_startup';
@@ -663,10 +687,14 @@ try {
     await checkpoint('document-close-reopen-exact-disk');
     stage = 'os_close';
     await capture(first);
-    execFileSync('python3', ['scripts/native-close-window.py', String(first)], {
-      timeout: 10_000,
-      stdio: 'ignore',
-    });
+    execFileSync(
+      '/usr/bin/python3',
+      ['-I', 'scripts/native-close-window.py', String(first)],
+      {
+        timeout: 10_000,
+        stdio: 'ignore',
+      },
+    );
     await waitFor(async () => !(await identity(first)));
     await closeSession();
     await waitFor(async () => (await liveOwned()).length === 0);
@@ -681,8 +709,8 @@ try {
     await checkpoint('fresh-process-chooser-reopen-exact-file');
     stage = 'final_os_close';
     execFileSync(
-      'python3',
-      ['scripts/native-close-window.py', String(second)],
+      '/usr/bin/python3',
+      ['-I', 'scripts/native-close-window.py', String(second)],
       {
         timeout: 10_000,
         stdio: 'ignore',
@@ -714,6 +742,23 @@ try {
     failureKind = classifyFailure(error);
     assertionKind = classifyAssertion(error);
   }
+  try {
+    if (profile) {
+      const target = await profile.assertPreserved({ requireRecords: true });
+      profileResult = {
+        kind: 'run-private-xdg-v1',
+        defaultRetainedEntries: profile.defaultRetainedEntries,
+        defaultPreserved: true,
+        ...target,
+      };
+    }
+  } catch (error) {
+    passed = false;
+    process.exitCode = 1;
+    stage = 'profile_retained_store_preservation';
+    failureKind = classifyFailure(error);
+    assertionKind = classifyAssertion(error);
+  }
   clearTimeout(deadline);
   if (forcedCleanup || !cleanupVerified) {
     passed = false;
@@ -736,6 +781,7 @@ try {
         interruptionState,
         recovery: recoveryResult,
         external: externalResult,
+        profile: profileResult,
         binarySha256,
         checkpoints,
         cleanupVerified,
@@ -752,6 +798,7 @@ try {
     ) + '\n',
     { mode: 0o600 },
   );
-  if (journey === 'editor') await rm(fixture, { recursive: true, force: true });
+  if (journey === 'editor' && !profile)
+    await rm(fixture, { recursive: true, force: true });
 }
 if (passed) console.log('NATIVE_SHARED_EDITOR_PASS');

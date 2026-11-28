@@ -18,3 +18,6 @@ docs/security-evidence/**/raw
 
 # Preserve collected Phase 3 bounded receipts byte-for-byte.
 docs/security-evidence/2026-11-28-local-external-source/**/*.json
+
+# Preserve collected local profile receipts and their checksums byte-for-byte.
+docs/security-evidence/2026-11-28-local-profile/*.json

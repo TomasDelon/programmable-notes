@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { guardRetainedRecoveryStore } from '../../scripts/native-recovery-record.mjs';
+import {
+  guardRetainedRecoveryStore,
+  preserveUnopenedRecoveryStore,
+} from '../../scripts/native-recovery-record.mjs';
 
 async function store() {
   const path = await mkdtemp('/tmp/pn-retained-guard-');
@@ -54,6 +57,7 @@ test('retained guard preserves valid and opaque invalid siblings and detects mod
   const guard = await guardRetainedRecoveryStore(path);
   assert.equal(guard.entries, 3);
   assert.equal(guard.invalidRecords, 1);
+  assert.equal(guard.validRecords, 1);
   await guard.assertPreserved();
   await writeFile(join(path, invalid), 'modified');
   await assert.rejects(guard.assertPreserved());
@@ -95,4 +99,45 @@ test('retained guard reserves capacity without deleting a valid existing record'
     guardRetainedRecoveryStore(path, { reservedBytes: 8 * 1024 * 1024 }),
   );
   assert.deepEqual(await readFile(join(path, item.file)), item.bytes);
+});
+
+test('preservation-only observation retains maintenance and crowded legacy data without admitting writes', async () => {
+  const path = await store();
+  for (let generation = 1; generation <= 6; generation++) {
+    const item = record(generation);
+    await writeFile(join(path, item.file), item.bytes, {
+      mode: 0o600,
+      flag: 'wx',
+    });
+  }
+  await writeFile(join(path, 'recovered.mdx'), 'Legacy retained bytes.', {
+    mode: 0o600,
+    flag: 'wx',
+  });
+  await writeFile(
+    join(path, '.pending-' + 'c'.repeat(32)),
+    'Pending retained bytes.',
+    { mode: 0o600, flag: 'wx' },
+  );
+  await assert.rejects(guardRetainedRecoveryStore(path));
+  const preserved = await preserveUnopenedRecoveryStore(path);
+  assert.equal(preserved.entries, 9);
+  await preserved.assertPreserved();
+  await writeFile(
+    join(path, 'unexpected.pnrec'),
+    'No default-store writes allowed.',
+    { mode: 0o600, flag: 'wx' },
+  );
+  await assert.rejects(preserved.assertPreserved());
+});
+
+test('preservation-only observation detects changed legacy bytes', async () => {
+  const path = await store();
+  await writeFile(join(path, 'recovered.mdx'), 'Legacy retained bytes.', {
+    mode: 0o600,
+    flag: 'wx',
+  });
+  const preserved = await preserveUnopenedRecoveryStore(path);
+  await writeFile(join(path, 'recovered.mdx'), 'Modified bytes.');
+  await assert.rejects(preserved.assertPreserved());
 });

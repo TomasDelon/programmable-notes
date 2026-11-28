@@ -112,6 +112,26 @@ format/lint/strict TypeScript. Scoped independent reviews found no material issu
 after the damaged-legacy-removal regression was reproduced and corrected. The
 existing8MiB quota covers committed-record bytes; the retained legacy copy remains
 separate. This packet still has no installed reconciliation acceptance.
+Required CI46196093146 check/native-check passed on e44520a, including the six
+existing injected native controls; the new set's crash/fsync-fault acceptance is
+still unexecuted. CI257tooling had3declaredskips with separate mandatory scanner
+controls/local pinned-driver coverage; local260tooling had zero skips.
+
+Profile tooling introduces a fresh private XDG profile on the same locked
+account. Actual old59 registration and installed-f8 single-writer journeys passed:
+all56 default-store entries unchanged, five valid application-generated records
+in the fresh writer profile, clean exits without force/residuals. Exact bounded
+receipts and helper identities are in
+[the profile evidence](../security-evidence/2026-11-28-local-profile/README.md).
+These establish environment/persistence plumbing for those historical artifacts,
+not newer reconciliation or containment. Screenshots also show the existing
+navigation overlay obscuring most text at800x600, as in the earlier baseline;
+Phase9 must resolve its usable layout/mode behavior before visual acceptance.
+Final profile-tooling checks passed1140units/101files,302tooling/0skips,165browser,
+9Pages,4local storage plus formatting/lint/strict types. Independent scope reviews
+found no material issue after the exercised Python helper startup gap was fixed.
+The installed writer witness uses the current helper bundle; the earlier empty
+registration bundle remains separately identified historical evidence.
 
 ## Purpose
 

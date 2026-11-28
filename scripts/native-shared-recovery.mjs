@@ -5,12 +5,12 @@ import {
   chmod,
   lstat,
   readdir,
-  realpath,
   rename,
   writeFile,
   readFile,
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { installedProfilePaths } from './native-shared-profile.mjs';
 import {
   decodeRecoveryRecord,
   readPrivateRecoveryBytes,
@@ -24,6 +24,7 @@ export async function prepareInstalledRecovery({
   file,
   original,
   evidence,
+  profile,
 }) {
   // This witness may inspect only the retained disposable profile, never the owner.
   assert.equal(process.getuid(), 1001, 'Retained recovery account required');
@@ -32,34 +33,13 @@ export async function prepareInstalledRecovery({
     '/home/pn-local-20261128',
     'Retained recovery home required',
   );
-  const home = process.env.HOME;
-  const store = join(home, '.local/share/dev.programmablenotes.app/recovery');
-  for (const path of [
-    home,
-    join(home, '.local'),
-    join(home, '.local/share'),
-    dirname(store),
-    store,
-  ]) {
-    const m = await lstat(path);
-    assert(
-      m.isDirectory() &&
-        !m.isSymbolicLink() &&
-        m.uid === process.getuid() &&
-        !(m.mode & 0o022),
-      'Owned recovery directory chain',
-    );
-    assert.equal(
-      await realpath(path),
-      path,
-      'No recovery directory redirection',
-    );
-  }
+  const store = profile.store;
   assert.equal(
-    (await lstat(store)).mode & 0o777,
-    0o700,
-    'Private recovery directory',
+    store,
+    installedProfilePaths(process.env, process.getuid(), process.geteuid())
+      .store,
   );
+  await profile.checkTarget();
   const run = basename(fixture);
   const suffix = `Pending recovery ${run}.`;
   const pending = original + suffix;
@@ -67,8 +47,17 @@ export async function prepareInstalledRecovery({
   const restored = join(vault, restoredName);
   const invalidName = `${randomUUID().replaceAll('-', '')}-00000000000000000001-${'0'.repeat(64)}.pnrec`;
   let invalidInStore = false;
+  let observedStore = false;
   async function inventory(allowInvalid = false, allowPending = false) {
-    const names = (await readdir(store)).sort();
+    await profile.checkTarget();
+    let names;
+    try {
+      names = (await readdir(store)).sort();
+      observedStore = true;
+    } catch (error) {
+      if (error.code !== 'ENOENT' || observedStore) throw error;
+      return { entries: new Map(), versions: [], pending: false, usedBytes: 0 };
+    }
     assert(names.length <= 256, 'Recovery inventory bounded');
     const result = new Map(),
       versions = [];

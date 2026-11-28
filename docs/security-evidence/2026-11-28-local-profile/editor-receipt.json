@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "result": "passed",
+  "stage": "final_os_close",
+  "startupPhase": "complete",
+  "failureKind": "none",
+  "assertionKind": "none",
+  "sourcePhase": "complete",
+  "fixtureId": "pn-native-shared-bpWMmS",
+  "journey": "editor",
+  "interruptionState": "not_started",
+  "recovery": null,
+  "external": null,
+  "profile": {
+    "kind": "run-private-xdg-v1",
+    "defaultRetainedEntries": 56,
+    "defaultPreserved": true,
+    "targetEntries": 6,
+    "targetValidRecords": 5
+  },
+  "binarySha256": "827ce097b6ea1cd8c130460435d07705457d4b2fe139a6ed81c99d29aa183833",
+  "checkpoints": [
+    "actual-vault-chooser-and-shared-source",
+    "automatic-exact-bom-mixed-ending-jsx-bytes",
+    "actual-source-keyboard-undo-redo-autosave",
+    "invalid-source-autosave-and-undo-to-valid",
+    "actual-preview-paragraph-caret-autosave-exact-bytes",
+    "actual-preview-keyboard-undo-redo-autosave",
+    "source-preview-switch-preserves-real-file",
+    "document-close-reopen-exact-disk",
+    "actual-wm-close-and-observed-process-exit",
+    "fresh-process-chooser-reopen-exact-file"
+  ],
+  "cleanupVerified": true,
+  "forcedCleanup": false,
+  "scope": "Installed shared editor, real chooser/keyboard/autosave/close/reopen; no React or containment acceptance"
+}

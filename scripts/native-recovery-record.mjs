@@ -372,6 +372,7 @@ export async function guardRetainedRecoveryStore(
   return Object.freeze({
     entries: captured.size,
     invalidRecords,
+    validRecords: generations.size,
     usedBytes,
     async assertPreserved() {
       await sameDirectory();
@@ -385,5 +386,90 @@ export async function guardRetainedRecoveryStore(
       }
       await sameDirectory();
     },
+  });
+}
+
+/** Preservation only: never use this observer to admit a writer to this store. */
+export async function preserveUnopenedRecoveryStore(store) {
+  const identity = (m) =>
+    Object.fromEntries(
+      [
+        'dev',
+        'ino',
+        'uid',
+        'gid',
+        'mode',
+        'nlink',
+        'size',
+        'mtimeNs',
+        'ctimeNs',
+      ].map((key) => [key, String(m[key])]),
+    );
+  const directory = await lstat(store, { bigint: true });
+  assert(
+    directory.isDirectory() &&
+      !directory.isSymbolicLink() &&
+      directory.uid === BigInt(process.getuid()),
+  );
+  assert.equal(directory.mode & 0o777n, 0o700n);
+  assert.equal(await realpath(store), store);
+  const names = (await readdir(store)).sort();
+  assert(names.length <= 256, 'Unopened inventory observation bounded');
+  async function inspect(name) {
+    const path = join(store, name),
+      before = await lstat(path, { bigint: true });
+    const bytes = await readPrivateRecoveryBytes(path);
+    const after = await lstat(path, { bigint: true });
+    assert.deepEqual(
+      identity(after),
+      identity(before),
+      'Unopened entry stable during read',
+    );
+    return {
+      identity: identity(after),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      bytes: bytes.length,
+    };
+  }
+  const captured = new Map();
+  let bytes = 0;
+  for (const name of names) {
+    const entry = await inspect(name);
+    bytes += entry.bytes;
+    assert(
+      bytes <= 16 * 1024 * 1024,
+      'Unopened observation memory/work bound, not a storage quota',
+    );
+    captured.set(name, entry);
+  }
+  async function assertPreserved() {
+    assert.equal(await realpath(store), store);
+    assert.deepEqual(
+      identity(await lstat(store, { bigint: true })),
+      identity(directory),
+      'Unopened store metadata unchanged',
+    );
+    assert.deepEqual(
+      (await readdir(store)).sort(),
+      names,
+      'No unopened-store publications',
+    );
+    for (const [name, before] of captured)
+      assert.deepEqual(
+        await inspect(name),
+        before,
+        'Unopened recovery entry unchanged',
+      );
+    assert.deepEqual(
+      identity(await lstat(store, { bigint: true })),
+      identity(directory),
+      'Unopened store remains stable',
+    );
+  }
+  await assertPreserved();
+  return Object.freeze({
+    entries: captured.size,
+    usedBytes: bytes,
+    assertPreserved,
   });
 }

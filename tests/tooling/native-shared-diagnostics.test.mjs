@@ -74,6 +74,7 @@ test('startup phase advances immediately before each existing observation', asyn
     const context = {
       startupPhase: 'not_started',
       installed: '/usr/bin/programmable-notes',
+      profile: null,
       assert,
       protocol: { launch: async () => observe('driver_session') },
       rootPid: async () => {
@@ -137,6 +138,51 @@ test('OS failures expose only exact closed errno categories', () => {
   }
 });
 
+test('local profile admission and actual process checks precede product readiness', async () => {
+  for (const failAt of ['admission', 'identity', null]) {
+    const seen = [];
+    const owned = new Map();
+    const observe = (name) => {
+      seen.push(name);
+      if (name === failAt) throw Error('profile refused');
+    };
+    const context = {
+      startupPhase: 'not_started',
+      installed: '/usr/bin/programmable-notes',
+      owned,
+      assert,
+      profile: {
+        beforeLaunch: async () => observe('admission'),
+        assertProcess: async (pid, start) => {
+          assert.equal(pid, 123);
+          assert.equal(start, 'exact-start');
+          observe('identity');
+        },
+      },
+      protocol: { launch: async () => observe('launch') },
+      rootPid: async () => 123,
+      readlink: async () => '/usr/bin/programmable-notes',
+      capture: async () => {
+        owned.set(123, 'exact-start');
+        observe('capture');
+      },
+      waitFor: async () => observe('ready'),
+      sync: async () => true,
+    };
+    const start = runInNewContext(`${declaration('start')}\nstart`, context);
+    if (failAt) await assert.rejects(start(), /profile refused/);
+    else assert.equal(await start(), 123);
+    assert.deepEqual(
+      seen,
+      failAt === 'admission'
+        ? ['admission']
+        : failAt === 'identity'
+          ? ['admission', 'launch', 'capture', 'identity']
+          : ['admission', 'launch', 'capture', 'identity', 'ready'],
+    );
+  }
+});
+
 test('failure catch records a safe category and receipt exposes only derived fields', () => {
   const catchBody = source.match(
     /} catch \(error\) {\n {2}\/\/ Never expose[^\n]*\n([^]*?)\n} finally {/,
@@ -168,6 +214,7 @@ test('failure catch records a safe category and receipt exposes only derived fie
     journey: 'editor',
     recoveryResult: null,
     externalResult: null,
+    profileResult: null,
     interruptionState: 'not_started',
     binarySha256: 'a'.repeat(64),
     checkpoints: [],

@@ -20,7 +20,8 @@ for pn_hash in "$pn_app_hash" "$pn_node_hash" "$pn_driver_hash"; do [[ $pn_hash 
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 ]] || refuse distribution
 pn_role=pn-local-20261128 pn_uid=1001 pn_home=/home/pn-local-20261128
-[[ $(id -u "$pn_role") == "$pn_uid" && $(id -G "$pn_role") == "$(id -g "$pn_role")" ]] || refuse role
+[[ $(id -u "$pn_role") == "$pn_uid" && $(id -g "$pn_role") == "$pn_uid" && $(id -G "$pn_role") == "$pn_uid" ]] || refuse role
+passwd -S "$pn_role" | awk '$2 == "L" { ok=1 } END { exit !ok }' || refuse unlocked-account
 [[ $(getent passwd "$pn_role" | cut -d: -f6) == "$pn_home" && ! -L $pn_home && $(stat -c '%u:%a' "$pn_home") == 1001:700 ]] || refuse role-home
 [[ $(getent passwd "$pn_owner" | cut -d: -f6) == "$pn_owner_home" ]] || refuse owner-identity
 if pgrep -u "$pn_uid" >/dev/null; then refuse role-busy; fi
@@ -33,7 +34,7 @@ for pn_dir in "$pn_payload" "$pn_payload/bin" "$pn_payload/scripts"; do
   [[ -d $pn_dir && ! -L $pn_dir && $(stat -c %u "$pn_dir") == "$pn_owner" ]] || refuse payload-directory
   role test ! -w "$pn_dir" || refuse payload-writable
 done
-for pn_name in bin/node bin/tauri-driver scripts/native-shared-editor.mjs scripts/native-shared-recovery.mjs scripts/native-shared-external.mjs scripts/native-observation-registration.mjs scripts/native-observation-controls.mjs scripts/native-recovery-record.mjs scripts/native-webdriver-lib.mjs scripts/native-ui-lib.mjs scripts/native-dialog.py scripts/native-close-window.py; do
+for pn_name in bin/node bin/tauri-driver scripts/native-shared-editor.mjs scripts/native-shared-recovery.mjs scripts/native-shared-external.mjs scripts/native-observation-registration.mjs scripts/native-observation-controls.mjs scripts/native-recovery-record.mjs scripts/native-shared-profile.mjs scripts/native-webdriver-lib.mjs scripts/native-ui-lib.mjs scripts/native-dialog.py scripts/native-close-window.py; do
   pn_file="$pn_payload/$pn_name"
   [[ -f $pn_file && ! -L $pn_file && $(stat -c %u "$pn_file") == "$pn_owner" ]] || refuse payload-file
   role test -r "$pn_file" || refuse payload-unreadable
@@ -51,6 +52,32 @@ fi
 [[ $(sha256sum /usr/bin/programmable-notes | cut -d' ' -f1) == "$pn_app_hash" ]] || refuse application-digest
 [[ $(sha256sum "$pn_payload/bin/node" | cut -d' ' -f1) == "$pn_node_hash" ]] || refuse node-digest
 [[ $(sha256sum "$pn_payload/bin/tauri-driver" | cut -d' ' -f1) == "$pn_driver_hash" ]] || refuse driver-digest
+/usr/bin/python3 -I - "$pn_payload" "$pn_journey" "$pn_owner" <<'ADMISSION'
+import os,stat,sys
+def admit_entry(path,owner,mode,directory=False):
+    value=os.lstat(path)
+    assert (stat.S_ISDIR(value.st_mode) if directory else stat.S_ISREG(value.st_mode))
+    assert value.st_uid==owner and value.st_gid==owner
+    assert stat.S_IMODE(value.st_mode)==mode
+    assert directory or value.st_nlink==1
+    assert 'security.capability' not in os.listxattr(path,follow_symlinks=False)
+def admit_payload(root,journey,owner):
+    assert journey in ['editor','recovery','external','registration']
+    scripts={'native-shared-editor.mjs','native-shared-recovery.mjs','native-shared-external.mjs',
+      'native-observation-registration.mjs','native-observation-controls.mjs',
+      'native-recovery-record.mjs','native-shared-profile.mjs','native-webdriver-lib.mjs','native-ui-lib.mjs',
+      'native-dialog.py','native-close-window.py'}
+    binaries={'node','tauri-driver'}|({'registration-app'} if journey=='registration' else set())
+    for path in [root,root+'/bin',root+'/scripts']: admit_entry(path,owner,0o755,True)
+    assert set(os.listdir(root))=={'bin','scripts'}
+    assert set(os.listdir(root+'/bin'))==binaries
+    assert set(os.listdir(root+'/scripts'))==scripts
+    for name in binaries: admit_entry(root+'/bin/'+name,owner,0o755)
+    for name in scripts: admit_entry(root+'/scripts/'+name,owner,0o644)
+# Admit fixed production executable, then the byte-only immutable role payload.
+admit_entry('/usr/bin/programmable-notes',0,0o755)
+admit_payload(sys.argv[1],sys.argv[2],int(sys.argv[3]))
+ADMISSION
 [[ $(role "$pn_payload/bin/node" --version) == v24.22.1 ]] || refuse node-version
 # Cargo's locked installation receipt establishes version; this binary only
 # supports --help. Its exact image hash is bound above before probing features.
@@ -58,7 +85,7 @@ pn_driver_help=$(role "$pn_payload/bin/tauri-driver" --help) || refuse driver-he
 [[ $pn_driver_help == *'USAGE: tauri-driver [FLAGS] [OPTIONS]'* && $pn_driver_help == *'--native-driver PATH'* && $pn_driver_help == *'--native-host HOST'* && $pn_driver_help == *'--port NUMBER'* ]] || refuse driver-capabilities
 for pn_tool in Xvfb xauth openbox xdpyinfo xprop gsettings dbus-run-session WebKitWebDriver python3; do command -v "$pn_tool" >/dev/null || refuse dependency; done
 [[ ! -e /tmp/.X91-lock && ! -e /tmp/.X11-unix/X91 ]] || refuse display-busy
-if /usr/bin/python3 - <<'PY'
+if /usr/bin/python3 -I - <<'PY'
 import socket
 s=socket.socket()
 try: s.bind(('127.0.0.1',4444))
@@ -74,7 +101,7 @@ cleanup() {
   pn_exit=$?
   trap - EXIT
   set +e
-  if /usr/bin/python3 - "$pn_uid" "$pn_evidence" "$pn_exit" <<'PY'
+  if /usr/bin/python3 -I - "$pn_uid" "$pn_evidence" "$pn_exit" <<'PY'
 import os,signal,sys,time,json
 uid=int(sys.argv[1]); directory=sys.argv[2]; result=int(sys.argv[3]); owned={}
 def identity(pid):
@@ -149,9 +176,13 @@ COLLECT
 }
 trap cleanup EXIT
 role mkdir -m 700 "$pn_evidence/runtime"
-role env DISPLAY=:91 XAUTHORITY="$pn_evidence/Xauthority" XDG_RUNTIME_DIR="$pn_evidence/runtime" GTK_MODULES=atk-bridge NO_AT_BRIDGE=0 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 NATIVE_DISPOSABLE_PROFILE=1 NATIVE_SHARED_JOURNEY="$pn_journey" NATIVE_SHARED_EVIDENCE="$pn_evidence/native-shared-editor.json" timeout -k 5s 260s dbus-run-session -- /bin/bash -s -- "$pn_payload" "$pn_evidence" <<'DESKTOP'
+role mkdir -m 700 "$pn_evidence/profile-data"
+role mkdir -m 700 "$pn_evidence/profile-config"
+role mkdir -m 700 "$pn_evidence/profile-cache"
+role env DISPLAY=:91 XAUTHORITY="$pn_evidence/Xauthority" XDG_RUNTIME_DIR="$pn_evidence/runtime" XDG_DATA_HOME="$pn_evidence/profile-data" XDG_CONFIG_HOME="$pn_evidence/profile-config" XDG_CACHE_HOME="$pn_evidence/profile-cache" GTK_MODULES=atk-bridge NO_AT_BRIDGE=0 WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 NATIVE_DISPOSABLE_PROFILE=1 NATIVE_LOCAL_PROFILE=run-private-xdg-v1 NATIVE_SHARED_JOURNEY="$pn_journey" NATIVE_SHARED_EVIDENCE="$pn_evidence/native-shared-editor.json" timeout -k 5s 260s dbus-run-session -- /bin/bash -s -- "$pn_payload" "$pn_evidence" <<'DESKTOP'
 set -euo pipefail
 cd "$1"
+umask 077
 pn_payload=$1 pn_evidence=$2
 exec >"$pn_evidence/session.log" 2>&1
 pn_services=()
@@ -179,7 +210,7 @@ track "$!"
 for ((pn_i=0; pn_i<50; pn_i++)); do if xprop -root _NET_SUPPORTING_WM_CHECK | grep -Eq 'window id # 0x[1-9a-f]'; then break; fi; sleep .1; done
 xprop -root _NET_SUPPORTING_WM_CHECK | grep -Eq 'window id # 0x[1-9a-f]'
 timeout 10s gsettings set org.gnome.desktop.interface toolkit-accessibility true
-timeout 10s dbus-update-activation-environment DISPLAY XAUTHORITY XDG_RUNTIME_DIR
+timeout 10s dbus-update-activation-environment DISPLAY XAUTHORITY XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
 timeout 10s gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress
 "$pn_payload/bin/tauri-driver" --native-host 127.0.0.1 --port 4444 --native-driver /usr/bin/WebKitWebDriver &
 track "$!"
