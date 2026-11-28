@@ -125,3 +125,13 @@ fixtures and bounded claims. Native suite112passed with7reported ignores: one
 owned helper is invoked by its passing parent; six crash/sync/ENOSPC cases remain
 required CI work. Native formatting/focusedClippy passed. Checked commit/required
 CI remain pending; this is Phase3 evidence, not full A01–A12 acceptance.
+
+Checked delivery: commit `f8c88fd` was pushed and required
+[CI46179165677](https://github.com/TomasDelon/programmable-notes/actions/runs/46179165677)
+passed both check/native-check. The six native crash/sync/ENOSPC cases also passed
+in their actual CI steps; they remain locally unexecuted. CI aggregate tooling
+reported250passes/3declaredskips: the local-only pinned driver was absent, and two
+scanner controls passed separately in the mandatory CI step. The local253-control
+run had zero skips. Staged/history/archive secret scans found0findings; source/tree
+identities and15 scoped evidence gates were checked. PR9 remains OPEN/DRAFT. This
+closes Phase3 delivery only; subsequent uncommitted Phase4 work has separate gates.

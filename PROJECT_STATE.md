@@ -10,7 +10,7 @@ No merge/release/distribution, paid services, global policy changes or new guest
 General native React remains disabled. No normal-account destructive native probe.
 Ignored ledger: `.superpowers/sdd/approved-plan/progress.md`.
 
-## Phase3 — local acceptance passed; checked delivery pending
+## Phase3 — delivered; Phase4 in progress
 
 Latest fullcheck80551 exited0: `prlimit --core=1 -- npm run check`, pinned
 Node24.22.1/npm11.9.0, umask077, configured gitleaks/matching Chromium,
@@ -20,7 +20,8 @@ D1/storage. No retries/flaky outcomes. Native suite112passed/0failed/7reportedig
 one worker is invoked by its passing contention parent; six crash/sync/ENOSPC cases
 remain local-unexecuted and required CI gates. Native fmt and focused lib/observation
 Clippy passed; all-test Clippy is not claimed. Earlier source-bound host13/22filtered
-and actual4editor/4preview registered-command controls passed. Final CI pending.
+and actual4editor/4preview registered-command controls passed. Required CI46179165677 check/native-check passed at f8c88fd. Six native failure-
+injection cases were verified in actual CI logs, not counted as local execution.
 
 Current installed production V3 ELF:
 827ce097b6ea1cd8c130460435d07705457d4b2fe139a6ed81c99d29aa183833.
@@ -61,9 +62,14 @@ Supported Vitest2 control passed1088, then fullv6 passed with unchanged deadline
 START_LOCAL documents worker budget. Process core1 is host-specific suppression
 for piped core handling; no system or production resource policy changed.
 
-No live app/driver/probe/test/server owner remains. Final source/evidence consistency,
-metadata/scans, checked commit/push, draftPR update and actual required CI are next.
-Do not mark Phase3 delivered or the full milestone complete before required gates.
+Phase3 committed/pushed as f8c88fd6c4d0c9a3fc8590583d6742eb633dade3;
+reviewed/committed tree f47ca069046673ed860d8632c07f548bfb4cef53 matched. Noreply
+verified; staged/history/archive scans0findings;15gate evidence checker passed.
+DraftPR9 exacthead/body OPEN/DRAFT verified after requiredCI46179165677 succeeded.
+CI aggregate tooling250pass/3declaredskips: local-only pinned driver absent; two
+scanner controls passed separately in mandatory CI. Local253tooling had0skips.
+Optional runtime jobs remain unexecuted. Delivery record phase3-delivery.json.
+No app/driver/probe/test/server remains live. Full12-phase goal still active.
 
 ## Phase4 — proven publication defect; safe preparation only
 
@@ -86,13 +92,34 @@ mode/no-cap checks, cleanenv/isolatedPython, always-run UID/PID/start cleanup;
 setID/cap/extra-module negative controls passed. Final review no material findings.
 No app or recovery-store code ran in this diagnostic.
 
-Ignored typed merger preparation phase4-merge-typed/sourceMerge.ts has20controls
-including exhaustive31^3 symmetry, exact terminators/opaque source, ambiguous
-boundaries, byte/output/work budgets; missing-module RED then GREEN, strictTS pass.
-First standalone compiler invocation rejected missing --ignoreConfig; retain log.
-It is NOT integrated into canonical sessions or accepted product code. Prior old
-merge-draft17controls and stale native scratch remain ignored; never copy stale
-native code over current source. Design notes phase4-design-next.md.
+Production pure merger src/application/sourceMerge.ts and tests/unit/source-merge.test.ts
+are Phase4 foundation files, not wired to sessions or writes. Missing-module
+productionRED →21GREEN, strictTS/lint pass (phase4-core-current*.log). Independent
+review clean. Exact tokens are interned to integer IDs to bound matrix comparison
+work; hunks retain originalstrings.900long-nearly-identical CRLF lines have explicit
+expected merge, plus31^3 symmetry/explicit overlap/ambiguity/fidelity/budget cases.
+Reuses existing500KB source limit;4096tokens/input and1Mmatrixcells, output byte
+limit separate. Canonical/nativeUTF8 validity and stale-result guards remain caller
+integration gates. No automatic merging/publication activated.
+
+Autosave foundation now separates immutable diskBaseline bytes/revision from the
+last canonical acknowledgement. Held reconcile is a DORMANT API: no production
+caller, no error/durability clearing. Pending and equality shortcuts use actual
+disk bytes, so old-byte Undo/same-revision KeepLocal still write the foreign CAS
+precondition. RED6→61 affectedcoordinator tests pass;49 observer/nativeproduct cases,
+strictTS/lint pass; independent review no material findings. New tests cover ownack,
+coalescing, convergence, stale/released/retired/wrong scopes, copies and uncertain/
+non-durable refusal. Before activation, DocumentSessions common-base capture and
+nativeProduct's recovery projection must stop treating persisted as disk truth.
+Full foundation check log phase4-foundation-check.log contains completed formatting,
+lint,strictTS,1128units/100files,253tooling/0skips,165browser,9Pages,4D1 passes.
+The resumed PTY handle was unavailable; terminal stage summaries are retained,
+without inventing a captured process exit receipt. No new installed acceptance.
+Plan docs/plans/2026-11-28-source-reconciliation.md is engineering design, not owner
+approval of a publication protocol. Native schema2 retention is proposed only;
+no Recovery format or native IPC has changed yet. Earlier ignored typed
+preparation20 controls remains separate; standalone TS5112 setup failure retained.
+Never copy stale native scratch over current code. Design notes phase4-design-next.md.
 
 Next: integrate reviewed pure merger through fresh production tests, durable both-
 version retention and revision-bound resolution in existing ports/surfaces. Native

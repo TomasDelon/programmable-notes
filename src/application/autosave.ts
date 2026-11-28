@@ -26,11 +26,18 @@ interface Snapshot {
   readonly source: string;
 }
 
+/** Checked disk bytes are not necessarily an accepted canonical editor revision. */
+export interface DiskBaseline {
+  readonly revision: string;
+  readonly source: string;
+}
+
 export interface AutosaveState {
   readonly documentId: string;
   readonly latest: Snapshot;
   readonly persisted: Snapshot;
   readonly diskRevision: string;
+  readonly diskBaseline: DiskBaseline;
   readonly durable: boolean;
   readonly status: 'saved' | 'pending' | 'writing' | 'blocked';
   readonly error: unknown;
@@ -45,6 +52,12 @@ export interface PersistenceReservation {
     expected: AcceptedSource & { readonly diskRevision: string },
     next: AcceptedSource & { readonly diskRevision: string },
   ): void;
+  /** Caller must retain competing versions and validate the checked observation. */
+  reconcile(
+    expected: AcceptedSource & { readonly diskRevision: string },
+    next: AcceptedSource,
+    baseline: DiskBaseline,
+  ): void;
   release(): void;
 }
 
@@ -52,7 +65,7 @@ interface Entry {
   documentId: string;
   latest: Snapshot;
   persisted: Snapshot;
-  diskRevision: string;
+  diskBaseline: DiskBaseline;
   durable: boolean;
   error: unknown;
   running?: Promise<void>;
@@ -108,7 +121,7 @@ export class AutosaveCoordinator {
       documentId: input.documentId,
       latest: snapshot,
       persisted: snapshot,
-      diskRevision: input.diskRevision,
+      diskBaseline: { revision: input.diskRevision, source: input.source },
       durable: input.durable ?? true,
       error:
         input.durable === false
@@ -141,7 +154,8 @@ export class AutosaveCoordinator {
       documentId,
       latest: { ...entry.latest },
       persisted: { ...entry.persisted },
-      diskRevision: entry.diskRevision,
+      diskRevision: entry.diskBaseline.revision,
+      diskBaseline: { ...entry.diskBaseline },
       durable: entry.durable,
       status: entry.error
         ? 'blocked'
@@ -175,12 +189,12 @@ export class AutosaveCoordinator {
           entry.running ||
           entry.error ||
           !entry.durable ||
-          entry.latest.source !== entry.persisted.source ||
+          entry.latest.source !== entry.diskBaseline.source ||
           expected.documentId !== documentId ||
           next.documentId !== documentId ||
           expected.editorRevision !== entry.latest.editorRevision ||
           expected.source !== entry.latest.source ||
-          expected.diskRevision !== entry.diskRevision ||
+          expected.diskRevision !== entry.diskBaseline.revision ||
           !validRevision(next.editorRevision) ||
           next.editorRevision !== expected.editorRevision + 1 ||
           typeof next.source !== 'string' ||
@@ -198,7 +212,49 @@ export class AutosaveCoordinator {
         // witness update before this queued observation can be delivered.
         entry.latest = snapshot;
         entry.persisted = snapshot;
-        entry.diskRevision = next.diskRevision;
+        entry.diskBaseline = {
+          revision: next.diskRevision,
+          source: next.source,
+        };
+        this.notify(entry);
+      },
+      reconcile: (expected, next, baseline) => {
+        requireHeld();
+        if (
+          entry.running ||
+          entry.error ||
+          !entry.durable ||
+          expected.documentId !== documentId ||
+          next.documentId !== documentId ||
+          expected.editorRevision !== entry.latest.editorRevision ||
+          expected.source !== entry.latest.source ||
+          expected.diskRevision !== entry.diskBaseline.revision ||
+          !validRevision(next.editorRevision) ||
+          !(
+            next.editorRevision === expected.editorRevision + 1 ||
+            (next.editorRevision === expected.editorRevision &&
+              next.source === expected.source)
+          ) ||
+          typeof next.source !== 'string' ||
+          typeof baseline.source !== 'string' ||
+          typeof baseline.revision !== 'string' ||
+          !baseline.revision
+        )
+          throw Error(
+            'Reconciliation is stale, unsettled or has an unresolved write.',
+          );
+        const snapshot = {
+          editorRevision: next.editorRevision,
+          source: next.source,
+        };
+        entry.latest = snapshot;
+        entry.diskBaseline = {
+          revision: baseline.revision,
+          source: baseline.source,
+        };
+        // A checked disk match acknowledges this actual canonical snapshot;
+        // foreign bytes never receive an invented editor revision.
+        if (snapshot.source === baseline.source) entry.persisted = snapshot;
         this.notify(entry);
       },
       release: () => {
@@ -282,7 +338,8 @@ export class AutosaveCoordinator {
   private pending(entry: Entry) {
     return (
       !entry.durable ||
-      entry.latest.editorRevision !== entry.persisted.editorRevision
+      entry.latest.editorRevision !== entry.persisted.editorRevision ||
+      entry.latest.source !== entry.diskBaseline.source
     );
   }
 
@@ -344,14 +401,14 @@ export class AutosaveCoordinator {
     try {
       while (!entry.reservation && this.pending(entry)) {
         const snapshot = entry.latest;
-        if (entry.durable && snapshot.source === entry.persisted.source) {
+        if (entry.durable && snapshot.source === entry.diskBaseline.source) {
           entry.persisted = snapshot;
           this.notify(entry);
           continue;
         }
         const result = await this.write({
           documentId: entry.documentId,
-          expectedDiskRevision: entry.diskRevision,
+          expectedDiskRevision: entry.diskBaseline.revision,
           source: snapshot.source,
         });
         if (
@@ -360,7 +417,10 @@ export class AutosaveCoordinator {
           typeof result.durable !== 'boolean'
         )
           throw Error('Invalid persistence acknowledgement.');
-        entry.diskRevision = result.diskRevision;
+        entry.diskBaseline = {
+          revision: result.diskRevision,
+          source: snapshot.source,
+        };
         entry.persisted = snapshot;
         entry.durable = result.durable;
         this.notify(entry);

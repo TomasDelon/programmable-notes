@@ -69,9 +69,31 @@ no authored runtime workload. Final local checks passed1088units,253scanner-enab
 browser,9Pages and4local storage cases, with Vitest2/Playwright2 and process core1.
 Native112passed/7reportedignored (one owned helper, six required CI cases); native
 fmt/focusedClippy passed. Independent packet/fixture review found no remaining
-material issue. Checked commit and actual required CI remain pending. No simultaneous-write CAS, general native React,
+material issue. Phase3 delivered as f8c88fd with required CI46179165677 check/native-check passed;
+six native failure-injection cases also passed there. CI aggregate tooling had
+three declared skips covered by the separate mandatory scanner controls/local
+pinned-driver evidence; the local253-control run had zero skips. All later phases
+and full product/runtime acceptance remain incomplete. No simultaneous-write CAS, general native React,
 containment, distribution or full milestone acceptance is claimed. Phase4 must
 retain both conflict versions durably and resolve the optimistic publication race.
+
+## Concurrent source merger — pure core, not activated
+
+Phase4 now has a pure bounded line-token merger with21 focused controls and strict
+TypeScript/lint. Exact line identities bound matrix comparisons; original source
+strings preserve BOM, physical terminators and opaque MDX. Explicit disjoint edits
+merge, identical changes collapse, overlap/ambiguous boundaries or budget excess
+retain all three inputs as conflict. Independent utility review found no material
+issue. It is not wired to canonical adoption or original-file writes. Durable
+both-version retention, stale-action checks, resolution UI and native publication
+safety remain required; the proven last-check/rename race is not fixed.
+
+The dormant autosave reconciliation API separates checked disk bytes/revision from
+canonical acknowledgement; it refuses unresolved or non-durable writes. There is
+no production reconciliation caller. Foundation validation passed formatting,
+lint, strict TypeScript,1128units/100files,253tooling/0skips,165browser,9Pages and
+4local storage cases. This does not transfer installed Phase3 acceptance to merged
+writes or complete Phase4.
 
 ## Purpose
 
