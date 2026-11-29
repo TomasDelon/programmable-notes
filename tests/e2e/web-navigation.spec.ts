@@ -94,6 +94,70 @@ async function createNote(page: Page, title: string) {
   ).toBeVisible();
 }
 
+test('AltGraph backslash stays with document input rather than opening navigation', async ({
+  page,
+}) => {
+  await launch(page);
+  const original = '# AltGraph\n\nBody.\n';
+  await page.getByLabel('Import note files').setInputFiles({
+    name: 'AltGraph.mdx',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(original),
+  });
+  await page
+    .getByRole('button', { name: 'Show document modes', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Editable document' });
+  await editor.focus();
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  const owner = await editor.elementHandle();
+  const event = await editor.evaluate((dom) => {
+    const key = new KeyboardEvent('keydown', {
+      key: '\\',
+      ctrlKey: true,
+      altKey: true,
+      modifierAltGraph: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    dom.dispatchEvent(key);
+    return {
+      altGraph: key.getModifierState('AltGraph'),
+      prevented: key.defaultPrevented,
+    };
+  });
+  expect(event.altGraph).toBe(true);
+  expect(event.prevented).toBe(false);
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(editor).toBeFocused();
+  expect(await owner!.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  // The ordinary logical shortcut still opens and closes the same panel.
+  await page.keyboard.press('Control+Backslash');
+  await expect(
+    page.getByRole('button', { name: 'Close navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Control+Backslash');
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+k');
+  await page
+    .getByRole('textbox', { name: 'Search commands and notes' })
+    .fill('Export current source');
+  await page.getByRole('button', { name: /^Export current source/ }).click();
+  expect(readFileSync((await (await download).path())!)).toEqual(
+    Buffer.from(original),
+  );
+});
+
 test('opening and creating web notes leaves readable document text at 800 pixels', async ({
   page,
 }) => {

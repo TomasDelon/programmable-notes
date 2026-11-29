@@ -6,7 +6,39 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
-## Current checked packets — index, keyboard parity and inactive updater
+## Current locally validated packet — advisory references and AltGraph
+
+The dormant reference planner proposes exact path patches from caller-supplied
+snapshots. It reconstructs cached provenance, retains original source/witness
+obligations and reindexes both prospective paths and patched text, including
+unchanged edges affected by new module shadows. Limited/missing/unsupported
+coverage blocks the entire proposal. Matching stale inputs cannot prove disk
+freshness. It has no app wiring, native reads/grants, apply API or publication.
+
+The final affected run passed 248 cases across nine files, including 51 planner
+controls. Two genuine admission REDs led to standard-array guards before inherited
+callbacks and an aggregate cached-diagnostic bound. Independent review is clean.
+The legacy browser shortcut also has a genuine AltGraph RED followed by the fixed
+probe and all 11 navigation cases: focus, exported source and the ordinary Ctrl
+shortcut remain correct. These are semantic input tests, not physical AZERTY/IME
+certification or an explanation of earlier native pointer observations.
+
+Full current-source validation passed formatting, lint, strict TypeScript,
+**1,448 units / 113 files, 451 tooling checks / zero skips, 182 matching Chromium
+cases, nine Pages and four local D1 cases**. The separate 13-case product witness
+passed with injected OS ports, memory CAS and DOM composition. All 2,197 captured
+inputs remained unchanged through both commands. Only formatted Markdown result
+and handoff documents changed afterward. No native rebuild or runtime test was
+performed for this dormant/browser-only packet; installed evidence below retains
+its original executable identity. Commit/push/new-head CI are separate delivery
+records in draft PR #9.
+
+Owner-authorized cleanup removed only nine rebuildable Rust build/incremental
+directories. Available root space was 14.45 GiB afterward; source, executables,
+packages and evidence were preserved. This is separate from guest admission and
+does not authorize further cleanup or native/VM cycles.
+
+## Previously checked packets — index, shared keyboard parity and inactive updater
 
 Phase7's supplied-snapshot reference index is dormant:37 focused/197 affected
 cases after review corrections, no app wiring, I/O, grants, advisory planner or
@@ -31,7 +63,10 @@ unchanged through check/product/production build; later changes are Markdown
 result/scope documentation with actual formatting. Package inspection and reviewed
 FD-pinned installation passed. [Artifact-bound evidence](../security-evidence/2026-11-29-navigation-keyboard/README.md).
 
-Privacy/commits/new-head CI remain separate delivery steps. Concurrent original
+The scoped d20fdc1/eabc9c3/11ecfbb commits passed privacy scans and were pushed;
+required CI46284276217 passed both jobs on exact11ecfbb. CI tooling had448pass/three
+declared skips with separate mandatory scanner controls; local tooling had451/zero
+skips. Later uncommitted work requires its own gates. Concurrent original
 publication, moves, reference journals, Trash and general native React remain
 blocked or unexecuted. No full Phase6/A01–A13, merge, release or paid service is
 implied. Earlier sections preserve historical subjects and failures.

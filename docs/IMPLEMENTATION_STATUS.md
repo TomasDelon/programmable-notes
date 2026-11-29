@@ -1,6 +1,33 @@
 # Programmable Notes implementation status
 
-## Current checked packet — index, shortcut and inactive inspection
+## Current locally validated packet — advisory references and AltGraph
+
+The dormant reference planner proposes exact path patches from caller-supplied
+snapshots. It reconstructs cached provenance, retains original source/witness
+obligations and reindexes both prospective paths and patched text, including
+unchanged edges affected by new module shadows. Limited/missing/unsupported
+coverage blocks the entire proposal. Matching stale inputs cannot prove disk
+freshness. It has no app wiring, native reads/grants, apply API or publication.
+
+The final affected run passed 248 cases across nine files, including 51 planner
+controls. Two genuine admission REDs led to standard-array guards before inherited
+callbacks and an aggregate cached-diagnostic bound. Independent review is clean.
+The legacy browser shortcut also has a genuine AltGraph RED followed by the fixed
+probe and all 11 navigation cases: focus, exported source and the ordinary Ctrl
+shortcut remain correct. These are semantic input tests, not physical AZERTY/IME
+certification or an explanation of earlier native pointer observations.
+
+Full current-source validation passed formatting, lint, strict TypeScript,
+**1,448 units / 113 files, 451 tooling checks / zero skips, 182 matching Chromium
+cases, nine Pages and four local D1 cases**. The separate 13-case product witness
+passed with injected OS ports, memory CAS and DOM composition. All 2,197 captured
+inputs remained unchanged through both commands. Only formatted Markdown result
+and handoff documents changed afterward. No native rebuild or runtime test was
+performed for this dormant/browser-only packet; installed evidence below retains
+its original executable identity. Commit/push/new-head CI are separate delivery
+records in draft PR #9.
+
+## Previously checked packet — index, shared shortcut and inactive inspection
 
 The dormant supplied-source reference index recognizes exact Markdown and static
 module destinations without I/O, grants, compiler execution or app wiring.
@@ -36,8 +63,13 @@ failures remain retained; this separate route does not explain or waive them.
 Maintainer scripts and AppArmor match fe6; only installed size/checksums differ in
 control metadata. The package is optimized without security-test. This is not
 native React containment, physical IME, configured updater or full Phase6/A01–A13
-acceptance. Existing-entry moves/publication/Trash remain gated. Final privacy,
-checked commits and actual new-head CI are separate delivery steps.
+acceptance. Existing-entry moves/publication/Trash remain gated. The three scoped commits
+d20fdc1/eabc9c3/11ecfbb were pushed after zero-finding staged/history/archive scans
+and verified owner noreply metadata. Required CI46284276217 passed both jobs on
+11ecfbb:1397 units,451 tooling (448 passed/three declared skips with mandatory
+scanner controls passed separately),181 Chromium/9 Pages/4 D1 and13 injected-port
+product cases. Native package/inspection and existing crash/sync-error/ENOSPC gates
+passed. PR9 remains draft; uncommitted work has a separate validation subject.
 [Current exact evidence](security-evidence/2026-11-29-navigation-keyboard/README.md).
 
 ## Previous New Folder packet — scoped installed observations

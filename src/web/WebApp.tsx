@@ -769,6 +769,9 @@ function WorkspaceBody({
       } else if (
         (event.metaKey || event.ctrlKey) &&
         key === '\\' &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.getModifierState('AltGraph') &&
         !modal &&
         !commandOpen
       ) {
