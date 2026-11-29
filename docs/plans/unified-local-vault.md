@@ -6,7 +6,31 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
-## Current locally validated packet — advisory references and AltGraph
+## Current work — read-only reference operation preview
+
+Preparatory Phase7.6 now has a shared read-only preview component. It reruns the
+existing planner against supplied inputs on every render, displays proposed
+paths and exact reference replacements and suppresses all partial lists when
+blocked. It creates no application action, source/history owner, native authority
+or apply route. Current disk/session validation, journals and publication remain
+required before any real move workflow can use it.
+
+Focused validation passed seven component cases plus the existing index/planner
+cases (95 total), and a standalone matching-Chromium fixture at 1280/420 pixels
+verified exact text, long-path wrapping, retained focus and stale-list removal.
+The light-theme image was inspected; this is component evidence only. Full
+validation passed formatting/lint/strict TypeScript, 1,455 units/114 files,
+451 tooling/zero skips, 182 matching Chromium/nine Pages/four local D1 and the
+separate 13-case injected-port product witness. All 2,200 captured inputs stayed
+unchanged through both commands; afterward only formatted Markdown results and
+the ignored ledger changed. The initial full run's two tooling refusals came
+from inherited umask0002; same-case and full-gate passes use required process-local
+umask0077 without changing guards/tests. Its failed evidence remains retained.
+No local native package build/install accompanies this packet. General native React remains off;
+the fresh OS-only VM is still not admitted with 7.96 GiB available RAM versus
+the fixed 8 GiB guest before host overhead.
+
+## Previous checked packet — advisory references and AltGraph
 
 The dormant reference planner proposes exact path patches from caller-supplied
 snapshots. It reconstructs cached provenance, retains original source/witness

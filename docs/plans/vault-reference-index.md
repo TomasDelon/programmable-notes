@@ -6,7 +6,8 @@ grants, compiler execution, move, journal, writer or source-publication API.
 Installed moves and reference preservation remain unimplemented and gated.
 The new pure advisory planner advances the analysis boundary toward Phase7.5;
 its implementation and validation are recorded below. It does not activate file moves or
-Phase7's later preview, publication and reconciliation operations.
+Phase7's later application workflow, publication and reconciliation operations.
+The read-only preview component described below is preparatory, with no app wiring.
 
 `indexFileReferences` accepts a scope/generation, a validated file-only path catalog
 and exact source snapshots with optional existing `SourceWitness` provenance.
@@ -190,3 +191,45 @@ nine Pages and four local D1 cases. A separate 13-case injected-port product
 witness passed. All 2,197 captured inputs stayed unchanged through both commands;
 only Markdown result/handoff documentation changed later and was formatted. This
 adds no native move, filesystem freshness, CAS or publication acceptance.
+
+## Read-only operation preview component
+
+`src/product/ReferenceOperationPreview.tsx` advances Phase7.6 presentation through
+the shared trusted UI. Its inputs are the existing index, current supplied
+snapshots and mappings. Every render calls the existing planner; it accepts no
+cached plan or apply callback. Proposed output lists moves and exact escaped
+expected/replacement lexemes, grouped by original/resulting source path. Moves
+whose relative references remain unchanged still appear. Blocked output explains
+the closed planner reason and shows no partial move/patch lists or continuation
+action. Replacing current props with stale inputs removes the previous proposal.
+
+The component declares that it does not change files and has not checked current
+files. No native port, disk-revision check, grant, session/history state or focus
+owner is introduced. It is deliberately not wired into application actions until
+publication and lifecycle gates permit real moves. Explicit continuation for
+unresolved references is not implemented and cannot bypass all-or-block planning.
+
+Seven component tests use the real planner, including both-endpoint moves,
+unchanged relative links, unsupported exact module shadowing, repair of an
+unchanged import, stale source, unresolved references and escaped markup-like
+paths. The fixture retains BOM/CRLF and an astral prefix without source mutation;
+it does not claim physical native editing. The affected component/index/planner
+run passed95 cases. A separate standalone matching-Chromium fixture passed at
+1280/420 pixels with exact proposed text, long-path wrapping, unchanged incoming
+focus, stale-list removal and zero page errors; its light-theme image was
+inspected. Initial missing-module RED and the corrected lower-priority-shadow
+fixture failure remain recorded privately. Full candidate validation is separate.
+
+The final packet passed formatting/lint/strict TypeScript, 1,455 units/114 files,
+451 tooling controls/zero skips, 182 matching Chromium, nine Pages/four local D1
+and the separate 13-case injected-port product witness. All 2,200 captured inputs
+were unchanged through both commands; only formatted Markdown results and the
+ignored ledger changed afterward. The initial full run retained two tooling
+admission failures caused by inherited umask0002; the same cases and full gate
+passed with required process-local umask0077 and unchanged guards/tests. This
+adds no native installation, application move workflow or publication acceptance.
+
+Deferred presentation limitation: identical reference occurrences within one file
+are listed separately without displaying their UTF-16 ranges or source context.
+This must be revisited before an actionable move workflow. No partial Phase7.6
+component result establishes installed moves or full Phase7 acceptance.

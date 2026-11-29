@@ -1,6 +1,31 @@
 # Programmable Notes implementation status
 
-## Current locally validated packet — advisory references and AltGraph
+## Current work — read-only reference operation preview
+
+The shared `ReferenceOperationPreview` component computes its view through the
+existing planner on every render. It shows supplied-snapshot moves and exact
+current/proposed reference text; blocked or stale inputs show no partial move or
+patch list. It renders paths as escaped text and owns no Source, history, focus,
+native port or apply callback. It is not connected to application actions while
+publication remains gated. This is preparatory Phase7.6 work, not an installed
+move workflow or complete Phase7 acceptance.
+
+Seven component cases and the existing index/planner cases passed together
+(95 cases / three files). A standalone matching-Chromium fixture passed exact
+reference, no-horizontal-overflow checks at 1280/420 pixels, focus preservation
+and stale-input removal, with no page errors. Its light-theme screenshot was
+inspected. This fixture is not application or installed-native acceptance.
+Final validation passed formatting, lint, strict TypeScript, 1,455 units/114 files,
+451 tooling checks/zero skips, 182 matching Chromium, nine Pages and four local
+D1 cases. The separate 13-case injected-port product witness passed; all 2,200
+captured inputs were unchanged through both commands. Only formatted Markdown
+results and the ignored ledger changed afterward. The first run failed two
+tooling admissions because the launcher inherited umask0002; the same checks and
+then the full gate passed with required process-local umask0077. Guards/tests
+were unchanged. The failed run remains retained. No native package was rebuilt
+or installed locally for this dormant component packet.
+
+## Previous checked packet — advisory references and AltGraph
 
 The dormant reference planner proposes exact path patches from caller-supplied
 snapshots. It reconstructs cached provenance, retains original source/witness
