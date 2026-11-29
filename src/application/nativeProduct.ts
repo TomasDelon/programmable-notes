@@ -1,4 +1,5 @@
 import { createWorkspaceObserver } from './workspaceObserver';
+import { createInventoryObserver } from './inventoryObserver';
 import type { createNativeWorkspace } from './nativeWorkspace';
 import type { AggregateCloseAdmission } from './documentSessions';
 import {
@@ -61,6 +62,24 @@ export function createNativeProduct(
   let cache: ProductSnapshot;
   let fingerprint = '';
   let notificationPending = false;
+  let inventoryObserver: ReturnType<typeof createInventoryObserver> | null =
+    null;
+  function synchronizeInventoryObservation() {
+    const active =
+      listeners.size > 0 &&
+      !closing &&
+      !closeActive &&
+      !closeUncertain &&
+      nativeCloseState.phase === 'idle';
+    if (!active) {
+      inventoryObserver?.stop();
+      inventoryObserver = null;
+    } else if (!inventoryObserver) {
+      inventoryObserver = createInventoryObserver((signal) =>
+        workspace.reconcileInventory(signal),
+      );
+    }
+  }
   let externalSurface: {
     canAdopt: (sessionId: string) => boolean;
     prepareHistory?: PrepareExternalHistory;
@@ -280,6 +299,7 @@ export function createNativeProduct(
       });
   }
   function refresh(notify = true): ProductSnapshot {
+    if (notify) synchronizeInventoryObservation();
     const state = workspace.state();
     const ids = new Set(state.sessions.map((s) => s.sessionId));
     for (const [id, unsubscribe] of subscriptions)
@@ -311,6 +331,7 @@ export function createNativeProduct(
     const value = {
       ...(recoveryPort ? { recovery: recoveryState } : {}),
       vaultLabel: state.vault?.displayPath ?? null,
+      inventoryStale: state.inventoryStale,
       entries: (state.inventory?.entries ?? []).map((entry) => ({
         ...entry,
         loadedSessionId:
@@ -608,19 +629,23 @@ export function createNativeProduct(
               void queueObservation('cancel').catch(() => {});
             };
           },
-          async reconcileExternal() {
-            await observationQueue;
-            if (observationFailure)
-              throw Error('External file observation cleanup is uncertain.');
-            await externalObserver?.reconcile();
-          },
         }
       : {}),
+    async reconcileExternal() {
+      // Metadata remains independent of source-observer readiness and cleanup.
+      const inventory = inventoryObserver?.reconcile().catch(() => {});
+      await observationQueue;
+      if (observationFailure)
+        throw Error('External file observation cleanup is uncertain.');
+      await Promise.all([inventory, externalObserver?.reconcile()]);
+    },
     subscribe(changed) {
       listeners.add(changed);
       if (listeners.size === 1) startObserver();
+      synchronizeInventoryObservation();
       return () => {
         listeners.delete(changed);
+        synchronizeInventoryObservation();
         if (listeners.size === 0) {
           observerGeneration++;
           const stop = stopCloseObserver;
@@ -877,6 +902,7 @@ export function createNativeProduct(
         if (nativeCloseState.phase !== 'requested' || !nativeCloseState.request)
           return Promise.resolve('editing');
         closeActive = true;
+        synchronizeInventoryObservation();
         capturedCloseRequest = nativeCloseState.request;
         // Reserve the promise before calling trusted synchronous editor code:
         // disposal notifications may reenter application observers in this task.

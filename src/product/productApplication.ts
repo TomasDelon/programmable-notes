@@ -50,6 +50,8 @@ export interface ProductRecoveryState extends RecoveryCatalog {
 export interface ProductSnapshot {
   readonly recovery?: ProductRecoveryState;
   readonly vaultLabel: string | null;
+  /** Navigation metadata only; never a source/save failure or filesystem grant. */
+  readonly inventoryStale?: boolean;
   readonly entries: readonly ProductNavigationEntry[];
   readonly loadedDocuments: readonly LoadedProductDocument[];
   readonly selectedSessionId: string | null;

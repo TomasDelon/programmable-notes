@@ -61,24 +61,34 @@ passed/7reportedignored evidence is reusable only for27 verified unchanged libra
 inputs; new retention crash/fsync injection remains unexecuted. Detailed scope and
 source-bound receipts are in docs/IMPLEMENTATION_STATUS.md and the private ledger.
 
-## Independent next work
+## Current automatic inventory packet
 
-UI source candidate c6ac443 is committed/pushed; required CI46205612671 native-check passed including six existing injections,
-but check failed AFTER npmcheck passed: separate product-browser script addressed
-closed navigation. Original failedCI preserved. Local same RED→four normal reopen
-calls plus desktop-open geometry wait GREEN13/13; original assertions unchanged.
-Its merge tree exactly matches the checked tree b8247500…; PR9 remains OPEN/DRAFT.
-Uncommitted Phase5 foundation now retains last-good manual inventory through held/
-failed refresh and validates closed bounded metadata before publication. Existing
-foreground serialization and choose-vault authority clearing remain unchanged.
-Genuine RED29/30 (4,096-entry positive already passed),80native-workspace and147
-related units plus strictTS/directlint/format pass. Initial witness-reference test
-assumption was corrected to value+isCurrent while preserving session identity;
-its failure remains recorded. Independent review is clean. Full19978 passed1173units,305tooling/0skips,168browser,9Pages and4D1. Final fullcheck48568 after the product-browser correction also passed1173units,
-305tooling/0skips,168browser,9Pages,4D1 plusformat/lint/strictTS, exit0 captured;
-all2058inputs stayedfrozen. Product-browser13/13 plusresponsivecaptures passed.
-No scheduler/new IPC/paging/installed membership acceptance. Do not transfer the UI
-5f package's evidence to this newer source. Brief: phase5-inventory-foundation-brief.md.
+Foundation5ce02e9 is committed/pushed. CI46208295470 native-check passed; check
+failed a legacyengine first-save test after1173units/167browserpass. Actual archived
+trace proves key arrived during disabledSave/Unappliedinput. Test-only positive
+readiness preconditions preserve all original assertions/timeouts; focused1 and
+bootstrap37pass; App/SourceEditor hashes unchanged. Final full60329 passedformat/lint/strictTS,1205units/102files,305tooling/0skips,
+169browser,9Pages and4D1; all2060inputs unchanged before result documentation.
+
+Uncommitted passive workspace API now serializes inventory transport across manual/
+choose/passive calls, retains one coalesced tail, and rejects retired results via
+internal vault object+generation/abort/foreground/aggregate-close scope. Source
+cleanup does not gate metadata. One NativeProduct subscriber-owned observer polls
+2s after settlement and on focus; stops at close intent/uncertainty/unsubscribe;
+Root shows metadata-only freshness separately. Open missing source remains owned,
+with no inferred move/recreation. No source/history owner, new IPC or write operation.
+
+206targetedunits/strictTS/directlint pass; independent workspace/module/consumer
+reviews clean. Actual matching browser newcases2/fullnative16/product13/engine37
+pass byte/focus/Undo/grant/noecho checks. Full60329 passed1205units/305tooling/0skip/169browser/9Pages/4D1 plusstatic;
+product13/engine37 also passed. Newsource is NOT in old UI5fpackage. Paging beyond existing4096 scan and installed A05/A06 membership proof
+remain unexecuted. Pending root91322 packagepath MUST stay byte-fixed82fed; do not
+native-build into phase3-native-target until it finishes. No native GUI job ran.
+
+Optional Spanish owner question remains unanswered: preserve ordinary external
+editors/publication gate or accept a mandatory cooperative lock/revision protocol.
+No response/preselected option/elapsed time is approval. Original contract stays;
+no protocol or merge publication has been activated. Continue safe independent work.
 
 Phase12.1 read-only audit found updater Settings only in legacy App, not ProductRoot.
 Native backend is inactive without a key and already owns verification/PackageKit.

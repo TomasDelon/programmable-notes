@@ -1349,6 +1349,90 @@ test('automatically observes external source and preserves keyboard history and 
   await capture(page, info, 'external-source-history');
 });
 
+test('automatically refreshes unopened vault paths without disturbing focused source or history', async ({
+  page,
+}, info) => {
+  await nativeEntry(page);
+  await openNote(page);
+  const editor = page.getByRole('textbox', { name: 'MDX source' });
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText('Local inventory history.');
+  const edited = original + 'Local inventory history.';
+  await saved(page, edited);
+  const owningEditor = await editor.elementHandle();
+  const baseline = await fixture(page);
+  const paths = page.locator('#notes-navigation');
+  await expect(paths).toHaveAttribute('aria-hidden', 'true');
+  await expect(
+    paths.locator('button[aria-label="Open other.mdx"]'),
+  ).toHaveCount(1);
+
+  await page.evaluate(() => {
+    (
+      window as unknown as { __nativeFixture: NativeFixture }
+    ).__nativeFixture.files['independent.mdx'] = '# Independent\r\n';
+  });
+  await expect(
+    paths.locator('button[aria-label="Open independent.mdx"]'),
+  ).toHaveCount(1);
+  await page.evaluate(() => {
+    const files = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture.files;
+    files['archive/renamed.mdx'] = files['other.mdx']!;
+    delete files['other.mdx'];
+  });
+  await expect(
+    paths.locator('button[aria-label="Open archive/renamed.mdx"]'),
+  ).toHaveCount(1);
+  await expect(
+    paths.locator('button[aria-label="Open other.mdx"]'),
+  ).toHaveCount(0);
+  await page.evaluate(() => {
+    delete (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture.files['independent.mdx'];
+  });
+  await expect(
+    paths.locator('button[aria-label="Open independent.mdx"]'),
+  ).toHaveCount(0);
+
+  await expect(paths).toHaveAttribute('aria-hidden', 'true');
+  await expect(editor).toBeFocused();
+  expect(
+    await owningEditor!.evaluate(
+      (node) => node === document.querySelector('[aria-label="MDX source"]'),
+    ),
+  ).toBe(true);
+  expect(await editor.locator('.cm-line').allTextContents()).toEqual(
+    edited.replaceAll('\r\n', '\n').split('\n'),
+  );
+  await expect(
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  ).toHaveText('note.mdx');
+  const refreshed = await fixture(page);
+  expect(refreshed.files['math/note.mdx']).toBe(edited);
+  expect(refreshed.opens).toEqual(baseline.opens);
+  expect(refreshed.closed).toEqual(baseline.closed);
+  expect(refreshed.saves).toEqual(baseline.saves);
+  expect(
+    refreshed.commands.filter(
+      ({ command }) => command === 'create_vault_source',
+    ),
+  ).toEqual([]);
+  expect(refreshed.browserStorageOpens).toBe(0);
+
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await page.keyboard.press('Control+Shift+z');
+  await saved(page, edited);
+  await expect(editor).toBeFocused();
+  expect((await fixture(page)).saves.slice(-2)).toEqual([
+    { id: baseline.opens[0]!.id, revision: 'revision-2', source: original },
+    { id: baseline.opens[0]!.id, revision: 'revision-3', source: edited },
+  ]);
+  await capture(page, info, 'automatic-inventory-preserves-owning-source');
+});
+
 test('keeps source visible and writing paused while the external file is missing, then confirms its return', async ({
   page,
 }, info) => {
@@ -1356,15 +1440,39 @@ test('keeps source visible and writing paused while the external file is missing
   await openNote(page);
   await dismissNavigation(page);
   const editor = page.getByRole('textbox', { name: 'MDX source' });
+  await expect(editor).toBeFocused();
   await page.evaluate(() => {
-    delete (window as unknown as { __nativeFixture: NativeFixture })
-      .__nativeFixture.files['math/note.mdx'];
+    const files = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture.files;
+    files['moved-primary.mdx'] = files['math/note.mdx']!;
+    delete files['math/note.mdx'];
   });
   await expect(
     page.getByRole('status', { name: 'Document save status' }),
   ).toHaveText('File unavailable · Saving paused');
   await expect(editor).toContainText('First title');
-  expect((await fixture(page)).saves).toHaveLength(0);
+  const paths = page.locator('#notes-navigation');
+  await expect(
+    paths.locator('button[aria-label="Open moved-primary.mdx"]'),
+  ).toHaveCount(1);
+  await expect(
+    paths.locator('button[aria-label="Open math/note.mdx"]'),
+  ).toHaveCount(1);
+  await expect(editor).toBeFocused();
+  await expect(
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  ).toHaveText('note.mdx');
+  const missing = await fixture(page);
+  expect(missing.saves).toHaveLength(0);
+  expect(missing.opens).toEqual([
+    { id: 'note-grant-1', path: 'math/note.mdx' },
+  ]);
+  expect(missing.closed).toEqual([]);
+  expect(missing.files['math/note.mdx']).toBeUndefined();
+  expect(missing.files['moved-primary.mdx']).toBe(original);
+  expect(
+    missing.commands.filter(({ command }) => command === 'create_vault_source'),
+  ).toEqual([]);
   await capture(page, info, 'external-missing-source-retained');
   await page.evaluate((source) => {
     (

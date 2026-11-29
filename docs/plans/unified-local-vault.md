@@ -6,6 +6,20 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Automatic metadata reconciliation — installed gate pending
+
+Passive inventory now lives in the existing workspace and subscriber-owned native
+application lifecycle. Reads serialize with manual indexing, coalesce bursts and
+reject retired vault/lifecycle results. Polling and focus refresh names without
+loading sources, changing selected grants/history or clearing source failures.
+Navigation freshness is separate from document persistence. Focused units/static
+and matching-browser Source/history/missing-file controls passed with independent
+review. Full checks passed1,205units/102files,305tooling/zero skips,169browser,
+ninePages andfourstorage cases plusstatic; actual installed membership acceptance
+and required CI for this source remain pending.
+The existing4096-entry traversal has not become a paging protocol, and Phase5
+remains incomplete. No new native operation or filesystem authority is introduced.
+
 ## Manual inventory foundation — not automatic observation
 
 The existing workspace retains last-good manual inventory during pending/failed

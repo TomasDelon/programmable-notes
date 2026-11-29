@@ -77,6 +77,198 @@ const tick = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
+describe('native inventory observation ownership', () => {
+  it('keeps metadata reconciliation independent without clearing uncertain source cleanup', async () => {
+    vi.useFakeTimers();
+    const h = setup({
+      observe: async (_id, revision) => ({ status: 'unchanged', revision }),
+      watch: async () => 'c'.repeat(32),
+      pollWatch: async () => false,
+      unwatch: async () => {
+        throw Error('PRIVATE WATCH FAILURE');
+      },
+    });
+    let unsubscribe = () => {};
+    let unbind = () => {};
+    try {
+      await h.app.chooseVault();
+      await h.app.open('plain.md');
+      const id = h.app.snapshot().selectedSessionId!;
+      const witness = h.app.session(id).witness;
+      unsubscribe = h.app.subscribe(() => {});
+      unbind = h.app.observeExternal!(() => true);
+      await h.app.reconcileExternal!();
+      unbind();
+      await expect(h.app.reconcileExternal!()).rejects.toThrow(
+        'cleanup is uncertain',
+      );
+      const sourceError = h.app.snapshot().error;
+      h.disk.set('after-failure.md', '# Still observable');
+      await vi.advanceTimersByTimeAsync(2000);
+      await tick();
+      expect(
+        h.app.snapshot().entries.map((entry) => entry.logicalPath),
+      ).toContain('after-failure.md');
+      expect(h.app.snapshot().error).toBe(sourceError);
+      expect(JSON.stringify(h.app.snapshot())).not.toContain('PRIVATE');
+      expect(h.app.session(id).isCurrent(witness)).toBe(true);
+      await expect(h.app.reconcileExternal!()).rejects.toThrow(
+        'cleanup is uncertain',
+      );
+      expect(h.ports.openVaultSources).toHaveBeenCalledTimes(1);
+      expect(h.ports.save).not.toHaveBeenCalled();
+      expect(h.ports.close).not.toHaveBeenCalled();
+    } finally {
+      unbind();
+      unsubscribe();
+      await tick();
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes membership without source observation or changes to the selected source', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    let unsubscribe = () => {};
+    try {
+      await h.app.chooseVault();
+      await h.app.open('plain.md');
+      const id = h.app.snapshot().selectedSessionId!;
+      const session = h.app.session(id);
+      session.publish({
+        expected: session.witness,
+        source: '\uFEFF# Local\r\n\r\n<Opaque keep="yes" />\n',
+      });
+      await h.workspace.controller.flush();
+      await tick();
+      const witness = session.witness;
+      const saved = vi.mocked(h.ports.save).mock.calls.length;
+      unsubscribe = h.app.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      h.disk.set('external.mdx', '# External');
+      await vi.advanceTimersByTimeAsync(2000);
+      await tick();
+      expect(
+        h.app.snapshot().entries.map((entry) => entry.logicalPath),
+      ).toContain('external.mdx');
+      expect(h.app.snapshot().selectedSessionId).toBe(id);
+      expect(h.app.session(id)).toBe(session);
+      expect(session.witness).toEqual(witness);
+      expect(session.isCurrent(witness)).toBe(true);
+      expect(h.ports.openVaultSources).toHaveBeenCalledTimes(1);
+      expect(h.ports.createVaultSource).not.toHaveBeenCalled();
+      expect(h.ports.close).not.toHaveBeenCalled();
+      expect(h.ports.save).toHaveBeenCalledTimes(saved);
+
+      h.disk.delete('plain.md');
+      expect(h.app.reconcileExternal).toBeTypeOf('function');
+      await h.app.reconcileExternal!();
+      expect(
+        h.app.snapshot().entries.map((entry) => entry.logicalPath),
+      ).not.toContain('plain.md');
+      expect(h.app.snapshot().loadedDocuments).toContainEqual({
+        sessionId: id,
+        logicalPath: 'plain.md',
+      });
+      expect(h.app.snapshot().selectedSessionId).toBe(id);
+      expect(session.isCurrent(witness)).toBe(true);
+      expect(h.disk.has('plain.md')).toBe(false);
+      expect(h.ports.save).toHaveBeenCalledTimes(saved);
+    } finally {
+      unsubscribe();
+      await tick();
+      vi.useRealTimers();
+    }
+  });
+
+  it('projects metadata staleness separately and retries on focus without source ports', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    let unsubscribe = () => {};
+    try {
+      await h.app.chooseVault();
+      await h.app.open('plain.md');
+      unsubscribe = h.app.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      const before = h.app.snapshot();
+      const id = before.selectedSessionId!;
+      const witness = h.app.session(id).witness;
+      vi.mocked(h.ports.vaultInventory).mockRejectedValueOnce(
+        Error('PRIVATE INVENTORY ERROR'),
+      );
+      expect(h.app.reconcileExternal).toBeTypeOf('function');
+      await h.app.reconcileExternal!();
+      await tick();
+      expect(h.app.snapshot()).toMatchObject({
+        inventoryStale: true,
+        entries: before.entries,
+        error: before.error,
+        selectedSessionId: id,
+      });
+      expect(JSON.stringify(h.app.snapshot())).not.toContain('PRIVATE');
+      expect(h.app.session(id).isCurrent(witness)).toBe(true);
+      await h.app.reconcileExternal!();
+      await tick();
+      expect(h.app.snapshot()).toMatchObject({
+        inventoryStale: false,
+        error: before.error,
+      });
+      expect(h.app.session(id).isCurrent(witness)).toBe(true);
+      expect(h.ports.openVaultSources).toHaveBeenCalledTimes(1);
+      expect(h.ports.save).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      await tick();
+      vi.useRealTimers();
+    }
+  });
+
+  it('retires a held metadata request on final unsubscribe without releasing its native read lane', async () => {
+    vi.useFakeTimers();
+    const h = setup();
+    let unsubscribe = () => {};
+    let finish!: (
+      value: Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>,
+    ) => void;
+    try {
+      await h.app.chooseVault();
+      unsubscribe = h.app.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      const before = h.app.snapshot().entries;
+      vi.mocked(h.ports.vaultInventory).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      expect(h.app.reconcileExternal).toBeTypeOf('function');
+      let retired = false;
+      const pending = h.app.reconcileExternal!().then(() => {
+        retired = true;
+      });
+      await tick();
+      const calls = vi.mocked(h.ports.vaultInventory).mock.calls.length;
+      unsubscribe();
+      await tick();
+      expect(retired).toBe(true);
+      finish({
+        vaultId: 'vault',
+        entries: [{ logicalPath: 'retired.mdx', bytes: 1 }],
+      });
+      await pending;
+      await tick();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(h.ports.vaultInventory).toHaveBeenCalledTimes(calls);
+      expect(h.app.snapshot().entries).toEqual(before);
+      expect(h.app.snapshot()).toMatchObject({ inventoryStale: false });
+    } finally {
+      unsubscribe();
+      if (finish) finish({ vaultId: 'vault', entries: [] });
+      await tick();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('native product application (PRODUCT-01, DATA-01/02, EDIT-01)', () => {
   it('composes the existing source session, exact autosave and stable structural projection', async () => {
     const h = setup();

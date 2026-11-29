@@ -167,11 +167,10 @@ export function ProductRoot({
     [report],
   );
   useEffect(() => {
-    if (!application.observeExternal) return;
     const currentSurface = () =>
       latest.current.application === application &&
       application.snapshot().selectedSessionId === latest.current.id;
-    const stop = application.observeExternal(
+    const stop = application.observeExternal?.(
       (sessionId) => {
         if (!currentSurface()) return false;
         return (
@@ -186,11 +185,12 @@ export function ProductRoot({
           : prepareExternalSourceHistory(histories.current, before, source);
       },
     );
+    if (!application.reconcileExternal) return () => stop?.();
     const focus = () => run(() => application.reconcileExternal?.());
     window.addEventListener('focus', focus);
     return () => {
       window.removeEventListener('focus', focus);
-      stop();
+      stop?.();
     };
   }, [application, run]);
   function changePreferences(next: ProductPreferences) {
@@ -600,6 +600,15 @@ export function ProductRoot({
         )}
         {snapshot.vaultLabel && (
           <p className="web-detail-path">{snapshot.vaultLabel}</p>
+        )}
+        {snapshot.inventoryStale && (
+          <p
+            className="web-detail-path"
+            role="status"
+            aria-label="Navigation freshness"
+          >
+            Files may be out of date. Refresh to retry.
+          </p>
         )}
         <nav aria-label="Vault documents">
           {entries

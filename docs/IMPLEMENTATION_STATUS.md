@@ -1,5 +1,34 @@
 # Programmable Notes implementation status
 
+## Automatic vault membership — shared application, installed validation pending
+
+The existing native workspace now reconciles metadata without taking a foreground
+operation or reading document payloads. One serialized inventory lane serves manual,
+choose and passive captures; one coalesced tail preserves demand arriving during a
+read. Internal vault identity and generation, cancellation, foreground transitions
+and aggregate close prevent retired publication, including reused opaque IDs.
+Cancelled IPC keeps its transport slot until actual settlement.
+
+One application observer runs while the UI has subscribers, polls two seconds after
+its previous periodic read settles and reconciles on window focus. It stops on
+native close intent, uncertainty or final unsubscribe and resumes after cancellation.
+Source-observer availability and cleanup do not govern metadata reads. Last-good
+navigation survives failures; a separate freshness notice neither changes source
+save status nor grants authority. Open missing paths retain their source/session;
+new inventory paths do not imply a verified move.
+
+Passive API, scheduler and consumer cases passed 206 affected units, strict types
+and lint with clean independent reviews. Browser cases passed independent create,
+rename/remove, exact Source bytes/focus/Undo, stable grants, no save echo and retained
+missing-source behavior; the full native-workspace spec passed 16 cases and the
+product-browser witness passed 13. The final full check passed formatting, lint,
+strict types, 1,205 units across 102 files, 305 tooling controls with zero skips,
+169 browser cases, nine Pages cases and four local-storage cases. All 2,060 frozen
+inputs remained unchanged. Required CI for this candidate is pending. The traversal
+still uses the existing bounded 4,096-entry scan: paging and larger inventories,
+installed membership acceptance and Phase5 completion remain incomplete. No new
+native command, document write operation or source/history owner was added.
+
 ## Manual inventory refresh — bounded foundation
 
 The existing native workspace now retains last-good metadata during a held or
@@ -51,6 +80,16 @@ remained open. The same failure was reproduced locally. Four explicit reopen
 actions plus desktop-capture geometry readiness retain all original assertions;
 the complete 13-check witness passed. The original failed CI remains recorded;
 new required CI is still needed before readiness is claimed.
+
+The following foundation commit `5ce02e9` passed native CI, but its check job
+caught a different legacy `/engine` save-key test sequencing failure. Archived
+snapshots show Ctrl+S arriving while Save was disabled and input was explicitly
+unapplied. The positive case now requires exact normalized Source, Unsaved changes
+and enabled Save before the shortcut. All original byte, synthetic/repeated-key,
+visual-unapplied and read-gap assertions and timeouts remain unchanged. The focused
+case and all 37 bootstrap cases passed; App and SourceEditor production code are
+unchanged. This establishes saving accepted edits, not saving pending input.
+Original failed CI receipts remain failures; new required CI is still needed.
 
 ## External observation core — installed background acceptance passed
 

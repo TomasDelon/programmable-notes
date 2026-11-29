@@ -58,6 +58,7 @@ function fixture(
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
+    vaultInventory?: NativeWorkspacePorts['vaultInventory'];
   } = {},
 ) {
   const files = options.files ?? {
@@ -77,13 +78,15 @@ function fixture(
         vaultId: 'vault',
         displayPath: '/label/Notes',
       }),
-      vaultInventory: async () => ({
-        vaultId: 'vault',
-        entries: inventoryPaths.map((logicalPath) => ({
-          logicalPath,
-          bytes: files[logicalPath]!.length,
+      vaultInventory:
+        options.vaultInventory ??
+        (async () => ({
+          vaultId: 'vault',
+          entries: inventoryPaths.map((logicalPath) => ({
+            logicalPath,
+            bytes: files[logicalPath]!.length,
+          })),
         })),
-      }),
       openVaultSources:
         options.openVaultSources ??
         (async (_vaultId, paths) => ({
@@ -574,6 +577,88 @@ it('retains loaded syntax identity, selected text and navigation when refreshed 
     screen.getByRole('heading', { name: 'Document title' }),
   ).toHaveTextContent('plain.md');
   expect(mounted.application.session(id).witness.source).toBe(source);
+  expect(mounted.save).not.toHaveBeenCalled();
+});
+
+it('reconciles inventory on window focus without source-observation ports or a source remount', async () => {
+  const files: Record<string, string> = { 'note.md': original };
+  const mounted = fixture({
+    files,
+    vaultInventory: async () => ({
+      vaultId: 'vault',
+      entries: Object.entries(files).map(([logicalPath, source]) => ({
+        logicalPath,
+        bytes: new TextEncoder().encode(source).length,
+      })),
+    }),
+  });
+  const source = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  const witness = mounted.application.session(id).witness;
+  expect(mounted.application.observeExternal).toBeUndefined();
+  files['external.mdx'] = '# External';
+  expect(document.querySelector('[aria-label="Open external.mdx"]')).toBeNull();
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  await waitFor(() =>
+    expect(
+      document.querySelector('[aria-label="Open external.mdx"]'),
+    ).not.toBeNull(),
+  );
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+  expect(source).toHaveFocus();
+  expect(mounted.application.snapshot().selectedSessionId).toBe(id);
+  expect(mounted.application.session(id).isCurrent(witness)).toBe(true);
+  expect(mounted.application.session(id).witness.source).toBe(original);
+  expect(mounted.save).not.toHaveBeenCalled();
+});
+
+it('shows stale navigation separately from a saved document and clears it after a successful read', async () => {
+  let unavailable = false;
+  const mounted = fixture({
+    files: { 'note.md': original },
+    vaultInventory: async () => {
+      if (unavailable) throw Error('PRIVATE METADATA ERROR');
+      return {
+        vaultId: 'vault',
+        entries: [{ logicalPath: 'note.md', bytes: original.length }],
+      };
+    },
+  });
+  const source = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  const witness = mounted.application.session(id).witness;
+  unavailable = true;
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  await waitFor(() =>
+    expect(mounted.application.snapshot()).toMatchObject({
+      inventoryStale: true,
+    }),
+  );
+  expect(source).toHaveFocus();
+  expect(mounted.application.snapshot().error).toBeNull();
+  expect(mounted.application.session(id).isCurrent(witness)).toBe(true);
+  openNavigation();
+  expect(
+    screen.getByRole('status', { name: 'Navigation freshness' }),
+  ).toHaveTextContent('Files may be out of date');
+  expect(
+    screen.getByRole('status', { name: 'Document save status' }),
+  ).toHaveTextContent('Saved');
+  expect(document.body.textContent).not.toContain('PRIVATE');
+  unavailable = false;
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('status', { name: 'Navigation freshness' }),
+    ).toBeNull(),
+  );
+  expect(mounted.application.session(id).witness.source).toBe(original);
   expect(mounted.save).not.toHaveBeenCalled();
 });
 

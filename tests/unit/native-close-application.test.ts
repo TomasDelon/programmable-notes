@@ -106,6 +106,38 @@ function fixture() {
   };
 }
 
+it('retires metadata before native close detachment and restarts it after cancellation', async () => {
+  vi.useFakeTimers();
+  const h = fixture();
+  const reads = vi.spyOn(h.workspace, 'reconcileInventory');
+  const unsubscribe = h.subscribe();
+  try {
+    await h.open();
+    await vi.advanceTimersByTimeAsync(0);
+    await tick();
+    expect(reads).toHaveBeenCalled();
+    const originalSignal = reads.mock.calls.at(-1)![0];
+    h.request();
+    let retiredBeforeDetach = false;
+    const outcome = await h.app.prepareClose(() => {
+      retiredBeforeDetach = originalSignal.aborted;
+      return false;
+    });
+    expect(outcome).toBe('editing');
+    expect(retiredBeforeDetach).toBe(true);
+    await tick();
+    const resumedSignal = reads.mock.calls.at(-1)![0];
+    expect(resumedSignal).not.toBe(originalSignal);
+    expect(resumedSignal.aborted).toBe(false);
+    unsubscribe();
+    expect(resumedSignal.aborted).toBe(true);
+  } finally {
+    unsubscribe();
+    await tick();
+    vi.useRealTimers();
+  }
+});
+
 it('starts one observer on first subscriber, retires it on last, and ignores retired callbacks', () => {
   const h = fixture();
   expect(h.guard.observe).not.toHaveBeenCalled();

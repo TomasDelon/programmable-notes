@@ -1095,3 +1095,354 @@ it.each(['open', 'create'] as const)(
     }
   },
 );
+
+describe('passive inventory reconciliation', () => {
+  type Inventory = Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>;
+  const reply = (name: string): Inventory => ({
+    vaultId: 'vault-a',
+    entries: [{ logicalPath: name + '.mdx', bytes: 1 }],
+  });
+  const noSourceCalls = (ports: ReturnType<typeof setup>['ports']) => {
+    expect(ports.openVaultSources).not.toHaveBeenCalled();
+    expect(ports.createVaultSource).not.toHaveBeenCalled();
+    expect(ports.save).not.toHaveBeenCalled();
+    expect(ports.close).not.toHaveBeenCalled();
+  };
+
+  it('coalesces before dispatch, forces one tail behind a read and never overlaps native captures', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const signal = new AbortController().signal;
+    const first = deferred<Inventory>();
+    const second = deferred<Inventory>();
+    ports.vaultInventory
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const a = w.reconcileInventory(signal);
+    const b = w.reconcileInventory(signal);
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    expect(w.state().operation).toBeNull();
+    const tails = Array.from({ length: 20 }, () =>
+      w.reconcileInventory(signal),
+    );
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    first.resolve(reply('first'));
+    await Promise.all([a, b]);
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(3);
+    second.resolve(reply('tail'));
+    await Promise.all(tails);
+    expect(w.state().inventory).toEqual(reply('tail'));
+    expect(w.state().inventoryStale).toBe(false);
+    noSourceCalls(ports);
+  });
+
+  it.each(['success', 'failure'] as const)(
+    'does not lose demand from a %s completion continuation',
+    async (kind) => {
+      const { ports, workspace: w } = setup();
+      await w.choose();
+      const first = deferred<Inventory>();
+      ports.vaultInventory
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(reply('newer'));
+      const signal = new AbortController().signal;
+      const completed = w.reconcileInventory(signal);
+      await tick();
+      const again = completed.then(() => w.reconcileInventory(signal));
+      if (kind === 'success') first.resolve(reply('older'));
+      else first.reject(Error('unreadable'));
+      await again;
+      expect(ports.vaultInventory).toHaveBeenCalledTimes(3);
+      expect(w.state().inventory).toEqual(reply('newer'));
+      expect(w.state().inventoryStale).toBe(false);
+      noSourceCalls(ports);
+    },
+  );
+
+  it('retires abort promptly while retaining the uncancellable read lane for manual refresh', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const before = w.state().inventory;
+    const controller = new AbortController();
+    const held = deferred<Inventory>();
+    ports.vaultInventory
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce(reply('manual'));
+    const passive = w.reconcileInventory(controller.signal);
+    await tick();
+    controller.abort();
+    let retired = false;
+    void passive.then(() => {
+      retired = true;
+    });
+    await tick();
+    expect(retired).toBe(true);
+    const manual = w.refreshInventory();
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    expect(w.state().inventory).toEqual(before);
+    held.reject(Error('late permission failure'));
+    await manual;
+    expect(w.state().inventory).toEqual(reply('manual'));
+    expect(w.state().inventoryStale).toBe(false);
+    noSourceCalls(ports);
+  });
+
+  it('keeps another signal interested when one caller aborts and skips already-aborted callers', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const a = new AbortController();
+    const b = new AbortController();
+    const aborted = new AbortController();
+    aborted.abort();
+    await w.reconcileInventory(aborted.signal);
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(1);
+    const held = deferred<Inventory>();
+    ports.vaultInventory.mockReturnValueOnce(held.promise);
+    const first = w.reconcileInventory(a.signal);
+    const other = w.reconcileInventory(b.signal);
+    a.abort();
+    await first;
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    held.resolve(reply('shared'));
+    await other;
+    expect(w.state().inventory).toEqual(reply('shared'));
+    noSourceCalls(ports);
+  });
+
+  it.each(['success', 'failure'] as const)(
+    'rejects late %s after replacing a vault with the same opaque id',
+    async (kind) => {
+      const { ports, workspace: w } = setup();
+      await w.choose();
+      const held = deferred<Inventory>();
+      const replacement = deferred<Inventory>();
+      ports.vaultInventory
+        .mockReturnValueOnce(held.promise)
+        .mockReturnValueOnce(replacement.promise);
+      const passive = w.reconcileInventory(new AbortController().signal);
+      await tick();
+      const replacing = w.choose();
+      await tick();
+      expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+      if (kind === 'success') held.resolve(reply('retired'));
+      else held.reject(Error('retired failure'));
+      await tick();
+      expect(ports.vaultInventory).toHaveBeenCalledTimes(3);
+      expect(w.state().inventory).toBeNull();
+      expect(w.state().inventoryStale).toBe(false);
+      replacement.resolve(reply('replacement'));
+      await replacing;
+      await passive;
+      expect(w.state().inventory).toEqual(reply('replacement'));
+      expect(w.state().inventoryStale).toBe(false);
+      noSourceCalls(ports);
+    },
+  );
+
+  it('retires a held capture at aggregate close admission even when close is cancelled', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const before = w.state().inventory;
+    const held = deferred<Inventory>();
+    ports.vaultInventory.mockReturnValueOnce(held.promise);
+    const passive = w.reconcileInventory(new AbortController().signal);
+    await tick();
+    const admission = w.beginAggregateClose();
+    admission.abort();
+    await passive;
+    held.resolve(reply('retired'));
+    await tick();
+    expect(w.state().inventory).toEqual(before);
+    expect(w.state().inventoryStale).toBe(false);
+    noSourceCalls(ports);
+  });
+
+  it('marks only current metadata stale without changing global error, cleanup, session or source', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const id = await w.open('a.mdx');
+    const session = w.session(id);
+    const witness = session.witness;
+    ports.openVaultSources.mockRejectedValueOnce(
+      Error('source transport loss'),
+    );
+    await expect(w.open('b.mdx')).rejects.toThrow(/uncertain/);
+    const before = w.state();
+    ports.vaultInventory.mockResolvedValueOnce({
+      vaultId: 'vault-a',
+      entries: [{ logicalPath: '../bad.mdx', bytes: 1 }],
+    });
+    await w.reconcileInventory(new AbortController().signal);
+    expect(w.state()).toMatchObject({
+      inventory: before.inventory,
+      inventoryStale: true,
+      selectedSessionId: id,
+      error: before.error,
+      unresolvedCleanup: before.unresolvedCleanup,
+      operation: null,
+    });
+    expect(w.session(id)).toBe(session);
+    expect(session.witness).toEqual(witness);
+    expect(session.isCurrent(witness)).toBe(true);
+    ports.vaultInventory.mockResolvedValueOnce(reply('fresh'));
+    await w.reconcileInventory(new AbortController().signal);
+    expect(w.state().inventory).toEqual(reply('fresh'));
+    expect(w.state().inventoryStale).toBe(false);
+    expect(w.state().error).toBe(before.error);
+    expect(ports.openVaultSources).toHaveBeenCalledTimes(2);
+    expect(ports.save).not.toHaveBeenCalled();
+    expect(ports.close).not.toHaveBeenCalled();
+  });
+
+  it('queues demand during manual refresh and reports manual failure stale until successful indexing', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const manual = deferred<Inventory>();
+    const followup = deferred<Inventory>();
+    ports.vaultInventory
+      .mockReturnValueOnce(manual.promise)
+      .mockReturnValueOnce(followup.promise);
+    const refreshing = w.refreshInventory();
+    const passive = w.reconcileInventory(new AbortController().signal);
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    manual.reject(Error('permission denied'));
+    await expect(refreshing).rejects.toThrow();
+    expect(w.state().inventoryStale).toBe(true);
+    followup.resolve(reply('fresh'));
+    await passive;
+    expect(w.state().inventoryStale).toBe(false);
+    expect(w.state().inventory).toEqual(reply('fresh'));
+    noSourceCalls(ports);
+  });
+
+  it('skips no-vault and synchronously aborted demand before dispatch', async () => {
+    const { ports, workspace: w } = setup();
+    await w.reconcileInventory(new AbortController().signal);
+    expect(ports.vaultInventory).not.toHaveBeenCalled();
+    await w.choose();
+    const controller = new AbortController();
+    const pending = w.reconcileInventory(controller.signal);
+    controller.abort();
+    await pending;
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(1);
+    noSourceCalls(ports);
+  });
+
+  it('keeps tail demand arriving at native settlement instead of losing a finalization wake', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const held = deferred<Inventory>();
+    ports.vaultInventory
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce(reply('latest'));
+    const signal = new AbortController().signal;
+    const first = w.reconcileInventory(signal);
+    await tick();
+    let tail: Promise<void> | undefined;
+    void held.promise.then(() =>
+      queueMicrotask(() => {
+        tail = w.reconcileInventory(signal);
+      }),
+    );
+    held.resolve(reply('first'));
+    await first;
+    await tick();
+    expect(tail).toBeDefined();
+    await tail;
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(3);
+    expect(w.state().inventory).toEqual(reply('latest'));
+    noSourceCalls(ports);
+  });
+
+  it('does not let aborting an active caller cancel another caller forced behind its read', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const held = deferred<Inventory>();
+    ports.vaultInventory
+      .mockReturnValueOnce(held.promise)
+      .mockResolvedValueOnce(reply('tail'));
+    const controller = new AbortController();
+    const first = w.reconcileInventory(controller.signal);
+    await tick();
+    const tail = w.reconcileInventory(new AbortController().signal);
+    controller.abort();
+    await first;
+    await tick();
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    held.resolve(reply('retired'));
+    await tail;
+    expect(w.state().inventory).toEqual(reply('tail'));
+    noSourceCalls(ports);
+  });
+
+  it('retires held metadata when direct selected-session navigation wins', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const first = await w.open('a.mdx');
+    const second = await w.open('b.mdx');
+    const before = w.state().inventory;
+    const firstWitness = w.session(first).witness;
+    const secondWitness = w.session(second).witness;
+    const held = deferred<Inventory>();
+    ports.vaultInventory.mockReturnValueOnce(held.promise);
+    const passive = w.reconcileInventory(new AbortController().signal);
+    await tick();
+    w.select(first);
+    await passive;
+    held.reject(Error('retired read failure'));
+    await tick();
+    expect(w.state()).toMatchObject({
+      inventory: before,
+      inventoryStale: false,
+      selectedSessionId: first,
+    });
+    expect(w.session(first).witness).toEqual(firstWitness);
+    expect(w.session(second).witness).toEqual(secondWitness);
+    expect(ports.openVaultSources).toHaveBeenCalledTimes(2);
+    expect(ports.save).not.toHaveBeenCalled();
+    expect(ports.close).not.toHaveBeenCalled();
+  });
+
+  it('clears manual metadata staleness only after successful manual indexing', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const before = w.state().inventory;
+    ports.vaultInventory.mockRejectedValueOnce(Error('permission denied'));
+    await expect(w.refreshInventory()).rejects.toThrow();
+    expect(w.state()).toMatchObject({
+      inventory: before,
+      inventoryStale: true,
+    });
+    ports.vaultInventory.mockResolvedValueOnce(reply('manual-recovered'));
+    await w.refreshInventory();
+    expect(w.state()).toMatchObject({
+      inventory: reply('manual-recovered'),
+      inventoryStale: false,
+    });
+    noSourceCalls(ports);
+  });
+
+  it('does not retarget queued old-scope demand when a chooser completes replacement', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const choosing =
+      deferred<Awaited<ReturnType<NativeWorkspacePorts['chooseVault']>>>();
+    ports.chooseVault.mockReturnValueOnce(choosing.promise);
+    ports.vaultInventory.mockResolvedValueOnce(reply('new-scope'));
+    const replacing = w.choose();
+    const pending = w.reconcileInventory(new AbortController().signal);
+    choosing.resolve({ vaultId: 'vault-a', displayPath: '/replacement' });
+    await replacing;
+    await pending;
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    expect(w.state().inventory).toEqual(reply('new-scope'));
+    noSourceCalls(ports);
+  });
+});

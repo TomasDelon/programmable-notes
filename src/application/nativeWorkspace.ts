@@ -35,6 +35,7 @@ export interface NativeWorkspaceAssociation {
 export interface NativeWorkspaceState {
   readonly vault: NativeVaultInfo | null;
   readonly inventory: NativeVaultInventory | null;
+  readonly inventoryStale: boolean;
   readonly selectedSessionId: string | null;
   readonly sessions: readonly NativeWorkspaceAssociation[];
   readonly operation: Operation | null;
@@ -207,6 +208,26 @@ export function createNativeWorkspace(
   const protectedIdentities = new Set<string>();
   let vault: NativeVaultInfo | null = null;
   let inventory: NativeVaultInventory | null = null;
+  let inventoryStale = false;
+  let inventoryGeneration = 0;
+  let inventoryLane: Promise<void> = Promise.resolve();
+  type InventoryDemand = {
+    readonly vault: NativeVaultInfo;
+    readonly generation: number;
+    dispatched: boolean;
+    retired: boolean;
+    readonly clients: Map<
+      AbortSignal,
+      {
+        promise: Promise<void>;
+        resolve(): void;
+        abort(): void;
+      }
+    >;
+  };
+  let passiveActive: InventoryDemand | null = null;
+  let passivePending: InventoryDemand | null = null;
+  let passiveScheduled = false;
   let selected: string | null = null;
   let selectionEpoch = 0;
   let operation: Operation | null = null;
@@ -227,6 +248,7 @@ export function createNativeWorkspace(
             entries: inventory.entries.map((entry) => ({ ...entry })),
           }
         : null,
+      inventoryStale,
       selectedSessionId: selected,
       sessions: [...associations.values()].map((entry) => ({ ...entry })),
       operation,
@@ -253,6 +275,142 @@ export function createNativeWorkspace(
       }
     });
   }
+  function readInventory(
+    request: () => Promise<unknown> | undefined,
+  ): Promise<unknown> {
+    const read = inventoryLane.then(request);
+    // Retiring a caller never releases this lane before its native IPC settles.
+    inventoryLane = read.then(
+      () => {},
+      () => {},
+    );
+    return read;
+  }
+  function finishInventoryDemand(demand: InventoryDemand) {
+    demand.retired = true;
+    for (const [signal, client] of demand.clients) {
+      signal.removeEventListener('abort', client.abort);
+      client.resolve();
+    }
+    demand.clients.clear();
+  }
+  function retireInventoryDemand() {
+    inventoryGeneration++;
+    if (passiveActive) finishInventoryDemand(passiveActive);
+    if (passivePending) finishInventoryDemand(passivePending);
+    passivePending = null;
+  }
+  function currentInventoryDemand(demand: InventoryDemand): boolean {
+    return (
+      !demand.retired &&
+      demand.clients.size > 0 &&
+      demand.vault === vault &&
+      demand.generation === inventoryGeneration &&
+      !operation &&
+      !controller.aggregateCloseHeld
+    );
+  }
+  function scheduleInventoryDemand() {
+    if (
+      passiveScheduled ||
+      passiveActive ||
+      !passivePending ||
+      operation ||
+      controller.aggregateCloseHeld
+    )
+      return;
+    passiveScheduled = true;
+    queueMicrotask(() => {
+      passiveScheduled = false;
+      if (
+        passiveActive ||
+        !passivePending ||
+        operation ||
+        controller.aggregateCloseHeld
+      )
+        return;
+      const demand = passivePending;
+      passivePending = null;
+      if (!currentInventoryDemand(demand)) {
+        finishInventoryDemand(demand);
+        return;
+      }
+      passiveActive = demand;
+      void (async () => {
+        try {
+          const result = await readInventory(() => {
+            if (!currentInventoryDemand(demand)) return;
+            demand.dispatched = true;
+            return vaultInventory(demand.vault.vaultId);
+          });
+          if (currentInventoryDemand(demand)) {
+            inventory = inventorySnapshot(result, demand.vault.vaultId);
+            inventoryStale = false;
+            notify();
+          }
+        } catch {
+          if (currentInventoryDemand(demand)) {
+            inventoryStale = true;
+            notify();
+          }
+        } finally {
+          finishInventoryDemand(demand);
+          passiveActive = null;
+          // Do not clear pending demand here: completion callbacks may request
+          // another capture, including after the last native promise settles.
+          scheduleInventoryDemand();
+        }
+      })();
+    });
+  }
+  function reconcileInventory(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || !vault || controller.aggregateCloseHeld)
+      return Promise.resolve();
+    let demand =
+      passiveActive &&
+      !passiveActive.dispatched &&
+      !passiveActive.retired &&
+      passiveActive.vault === vault &&
+      passiveActive.generation === inventoryGeneration
+        ? passiveActive
+        : passivePending;
+    if (
+      !demand ||
+      demand.retired ||
+      demand.vault !== vault ||
+      demand.generation !== inventoryGeneration
+    ) {
+      if (demand) finishInventoryDemand(demand);
+      demand = {
+        vault,
+        generation: inventoryGeneration,
+        dispatched: false,
+        retired: false,
+        clients: new Map(),
+      };
+      passivePending = demand;
+    }
+    const existing = demand.clients.get(signal);
+    if (existing) return existing.promise;
+    const captured = demand;
+    let resolve!: () => void;
+    const promise = new Promise<void>((complete) => {
+      resolve = complete;
+    });
+    const abort = () => {
+      captured.clients.delete(signal);
+      signal.removeEventListener('abort', abort);
+      resolve();
+      if (!captured.clients.size) {
+        finishInventoryDemand(captured);
+        if (passivePending === captured) passivePending = null;
+      }
+    };
+    captured.clients.set(signal, { promise, resolve, abort });
+    signal.addEventListener('abort', abort, { once: true });
+    scheduleInventoryDemand();
+    return promise;
+  }
   function canLeaveSelection(): boolean {
     if (!selected) return true;
     const current = controller.state(selected);
@@ -272,6 +430,7 @@ export function createNativeWorkspace(
       throw Error('Retained or unapplied text prevents switching documents.');
     if (controller.state(sessionId).phase !== 'open')
       throw Error('Document close is pending or uncertain.');
+    retireInventoryDemand();
     selected = sessionId;
     selectionEpoch++;
     notify();
@@ -281,6 +440,7 @@ export function createNativeWorkspace(
       throw Error('Aggregate close admission is held.');
     if (operation) throw Error('A workspace operation is already running.');
     operation = kind;
+    retireInventoryDemand();
     error = null;
     notify();
     try {
@@ -296,6 +456,7 @@ export function createNativeWorkspace(
     } finally {
       operation = null;
       notify();
+      scheduleInventoryDemand();
     }
   }
   function requireVault(): string {
@@ -318,11 +479,21 @@ export function createNativeWorkspace(
     }
   }
   async function index(vaultId: string) {
-    const result = await vaultInventory(vaultId);
-    if (vault?.vaultId !== vaultId)
-      throw Error('Invalid native inventory response.');
-    inventory = inventorySnapshot(result, vaultId);
-    notify();
+    const scope = vault;
+    try {
+      const result = await readInventory(() => vaultInventory(vaultId));
+      if (!scope || vault !== scope || scope.vaultId !== vaultId)
+        throw Error('Invalid native inventory response.');
+      inventory = inventorySnapshot(result, vaultId);
+      inventoryStale = false;
+      notify();
+    } catch (reason) {
+      if (scope && vault === scope && scope.vaultId === vaultId) {
+        inventoryStale = true;
+        notify();
+      }
+      throw reason;
+    }
   }
   async function attach(
     vaultId: string,
@@ -461,9 +632,12 @@ export function createNativeWorkspace(
         throw Error(
           'Resolve workspace operations and native cleanup before aggregate close.',
         );
-      return controller.beginAggregateClose();
+      const admission = controller.beginAggregateClose();
+      retireInventoryDemand();
+      return admission;
     },
     state,
+    reconcileInventory,
     subscribe(listener: Listener): () => void {
       const subscription = { listener };
       listeners.add(subscription);
@@ -491,10 +665,12 @@ export function createNativeWorkspace(
         } catch (reason) {
           vault = null;
           inventory = null;
+          inventoryStale = false;
           throw reason;
         }
         if (result === null) return;
         inventory = null;
+        inventoryStale = false;
         vault = null;
         const { vaultId, displayPath } = result;
         if (

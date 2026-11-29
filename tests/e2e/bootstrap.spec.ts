@@ -1001,6 +1001,17 @@ test('trusted save keys export exact source while synthetic, repeated and unappl
   await source.press('Control+End');
   await page.keyboard.insertText('Unsaved tail.');
   const expected = Buffer.from(original + 'Unsaved tail.');
+  // Native input settles through CodeMirror's measure cycle. A positive save
+  // requires the same public readiness as the Save source control.
+  await expect
+    .poll(() => source.locator('.cm-line').allTextContents())
+    .toEqual(expected.toString('utf8').replaceAll('\r\n', '\n').split('\n'));
+  await expect(page.getByLabel('Document status')).toHaveText(
+    'Unsaved changes',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Save source', exact: true }),
+  ).toBeEnabled();
   let downloads = 0;
   page.on('download', () => downloads++);
   const first = page.waitForEvent('download', { timeout: 5000 });
