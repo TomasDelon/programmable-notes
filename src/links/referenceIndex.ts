@@ -553,3 +553,17 @@ export function indexFileReferences(
     complete: sources.every((item) => item.coverage === 'complete'),
   });
 }
+
+/** Shared admission policy for dormant, supplied-data advisory analysis only. */
+export {
+  closed as referenceRecord,
+  boundedArray as referenceArray,
+  validPath as referencePath,
+};
+export const referenceLimits = Object.freeze({
+  catalog: MAX_CATALOG,
+  source: MAX_SOURCE,
+  total: MAX_TOTAL,
+  edges: MAX_EDGES,
+  identity: MAX_IDENTITY,
+});
