@@ -83,12 +83,68 @@ retries, timeout increases, force-clicks or weaker source assertions.
 Failed editor runs could require application teardown; those flags remain in
 their receipts. Passing receipts above independently establish normal shutdown.
 
+## Additional inventory boundaries and installed negatives
+
+The unchanged production 8a469 / ELF 02f image subsequently passed a separate
+14-checkpoint external journey: `/tmp/pn-local-collected-yQJXtN`. Its immutable
+13-file payload was `/tmp/pn-shared-observer-xeM7tk`, using the same launcher and
+locked account. The new observer hashes were:
+
+- `native-shared-editor.mjs`: `14195ab891401b3485f7a52c3caa61e5f06321899c7733abe0792062c71168d7`.
+- `native-shared-external.mjs`: `2da680de5c98b0b41d30d427d43774b3bc741087c818b4bfd3cf1796c2524569`.
+- `native-dialog.py`: `f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3`.
+
+An owned subtree became unreadable, then the entire directory was retained outside
+the vault and its pathname replaced with a link to an owned outside-vault canary
+directory. Each fault kept exact last-good navigation, withheld a new marker and
+showed the readable freshness warning while preserving Source DOM/focus/title,
+exact bytes and the saved state. Both recoveries were automatic. Four independent
+inode/mtime/byte controls found no Source save echo. Existing Undo/Redo and the
+fresh-process OS chooser/exact reopen passed. All 12 negative flags passed;
+permissions were restored through the retained directory FD and the synthetic
+link/data retained. Canary reads and native grant counts remain **not observed**.
+
+All 56 default Recovery entries were preserved; target six entries/five valid
+records remained within quota. Application and infrastructure cleanup completed
+without force or residual processes. Direct/rename latency samples were
+106.893ms/106.510ms, not a performance guarantee. Historical package-build capture
+contains467 files, including test/observer inputs:465 remain identical; only the
+new Rust inventory test and observer Python differ. Production implementation and
+installed ELF remain unchanged. The retained 24-entry DEB contains no Python.
+
+The preceding run `/tmp/pn-local-collected-kqeqN8` remains **failed**. All 13 prefix
+checkpoints, including these four fault/recovery controls, passed; restart
+reauthorization then refused a longer-prefix location echo. Its application
+teardown required force; infrastructure cleanup was verified without force and
+all 56 default Recovery entries were preserved. That echo shape alone does not prove
+its exact cause. The corrected run independently observed one selected completion
+suffix, removed it with one ordinary BackSpace and acknowledged two exact OS
+choosers. The guard requires the same unique owned/focused/eligible entry, one
+exact selected suffix and current OS window rechecked immediately before input.
+Ambiguity, changed selection/window or other mismatches receive no corrective key.
+The original 30s deadline and final exact-path assertion remain unchanged.
+
+Actual-temp backend controls separately passed 13/13 inventory cases, including 4,096
+supported unreadable files, mid-sweep permission revocation and directory replacement
+after traversal before final descendant verification. Full native-documents passed
+152 with seven existing reported ignored helper/injection cases. The three new
+regressions passed baseline; no new product bug or genuine RED is claimed for them.
+
+A later local full check failed four browser cases (170 passed, two did not run)
+after passing static,1320 unit and371 tooling checks. All 2,079 captured inputs
+remained identical through that run. Traces preserve accepted edits/exact exports
+followed by late compile/render/reopen completion. Eight bounded diagnostic
+observations passed with unchanged assertions/deadlines and zero retries; they
+neither reproduce nor explain the original delay. The failed run remains retained,
+with its51 artifacts. Consult implementation status for subsequent candidate gates;
+this diagnostic is no waiver or reliability/containment acceptance.
+
 ## Remaining gates
 
 The registered IPC result is not normal-production namespace/seccomp enforcement,
 resource-limit attribution, physical IME, authored React or hostile-code safety.
-General native React remains disabled. Large/deep installed inventories, denied
-subtrees and interference/restart negatives retain their separate acceptance gates.
+General native React remains disabled. Large/deep installed inventories and additional
+interference/restart negatives retain their separate acceptance gates.
 The new Recovery-set crash/fsync injection remains unexecuted.
 
 The original-file final-check/publication and late writable-FD races remain

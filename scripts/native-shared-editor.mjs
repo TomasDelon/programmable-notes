@@ -1024,6 +1024,7 @@ try {
       observeSource,
       sync,
       waitFor,
+      readableText,
       chord,
       type,
       bytes,

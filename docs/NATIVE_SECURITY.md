@@ -75,6 +75,22 @@ or full containment. General native React stays disabled. Exact source/image sco
 and earlier failed observers are recorded in the
 [29 November evidence summary](security-evidence/2026-11-29-local-context/README.md).
 
+## Scoped installed inventory refusal and recovery
+
+The unchanged 8a469 production image passed a separate 14-checkpoint journey with
+an owned unreadable subtree and whole-directory substitution by a symlink to an
+outside-vault synthetic canary directory. Both faults preserved last-good metadata,
+visible stale status and Source DOM/focus/bytes/history; both recovered automatically.
+Four no-save-echo checks, fresh-process OS reauthorization, all 56 default Recovery
+preservation and unforced cleanup passed. Canary reads/grant counts were not observed.
+The preceding failed restart-chooser run remains retained. The corrected observer
+clears only a verified selected suffix with one normal key and still requires exact
+OS path echo. No production authority or runtime security setting changed.
+
+These functional controls and13 backend inventory tests do not establish installed
+worst-case scaling, additional interference cases, production containment or safe
+competing original-file publication. See the source/image-bound29 November evidence.
+
 ## New vault-service validation gate — 26 November 2026
 
 This section preserves the preactivation contract. The shared native workspace

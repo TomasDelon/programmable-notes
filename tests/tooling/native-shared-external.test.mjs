@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -361,3 +362,338 @@ for (const collision of [
         !(await readdir(join(f.root, 'vault'))).includes('inventory-added.mdx'),
       );
   });
+
+async function negativeInventoryContext(f, scenario = 'valid') {
+  let navigationOpen = false,
+    focused = false,
+    lastGood = [],
+    stage = '',
+    changed = false,
+    current = f.original;
+  const editor = {
+    contains: (element) => focused && element === editor,
+    getClientRects: () => [1],
+    getBoundingClientRect: () => ({
+      left: 350,
+      top: 100,
+      width: 300,
+      height: 250,
+    }),
+    parentElement: null,
+    closest: () => null,
+  };
+  const checkpoints = [];
+  let directoryLinkObserved = false;
+  async function inventory() {
+    const paths = [];
+    let stale = false;
+    async function walk(path, prefix = '') {
+      for (const name of await readdir(path)) {
+        const child = join(path, name),
+          metadata = await lstat(child);
+        if (metadata.isSymbolicLink()) {
+          stale = true;
+          continue;
+        }
+        if (metadata.isDirectory()) {
+          if ((metadata.mode & 0o777) === 0) {
+            stale = true;
+            continue;
+          }
+          await walk(child, prefix + name + '/');
+        } else if (metadata.isFile()) paths.push(prefix + name);
+      }
+    }
+    await walk(join(f.root, 'vault'));
+    if (!stale) lastGood = paths.map((path) => 'Open ' + path).sort();
+    return {
+      stale,
+      names:
+        scenario === 'partial-published' && stale
+          ? paths.map((path) => 'Open ' + path).sort()
+          : lastGood,
+    };
+  }
+  return {
+    checkpoints,
+    ctx: {
+      setStage(value) {
+        stage = value;
+      },
+      checkpoint: async (name) => checkpoints.push(name),
+      clickButton: async (name) => {
+        assert.equal(name, 'Open navigation');
+        navigationOpen = true;
+      },
+      source: async () => {
+        focused = true;
+      },
+      waitFor: async (observe) => {
+        for (let i = 0; i < 3; i++) if (await observe()) return;
+        throw Error('Negative inventory observation deadline');
+      },
+      readableText: function readableText() {
+        return globalThis.__warningReadable;
+      },
+      sync: async (script, args = []) => {
+        const { stale, names } = await inventory();
+        if (
+          stage === 'external_inventory_negative_symlink' &&
+          (
+            await lstat(join(f.root, 'vault', 'inventory-negative'))
+          ).isSymbolicLink()
+        )
+          directoryLinkObserved = true;
+        if (stale && !changed) {
+          changed = true;
+          if (scenario === 'same-byte-rewrite')
+            await publishExternalSource(
+              f.root,
+              f.original,
+              f.original,
+              'rename',
+            );
+        }
+        const field = scenario === 'lost-dom' && stale ? { ...editor } : editor;
+        const active =
+          (scenario === 'lost-focus' && stale) ||
+          (scenario === 'symlink-lost-focus' &&
+            stale &&
+            stage === 'external_inventory_negative_symlink')
+            ? {}
+            : focused
+              ? field
+              : {};
+        const navigation = {
+          getAttribute: () => (navigationOpen ? 'false' : 'true'),
+          closest: () => null,
+          querySelectorAll: () =>
+            names.map((label) => ({ getAttribute: () => label })),
+        };
+        const document = {
+          activeElement: active,
+          querySelector(selector) {
+            if (selector === '[aria-label="MDX source"]') return field;
+            if (selector === '[aria-label="Document title"]')
+              return {
+                textContent:
+                  scenario === 'wrong-title' && stale
+                    ? 'other.mdx'
+                    : 'primary.mdx',
+              };
+            if (selector === '#notes-navigation') return navigation;
+            if (selector === '[aria-label="Navigation freshness"]')
+              return stale && scenario !== 'missing-status' ? {} : null;
+            if (selector === '[aria-label="Document save status"]')
+              return {
+                textContent:
+                  scenario === 'source-paused' && stale
+                    ? 'File unavailable · Saving paused'
+                    : 'Saved to file',
+              };
+            return null;
+          },
+          elementFromPoint: () => (scenario === 'covered-source' ? {} : field),
+        };
+        field.querySelectorAll = () =>
+          current
+            .replaceAll('\r\n', '\n')
+            .split('\n')
+            .map((textContent) => ({ textContent }));
+        return runInNewContext(`(function(){${script}}).apply(null,args)`, {
+          document,
+          args,
+          innerWidth: 800,
+          innerHeight: 600,
+          getComputedStyle: () => ({
+            display: 'block',
+            visibility: 'visible',
+            opacity: '1',
+          }),
+          __warningReadable: stale && scenario !== 'covered-status',
+        });
+      },
+      chord: async (key, redo) => {
+        assert.equal(key, 'z');
+        if (scenario === 'lost-history') return;
+        current = redo ? f.original : '\uFEFF# Before inventory\r\n';
+        await writeFile(f.file, current);
+      },
+      bytes: async (expected) =>
+        assert.deepEqual(await readFile(f.file), Buffer.from(expected)),
+    },
+    get stage() {
+      return stage;
+    },
+    get directoryLinkObserved() {
+      return directoryLinkObserved;
+    },
+  };
+}
+
+test('negative installed inventory helper retains faults, recovers twice and preserves exact Source/history', async () => {
+  assert.equal(
+    typeof externalWriter.verifyNegativeInventoryObservation,
+    'function',
+  );
+  const f = await fixture(),
+    view = await negativeInventoryContext(f);
+  const result = await externalWriter.verifyNegativeInventoryObservation({
+    fixture: f.root,
+    expectedSource: f.original,
+    previousSource: '\uFEFF# Before inventory\r\n',
+    ctx: view.ctx,
+  });
+  for (const field of [
+    'deniedSubtree',
+    'deniedRecovered',
+    'symlinkRefused',
+    'symlinkRecovered',
+    'lastGoodPreserved',
+    'sameSourceDom',
+    'sourceFocused',
+    'titlePreserved',
+    'sourcePreserved',
+    'historyPreserved',
+    'retained',
+    'cleanupRestored',
+  ])
+    assert.equal(result[field], true, field);
+  assert.equal(result.primaryNoEchoChecks, 4);
+  assert.equal(result.canaryRead, 'not_observed');
+  assert.equal(result.nativeGrantCounts, 'not_observed');
+  assert.equal(
+    (await lstat(join(f.root, 'vault', 'inventory-negative'))).mode & 0o777,
+    0o700,
+  );
+  assert.equal(
+    (
+      await lstat(join(f.root, 'inventory-negative-link-retained'))
+    ).isSymbolicLink(),
+    true,
+  );
+  assert.deepEqual(await readFile(f.file), Buffer.from(f.original));
+  assert.equal(view.checkpoints.length, 4);
+  assert(JSON.stringify(result).length < 1500);
+});
+for (const scenario of [
+  'partial-published',
+  'lost-dom',
+  'lost-focus',
+  'wrong-title',
+  'same-byte-rewrite',
+  'missing-status',
+  'covered-status',
+  'covered-source',
+  'source-paused',
+  'lost-history',
+])
+  test(`negative inventory witness rejects ${scenario} and restores directory permissions`, async () => {
+    assert.equal(
+      typeof externalWriter.verifyNegativeInventoryObservation,
+      'function',
+    );
+    const f = await fixture(),
+      view = await negativeInventoryContext(f, scenario);
+    await assert.rejects(
+      externalWriter.verifyNegativeInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        previousSource: '\uFEFF# Before inventory\r\n',
+        ctx: view.ctx,
+      }),
+    );
+    try {
+      assert.equal(
+        (await lstat(join(f.root, 'vault', 'inventory-negative'))).mode & 0o777,
+        0o700,
+      );
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  });
+
+test('symlink-phase refusal cleanup retains the link and restores the original directory entry', async () => {
+  const f = await fixture(),
+    view = await negativeInventoryContext(f, 'symlink-lost-focus');
+  await assert.rejects(
+    externalWriter.verifyNegativeInventoryObservation({
+      fixture: f.root,
+      expectedSource: f.original,
+      previousSource: '\uFEFF# Before inventory\r\n',
+      ctx: view.ctx,
+    }),
+  );
+  const restored = join(f.root, 'vault', 'inventory-negative', 'retained.mdx');
+  assert.equal((await lstat(restored)).isSymbolicLink(), false);
+  assert.deepEqual(
+    await readFile(restored),
+    Buffer.from('\uFEFF# Unopened negative inventory\r\n'),
+  );
+  assert.equal(
+    (
+      await lstat(join(f.root, 'inventory-negative-link-retained'))
+    ).isSymbolicLink(),
+    true,
+  );
+  assert.equal(
+    (await lstat(join(f.root, 'vault', 'inventory-negative'))).mode & 0o777,
+    0o700,
+  );
+});
+for (const collision of [
+  'vault/inventory-negative',
+  'inventory-negative-canary',
+  'inventory-negative-original-retained',
+  'inventory-negative-link-retained',
+  'vault/inventory-negative-marker-one.mdx',
+  'vault/inventory-negative-marker-two.mdx',
+])
+  test(`negative inventory refuses preexisting ${collision} before mutation`, async () => {
+    const f = await fixture(),
+      path = join(f.root, collision);
+    await writeFile(path, 'Keep exact collision bytes', {
+      flag: 'wx',
+      mode: 0o640,
+    });
+    const view = await negativeInventoryContext(f);
+    await assert.rejects(
+      externalWriter.verifyNegativeInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        previousSource: '\uFEFF# Before inventory\r\n',
+        ctx: view.ctx,
+      }),
+      /Negative inventory destination already exists/,
+    );
+    assert.equal(await readFile(path, 'utf8'), 'Keep exact collision bytes');
+    assert.deepEqual(await readFile(f.file), Buffer.from(f.original));
+    if (collision !== 'vault/inventory-negative')
+      await assert.rejects(lstat(join(f.root, 'vault', 'inventory-negative')), {
+        code: 'ENOENT',
+      });
+  });
+
+test('negative inventory replaces the directory itself and retains a link to an outside canary directory', async () => {
+  const f = await fixture(),
+    view = await negativeInventoryContext(f);
+  await externalWriter.verifyNegativeInventoryObservation({
+    fixture: f.root,
+    expectedSource: f.original,
+    previousSource: '\uFEFF# Before inventory\r\n',
+    ctx: view.ctx,
+  });
+  assert.equal(view.directoryLinkObserved, true);
+  const target = await readlink(
+    join(f.root, 'inventory-negative-link-retained'),
+  );
+  assert.equal((await lstat(target)).isDirectory(), true);
+  assert(
+    target.startsWith(f.root + '/') &&
+      !target.startsWith(join(f.root, 'vault') + '/'),
+  );
+  assert.equal(
+    (await lstat(join(f.root, 'vault', 'inventory-negative'))).isDirectory(),
+    true,
+  );
+});

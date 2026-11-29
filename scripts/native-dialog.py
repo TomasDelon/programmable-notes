@@ -104,29 +104,77 @@ def find(node, name, depth=0):
         pass
     return None
 
-def focused_entry_text():
-    def scan(node, depth=0):
-        if depth > 35:
+def focused_location_entry():
+    # Refuse ambiguous or unreadable ownership/focus instead of choosing the
+    # first matching editable object from an accessibility tree.
+    try:
+        dialogs = [child for app in pyatspi.Registry.getDesktop(0)
+                   if app.get_process_id() == pid for child in app if child.name == title]
+        if len(dialogs) != 1:
             return None
-        try:
+        matches = []
+        def scan(node, depth=0):
+            if depth > 35:
+                raise RuntimeError('Accessibility depth exceeded')
             state = node.getState()
             if state.contains(pyatspi.STATE_FOCUSED) and state.contains(pyatspi.STATE_EDITABLE):
-                return node.queryText().getText(0, -1)
+                eligible = all(state.contains(flag) for flag in (
+                    pyatspi.STATE_VISIBLE, pyatspi.STATE_SHOWING,
+                    pyatspi.STATE_ENABLED, pyatspi.STATE_SENSITIVE))
+                matches.append((node, eligible))
             for child in node:
-                value = scan(child, depth + 1)
-                if value is not None:
-                    return value
-        except Exception:
-            pass
+                scan(child, depth + 1)
+        scan(dialogs[0])
+        return matches[0][0] if len(matches) == 1 and matches[0][1] else None
+    except Exception:
         return None
-    for app in pyatspi.Registry.getDesktop(0):
-        if app.get_process_id() == pid:
-            for child in app:
-                if child.name == title:
-                    value = scan(child)
-                    if value is not None:
-                        return value
-    return None
+
+def focused_entry_text():
+    entry = focused_location_entry()
+    try:
+        return entry.queryText().getText(0, -1) if entry is not None else None
+    except Exception:
+        return None
+
+def selected_location_completion(expected, typed_entry):
+    entry = focused_location_entry()
+    if entry is None or entry != typed_entry:
+        return None
+    try:
+        text = entry.queryText()
+        observed = text.getText(0, -1)
+        count = text.getNSelections()
+        if (not isinstance(observed, str) or not observed.startswith(expected)
+                or len(observed) <= len(expected) or type(count) is not int or count != 1):
+            return None
+        selection = text.getSelection(0)
+        if len(selection) != 2:
+            return None
+        start, end = selection
+        if (type(start) is not int or type(end) is not int
+                or start != len(expected) or end != len(observed)
+                or text.getText(start, end) != observed[len(expected):]):
+            return None
+        return (entry, observed, start, end)
+    except Exception:
+        return None
+
+def location_window_current(wid):
+    return window() == wid and command('getactivewindow') == wid
+
+def clear_selected_location_completion(action, expected, wid, typed_entry):
+    if action != 'choose-folder':
+        return False
+    before = selected_location_completion(expected, typed_entry)
+    if before is None or not location_window_current(wid):
+        return False
+    # Recheck the same unique, owned, eligible entry and exact selected suffix
+    # immediately before one ordinary key. Never set text or selection ranges.
+    after = selected_location_completion(expected, typed_entry)
+    if after != before or time.monotonic() >= deadline or not location_window_current(wid):
+        return False
+    command('key', '--clearmodifiers', 'BackSpace')
+    return True
 
 def click(name):
     global accept_state, accept_lookup
@@ -171,15 +219,25 @@ if mode in ('choose', 'choose-folder'):
     while focused_entry_text() is None and time.monotonic() < deadline:
         time.sleep(0.1)
     assert focused_entry_text() is not None, 'Native location entry did not focus'
+    typed_entry = focused_location_entry()
+    assert typed_entry is not None, 'Native location entry is ambiguous or unavailable'
     # Save choosers may select only the stem, leaving the old suffix selected out.
     command('key', '--clearmodifiers', 'ctrl+a')
     command('type', '--clearmodifiers', '--delay', '1', '--', typed_path)
+    completion_cleared = False
     while focused_entry_text() != typed_path and time.monotonic() < deadline:
-        time.sleep(0.1)
+        if not completion_cleared and clear_selected_location_completion(mode, typed_path, wid, typed_entry):
+            completion_cleared = True
+        else:
+            time.sleep(0.1)
     observed_echo = focused_entry_text()
     if observed_echo != typed_path:
         print('NATIVE_DIALOG_ECHO_SHAPE=' + location_echo_shape(observed_echo, typed_path), file=sys.stderr)
     assert observed_echo == typed_path, 'Native location entry did not echo the exact fixture path'
+    assert focused_location_entry() == typed_entry, 'Native location entry changed before acceptance'
+    assert location_window_current(wid), 'Native location window changed before acceptance'
+    if completion_cleared:
+        print('NATIVE_DIALOG_COMPLETION_SUFFIX_CLEARED', file=sys.stderr)
     command('key', '--clearmodifiers', 'Return')
     # GtkFileChooser's location entry may first select, then require Open/Save.
     time.sleep(0.3)

@@ -311,3 +311,99 @@ assert env['accept_lookup'] == 'dialog_not_found'
 print('PASS')
 `);
 });
+
+test('actual chooser flow removes only one verified inline suffix and otherwise sends no BackSpace or acceptance', () => {
+  run(`
+from types import SimpleNamespace
+import io
+expected = '/synthetic/vault/'
+flags = ('FOCUSED','EDITABLE','VISIBLE','SHOWING','ENABLED','SENSITIVE')
+class Entry:
+    name = 'Location'
+    def __init__(self, case): self.case=case; self.value=''; self.selection=(0,0); self.count=0; self.selection_reads=0
+    def getState(self): return SimpleNamespace(contains=lambda flag: flag != self.case.get('missing_flag'))
+    def queryText(self): return self
+    def getText(self,start,end): return self.value[start:] if end == -1 else self.value[start:end]
+    def getNSelections(self):
+        self.selection_reads+=1
+        if self.case.get('window_changes_second') and self.selection_reads == 2: active_window[0]='foreign'
+        return 0 if self.case.get('selection_disappears') and self.selection_reads>1 else self.count
+    def getSelection(self,index):
+        assert index==0
+        if self.case.get('selection_error'): raise RuntimeError('PRIVATE_SELECTION_ERROR')
+        return self.selection
+    def __iter__(self): return iter(())
+class Container:
+    def __init__(self,name,children,pid=None): self.name=name; self.children=children; self.pid=pid
+    def getState(self): return SimpleNamespace(contains=lambda flag: False)
+    def get_process_id(self): return self.pid
+    def __iter__(self): return iter(self.children)
+chooser = next(node for node in tree.body if isinstance(node,ast.If) and ast.unparse(node.test) == "mode in ('choose', 'choose-folder')")
+start = next(i for i,node in enumerate(chooser.body) if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='typed_path' for t in node.targets))
+end = next(i for i,node in enumerate(chooser.body) if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and ast.unparse(node.value) == "command('key', '--clearmodifiers', 'Return')")
+flow = ast.Module(body=chooser.body[start:end+1],type_ignores=[])
+definitions=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('location_input_text','location_echo_shape','focused_location_entry','focused_entry_text','selected_location_completion','clear_selected_location_completion','location_window_current')]
+cases = [
+ {'name':'verified','accept':True,'clear':True},
+ {'name':'exact','observed':expected,'accept':True},
+ {'name':'prefix-only','count':0}, {'name':'multiple','count':2},
+ {'name':'before-prefix','range':(len(expected)-1,len(expected)+6)},
+ {'name':'partial','range':(len(expected),len(expected)+5)},
+ {'name':'reversed','range':(len(expected)+6,len(expected))},
+ {'name':'negative','range':(-1,len(expected)+6)},
+ {'name':'past-end','range':(len(expected),len(expected)+7)},
+ {'name':'noninteger','range':(True,len(expected)+6)},
+ {'name':'different','observed':'/unrelated/path/'},
+ {'name':'unselected-longer','count':0},
+ {'name':'stale-entry','stale':True}, {'name':'ambiguous-entry','ambiguous':True},
+ {'name':'ambiguous-dialog','dialogs':2}, {'name':'foreign','pid':8},
+ {'name':'window-mismatch','active':'foreign'},
+ {'name':'window-changes-during-second-selection','window_changes_second':True},
+ {'name':'selection-disappears','selection_disappears':True},
+ {'name':'selection-error','selection_error':True},
+ {'name':'recompletion','recompletion':True,'clear':True},
+ {'name':'after-key-mismatch','after_key_mismatch':True,'clear':True},
+ {'name':'window-changes-after-key','after_key_window_change':True,'clear':True},
+ {'name':'file-chooser','mode':'choose'},
+ *({'name':'missing-'+flag,'missing_flag':flag,'no_type':True} for flag in flags),
+]
+for case in cases:
+ active_window=['owned']
+ entry=Entry(case); replacement=Entry(case); commands=[]; now=[0]; typed=[False]
+ def desktop(index):
+    node=replacement if case.get('stale') and typed[0] else entry
+    children=[node,Entry(case)] if case.get('ambiguous') else [node]
+    return [Container('application',[Container('Choose local vault',children)] * case.get('dialogs',1),case.get('pid',7))]
+ def command(*args):
+    commands.append(args)
+    if args[0]=='getactivewindow': return case.get('active',active_window[0])
+    if args[0]=='type':
+       typed[0]=True
+       for node in (entry,replacement):
+          node.value=case.get('observed',expected+'child/')
+          node.count=case.get('count',1)
+          node.selection=case.get('range',(len(expected),len(node.value)))
+    elif args[0]=='key' and args[-1]=='BackSpace':
+       assert entry.count==1 and entry.selection==(len(expected),len(entry.value))
+       entry.value=entry.value[:entry.selection[0]];entry.count=0
+       if case.get('recompletion'): entry.value+='again/';entry.count=1;entry.selection=(len(expected),len(entry.value))
+       if case.get('after_key_mismatch'): entry.value=entry.value[:-1]
+       if case.get('after_key_window_change'): active_window[0]='foreign'
+    return ''
+ def sleep(seconds): now[0]+=10
+ env={'pid':7,'title':'Choose local vault','mode':case.get('mode','choose-folder'),'argument':expected,'wid':'owned','deadline':30,'window':lambda:'owned','command':command,'time':SimpleNamespace(monotonic=lambda:now[0],sleep=sleep),'sys':SimpleNamespace(stderr=io.StringIO()),'pyatspi':SimpleNamespace(Registry=SimpleNamespace(getDesktop=desktop),**{'STATE_'+flag:flag for flag in flags})}
+ exec(compile(ast.Module(body=definitions,type_ignores=[]),'<actual-selected-completion>','exec'),env)
+ failed=False
+ try: exec(compile(flow,'<actual-chooser-input>','exec'),env)
+ except AssertionError: failed=True
+ assert failed is (not case.get('accept',False)), case['name']
+ backspaces=[args for args in commands if args[0]=='key' and args[-1]=='BackSpace']
+ returns=[args for args in commands if args[0]=='key' and args[-1]=='Return']
+ assert len(backspaces)==(1 if case.get('clear') else 0), case['name']
+ assert len(returns)==(1 if case.get('accept') else 0), case['name']
+ assert env['sys'].stderr.getvalue().count('NATIVE_DIALOG_COMPLETION_SUFFIX_CLEARED')==(1 if case.get('clear') and case.get('accept') else 0),case['name']
+ if case.get('no_type') or case.get('ambiguous') or case.get('dialogs') or case.get('pid'):
+    assert not typed[0],case['name']
+print('PASS')
+ `);
+});

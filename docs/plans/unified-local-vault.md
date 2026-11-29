@@ -6,6 +6,45 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Phase5.10 refusal and recovery — bounded installed checkpoint
+
+The unchanged production 8a469 / ELF 02f image passed a separate 14-checkpoint external
+journey, including unreadable-subtree and whole-directory symlink substitution,
+visible stale last-good navigation, two automatic recoveries and unchanged Source
+DOM/focus/title/bytes/history. Four independent no-save-echo controls passed,
+followed by fresh-process OS reauthorization and exact reopen. All 56 default Recovery
+entries were preserved; target six entries/five valid records stayed within quota.
+Application and infrastructure cleanup completed without force or residual processes.
+Receipt: `/tmp/pn-local-collected-yQJXtN`. Canary reads/grant counts were not observed.
+
+The preceding run remains failed at restart path echo after all13 prefix checks.
+Its correction uses one ordinary key only for a verified selected appended suffix
+in the same owned/focused/eligible entry and original OS window; exact path echo
+and the deadline remain mandatory. The passing run exercised that branch once.
+No application code, authority, dependencies or security settings changed.
+
+Three new native backend regressions passed baseline: 4,096 supported unreadable
+files, mid-sweep permission revocation and post-traversal directory replacement.
+Focused inventory 13/13 and full native-documents152 passed with seven existing reported ignored cases,
+Clippy/rustfmt and independent review passed. No product-bug RED is claimed.
+
+Current observer/tooling changes have 108 focused controls plus lint/format passing.
+Full local run 96501 remains failed: static, 1,320 units and 371 tooling passed;
+browser 170 passed, four failed and two did not run; Pages/D1 were not reached. All 2,079 captured inputs
+stayed identical. Traces show accepted edits/exact export followed by late
+compile/render/reopen. Eight unchanged-assertion diagnostic observations passed,
+without reproducing or explaining the delay. The subsequent isolated full check passed formatting, lint, strict TypeScript,
+1,320 units across 109 files,372 tooling tests without skips,176 browser cases,nine Pages
+and four storage cases. Separate product-browser witness passed 13 synthetic checks; all 2,079
+captured inputs remained unchanged through both. Only three result documents then
+changed and passed formatting. No old failure, timeout or assertion is waived;
+the original browser delay remains unattributed. Prior observer head 3c406e6 passed
+both required jobs in CI 46242473857; that result does not cover this new packet.
+
+Exact identities, failed runs and scope are in the 29 November evidence summary.
+Large/deep installed inventories, other interference cases, original-file publication,
+new Recovery-set injection and complete product/containment acceptance remain open.
+
 ## Phase5 installed observations — bounded scope, 29 November
 
 The installed8a469 production image passed fifteen editor/context checkpoints:
@@ -22,14 +61,14 @@ Observer corrections use the public palette, full actionability before Enter and
 primary-failure preservation; no product code, timeout or source assertion changed.
 See [the evidence scope](../security-evidence/2026-11-29-local-context/README.md).
 Final observer local checks passed: formatting, lint, strictTS,1320units/109files,
-352tooling/0skips,176browser,9Pages,4D1 and13separate synthetic controls. All2079
+352tooling/0skips,176 browser,9Pages,4D1 and13separate synthetic controls. All2079
 captured inputs stayed unchanged through both runs; only result documents changed
-afterward. Required CI for the observer/evidence head is pending.
+afterward. Required CI46242473857 for observer/evidence head3c406e6 passed both jobs.
 Phase5/full acceptance remains incomplete:
-large/permission/interference installed cases and wider lifecycle/containment gates
+large/additional interference installed cases and wider lifecycle/containment gates
 are not satisfied by a small positive journey or empty-shell command denial.
 
-## Phase5 display preferences and context — checked source, installed gate pending
+## Phase5 display preferences and context — earlier checked-source checkpoint
 
 The shared Settings and document modes now use validated native display preferences.
 A separate fixed private schema1 record stores preferences and passive last-vault/

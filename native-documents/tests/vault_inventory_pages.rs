@@ -218,7 +218,7 @@ fn unreadable_source_payloads_are_not_read_but_unreadable_subtrees_refuse_the_sw
     let f = Fixture::new();
     for n in 0..300 {
         f.file(&format!("{n}.md"));
-        fs::set_permissions(f.0.join(format!("{n}.md")), fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(f.0.join(format!("{n}.md")), fs::Permissions::from_mode(0o0)).unwrap();
     }
     assert_eq!(
         fs::read(f.0.join("0.md")).unwrap_err().kind(),
@@ -235,7 +235,7 @@ fn unreadable_source_payloads_are_not_read_but_unreadable_subtrees_refuse_the_sw
         }
     }
     let _restore = Restore(locked.clone());
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o0)).unwrap();
     assert!(vault.inventory().is_err());
 }
 
@@ -249,4 +249,200 @@ fn paging_preserves_unsafe_path_and_depth_refusals() {
     deep.file(&format!("{}leaf.md", "d/".repeat(17)));
     let vault = Vault::select_authorized(&deep.0).unwrap();
     assert!(vault.inventory().is_err());
+}
+
+#[test]
+fn full_supported_entry_budget_completes_without_payload_reads_duplicates_or_fd_leaks() {
+    use std::{collections::HashSet, os::unix::fs::PermissionsExt};
+    let f = Fixture::new();
+    let expected: HashSet<_> = (0..4096).map(|n| format!("{n}.MdX")).collect();
+    for name in &expected {
+        f.file(name);
+        fs::set_permissions(f.0.join(name), fs::Permissions::from_mode(0o0)).unwrap();
+    }
+    // A payload-reading implementation cannot pass merely because its fixture is
+    // readable. O_PATH metadata capture remains possible for these owned files.
+    assert_eq!(
+        fs::read(f.0.join("0.MdX")).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    let baseline = descriptors(&f.0);
+    let mut sweep = vault.begin_inventory().unwrap();
+    let mut rows = Vec::new();
+    let mut complete = false;
+    let mut visited = 0;
+    for _ in 0..MAX_INVENTORY_PAGES {
+        let page = sweep.advance().unwrap();
+        assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
+        assert!(page.entries.len() <= INVENTORY_PAGE_WORK);
+        assert!(page.visited >= visited && page.visited <= 4096);
+        visited = page.visited;
+        rows.extend(page.entries);
+        if page.complete {
+            complete = true;
+            break;
+        }
+    }
+    assert!(
+        complete,
+        "All 4096 supported entries must finish within the page cap"
+    );
+    assert_eq!(visited, 4096);
+    assert_eq!(rows.len(), 4096);
+    assert!(rows
+        .iter()
+        .all(|row| row.bytes == b"Source payload must not be read".len() as u64));
+    let actual: HashSet<_> = rows.into_iter().map(|row| row.logical_path).collect();
+    assert_eq!(
+        actual.len(),
+        4096,
+        "No duplicate row may replace a missing path"
+    );
+    assert_eq!(actual, expected);
+    drop(sweep);
+    assert_eq!(descriptors(&f.0), baseline);
+    drop(vault);
+    assert_eq!(descriptors(&f.0), 0);
+}
+
+#[test]
+fn permission_revocation_after_a_page_retires_the_sweep_and_restoration_allows_a_fresh_scan() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    for n in 0..700 {
+        f.file(&format!("nested/{n}.md"));
+    }
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    let baseline = descriptors(&f.0);
+    let mut sweep = vault.begin_inventory().unwrap();
+    let first = sweep.advance().unwrap();
+    assert!(!first.complete && !first.entries.is_empty());
+    assert!(first.work > 0 && first.work <= INVENTORY_PAGE_WORK);
+    assert!(first
+        .entries
+        .iter()
+        .all(|row| row.logical_path.starts_with("nested/")));
+    let nested = f.0.join("nested");
+    struct Restore(PathBuf, fs::Permissions);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            fs::set_permissions(&self.0, self.1.clone()).unwrap();
+        }
+    }
+    let restore = Restore(nested.clone(), fs::metadata(&nested).unwrap().permissions());
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o0)).unwrap();
+    assert_eq!(
+        fs::read_dir(&nested).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    let mut refused = false;
+    for _ in 1..MAX_INVENTORY_PAGES {
+        match sweep.advance() {
+            Err(_) => {
+                refused = true;
+                break;
+            }
+            Ok(page) => {
+                assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
+                assert!(
+                    !page.complete,
+                    "A permission-invalidated candidate cannot complete"
+                );
+            }
+        }
+    }
+    assert!(
+        refused,
+        "Permission loss must refuse within the bounded sweep"
+    );
+    assert!(
+        sweep.advance().is_err(),
+        "A refused sweep cannot resume later"
+    );
+    drop(sweep);
+    assert_eq!(descriptors(&f.0), baseline);
+    drop(restore);
+    assert_eq!(vault.inventory().unwrap().len(), 700);
+    assert_eq!(descriptors(&f.0), baseline);
+}
+
+#[test]
+fn directory_replacement_after_walking_is_rejected_by_final_path_verification() {
+    let f = Fixture::new();
+    let retained = Fixture::new();
+    let prefix = "d/".repeat(15);
+    fs::create_dir_all(f.0.join(&prefix)).unwrap();
+    for n in 0..4081 {
+        fs::create_dir(f.0.join(format!("{prefix}{n}"))).unwrap();
+    }
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    let baseline = descriptors(&f.0);
+    let mut sweep = vault.begin_inventory().unwrap();
+    let mut work = 0;
+    let mut pages = 0;
+    // The documented public work accounting bounds walking by 5E+3. Every
+    // fixture entry is a directory and E=15+4081=4096. Beyond that bound plus
+    // the root's first two verification steps, only descendant verification
+    // remains. This does not depend on directory enumeration order or timing.
+    let walk_and_root_verification_bound = 5 * 4096 + 3 + 2;
+    while work <= walk_and_root_verification_bound {
+        let page = sweep.advance().unwrap();
+        pages += 1;
+        assert!(pages < MAX_INVENTORY_PAGES);
+        assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
+        assert!(page.entries.is_empty());
+        assert!(
+            !page.complete,
+            "Dense verification must still have work remaining"
+        );
+        work += page.work;
+        if work > walk_and_root_verification_bound {
+            assert_eq!(page.visited, 4096);
+        }
+    }
+    assert!(work > walk_and_root_verification_bound);
+    assert!(pages < MAX_INVENTORY_PAGES);
+    // Only the root and a possible current verification descriptor remain;
+    // no active directory iterator can supply the refusal being tested.
+    assert!(descriptors(&f.0) <= baseline + 2);
+    fs::rename(f.0.join("d"), retained.0.join("original-d")).unwrap();
+    let canary = format!(
+        "d/replacement-only-{}.md",
+        native_documents::new_vault_session_token().unwrap()
+    );
+    f.file(&canary);
+    let mut refused = false;
+    for _ in pages..MAX_INVENTORY_PAGES {
+        match sweep.advance() {
+            Err(native_documents::Error::Conflict) => {
+                refused = true;
+                break;
+            }
+            Err(error) => panic!("Expected final identity conflict, got {error}"),
+            Ok(page) => {
+                assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
+                assert!(
+                    page.entries.is_empty(),
+                    "Replacement rows must not enter the old candidate"
+                );
+                assert!(
+                    !page.complete,
+                    "A replaced descendant cannot complete the old candidate"
+                );
+            }
+        }
+    }
+    assert!(
+        refused,
+        "Final path verification must detect the replaced directory"
+    );
+    assert!(sweep.advance().is_err());
+    drop(sweep);
+    assert_eq!(descriptors(&f.0), baseline);
+    assert_eq!(descriptors(&retained.0), 0);
+    assert_eq!(
+        fs::read(f.0.join(&canary)).unwrap(),
+        b"Source payload must not be read"
+    );
 }

@@ -1,80 +1,108 @@
 # Current implementation state
 
-Continue the approved twelve-phase plan in this checkout. PR9 stays draft;
-no release, merge, paid service, new guest or global-policy changes. General native
-React remains disabled. Private ledger: .superpowers/sdd/approved-plan/progress.md.
+Continue the approved twelve-phase plan in this existing checkout. PR9 stays draft.
+No merge, release, paid service, new guest or global policy changes. General native
+React remains disabled. Private ledger: `.superpowers/sdd/approved-plan/progress.md`.
 
-## Installed application and current work
+## Installed application and evidence
 
-Owner authentication completed the old UI-only installation. The current checked
-8a469b6 package was then installed successfully: DEBd64a642d… /installed packaged
-ELF02f38351… . Exact identity: .cache/local-acceptance/phase5-context-installed-identity.json.
-All retained earlier packages, payloads, accounts and Recovery data stay protected.
-There is no longer a pending older installer; do not reuse its retained build tree.
+Owner authentication succeeded. Production application source `8a469b6` is installed:
+DEB `d64a642d…`, packaged/installed ELF `02f38351…`. Identity and all 467 application
+input hashes are retained in `.cache/local-acceptance/phase5-context-installed-identity.json`
+and `phase5-context-registration-build-source.json`. The old installer completed;
+no installer is pending. Preserve all earlier packages, accounts, payloads and data.
 
-The actual installed external Source/inventory journey passed ten checkpoints
-on this package under the retained UID1001 account and fresh private XDG profile.
-It covered unopened create/rename/retained move-out, unchanged Source DOM/focus/
-title/bytes, three independent no-save-echo observations, foreign direct/rename
-updates, keyboard Undo/Redo, background history and fresh-process OS reauthorization.
-Grant counts were not observed; two latency samples are not a performance bound.
-All56default Recovery entries were preserved. Application/infrastructure cleanup
-was verified without force. Receipt: /tmp/pn-local-collected-8yEnhT.
+Current production journeys passed 15 editor/context checkpoints and ten
+external/inventory checkpoints under locked UID1001 with fresh private XDG roots.
+They prove real OS choosers, readable keyboard Source/Preview at 800×600, exact
+BOM/mixed-ending/JSX autosave and history, Settings across normal close and a
+separate process, empty startup, fresh reauthorization and automatically restored
+focused/readable Preview. External direct/rename writes and unopened inventory
+create/rename/move-out preserve Source DOM/focus/bytes/history without save echoes.
+All 56 default Recovery entries were preserved; cleanup completed without force.
+Receipts: `/tmp/pn-local-collected-Kd8aRh` and `/tmp/pn-local-collected-P3Ei3F`.
+Sample latencies are not a bound; grant counts were not observed.
 
-The preceding run failed at restart reauthorization and remains retained at
-/tmp/pn-local-collected-TH0Qyf. Its helper assumed open navigation after choosing
-an authorized vault; current restoration may already select the note and close it.
-A controlled regression justified the narrow helper correction. No failure DOM
-snapshot exists, so do not attribute every prior timeout to this condition.
+Separate **uninstalled** test-feature ELF `b5f44264…` passed six editor registered
+controls, six preview denials and two closed sessions, including context commands.
+Receipt: `/tmp/pn-local-collected-uRrEmS`. This empty-shell IPC proof establishes
+no authored React containment or production namespace/seccomp acceptance.
+All earlier failed native observations remain failed and retained; see
+`docs/security-evidence/2026-11-29-local-context/README.md`.
 
-The current installed editor/context journey passed15checkpoints under a fresh
-private XDG profile: real keyboard opening/readability at800x600, Source/Preview
-exact-byte editing and history, document close/reopen, Settings persistence across
-normal close and a distinct process, empty startup before OS choice, automatic
-focused/readable Preview after fresh reauthorization, and exact Source Undo/Redo.
-All9context flags passed. Default56Recovery entries were preserved; target11entries/
-10valid records stayed inside the unchanged quota. No forced cleanup. Receipt:
-/tmp/pn-local-collected-Kd8aRh. A final external journey with the same frozen helper
-passed10checkpoints at /tmp/pn-local-collected-P3Ei3F, default56preserved and clean.
+## Checked checkpoint and current work
 
-Separate test-feature empty-shell registered IPC passed6editor controls and6preview
-denials, including the fixed context commands. Config stayed absent; both sessions
-closed cleanly and default56Recovery entries were preserved. Receipt:
-/tmp/pn-local-collected-uRrEmS. The diagnosticb5f44264… image was never installed;
-467app inputs match8a469. This is a narrow registered-command proof, not production
-namespace/seccomp, authored React, hostile-workload or full containment acceptance.
+Observer/evidence commit `3c406e6` is pushed. Its final local check passed formatting,
+lint, strict TypeScript, 1320 units/109 files, 352 tooling tests without skips,
+176 browser cases, nine Pages cases and four D1 cases. The separate product witness
+passed 13 checks; all 2079 captured inputs remained unchanged through both runs,
+then only three result documents changed and passed formatting. Noreply metadata
+and staged/history/archive secret scans passed. Required CI 46242473857 passed both
+check and native-check, including the product witness and six existing native injections. Prior application CI46224522555 passed both jobs.
 
-Observer-only corrections are frozen. They wait for an actually actionable row
-before the unchanged focus/Enter sequence, accept the exact already-restored note,
-use the public palette to reach Settings, and preserve primary failures separately
-from later preservation failures. Earlier failed runs remain retained. No product
-TS/Rust/config, source authority, runtime transport or profile launcher changed.
-Focused controls and independent review passed. Fullcheck71991 exited0: formatting,
-lint, strictTS,1320units/109files,352tooling/0skips,176browser,9Pages and4D1.
-Product79053 passed13synthetic controls; all2079capturedinputs stayed unchanged
-through both runs. Only three result documents changed afterward.
+Next Phase5.10 packet adds three actual-temp native inventory regressions: exact
+4096 supported unreadable files, permission revocation after the first page, and
+directory replacement after traversal before final descendant verification.
+They passed baseline, so no product bug or genuine RED is claimed. Focused tests
+passed 13/13; full native-documents passed 152 with seven existing reported ignored
+cases; scoped Clippy/rustfmt and independent review passed. No production Rust changed.
 
-## Checked source and remaining gates
+The corrected installed negative-inventory journey56370 passed 14 checkpoints:
+`/tmp/pn-local-collected-yQJXtN`, immutable 13-file payload xeM7tk. It proves the
+owned unreadable subtree and whole-directory symlink refusal, readable stale
+last-good navigation, two automatic recoveries, unchanged Source/focus/bytes/history,
+four no-save-echo checks and distinct-process OS reauthorization/exact reopen.
+All 12 negative flags passed; permissions and synthetic data/link were retained.
+All 56 default Recovery entries were preserved; target six entries/five valid records
+remained within quota. Application/infrastructure cleanup needed no force.
 
-8a469 passed required CI46224522555 check/native-check. Local checks passed1320units,
-319tooling with0skips,176browser,9Pages,4D1 and13synthetic product controls with2078
-unchanged inputs. Rust149passed/7existingreportedignored and backend43passed0ignored;
-six existing native failure injections ran in CI. New Recovery-set injection is
-unexecuted. Observer changes passed their final local checks; their checked commit/CI is next.
+The preceding 54784 run remains failed at the restart chooser after 13 prefix passes:
+`/tmp/pn-local-collected-kqeqN8`, payload W7Qtys. It rejected a longer-prefix path
+echo and required application teardown; all 56 default Recovery and clean infrastructure
+were preserved. That shape alone does not prove its exact cause. The corrected
+run exercised one verified selected-suffix removal and acknowledged two exact OS
+choosers. Helper permits one normal key only for the same unique owned/focused/
+eligible entry and OS window rechecked immediately before input. No deadline,
+exact-echo assertion, production implementation or runtime security changed.
+The 467 historical package-build inputs differ only in one Rust test and observer
+Python (465 unchanged); the 24-entry production DEB has no Python. Installed ELF02f
+remains exact. Do not describe this working tree as the installed application source.
 
-Paging and preferences/context use existing canonical sessions and scoped native
-services. Only complete/current metadata publishes. Preferences/hints contain no
-source/history or reusable vault/grant/session authority; restoration still needs
-fresh OS authorization and current membership. Private config atomic replacement
-is not original-document filesystem CAS. No browser database or parallel UI.
+Full check 96501 remains failed: static, 1,320 units/109files and 371 tooling/0skips passed;
+browser 170 passed, four failed and two did not run; Pages/D1 not reached. All 2,079 inputs stayed identical.
+All 51 browser artifacts are retained. Traces show accepted edits/exact export
+followed by late compiler/render/reopening. One bounded diagnostic batch88952 passed
+all eight unchanged-assertion observations in17.9 seconds with zero retries and unchanged 88 dist
+files. No original cause is proven and no failure is waived. Port4173 is released.
 
-The original final-check/publication and late writable-FD races remain unresolved.
+The final isolated full check passed formatting, lint, strict TypeScript,
+1,320 units across 109 files,372 tooling tests without skips,176 browser cases,
+nine Pages cases and four D1 cases. The product-browser witness passed all 13 synthetic controls.
+All 2,079 captured inputs stayed unchanged through both runs; only three result
+documents changed afterward and passed formatting separately. Independent code,
+payload and evidence reviews passed. No earlier failure is reclassified or explained.
+Required GitHub synchronization/CI belongs to this new observer/test checkpoint;
+prior 3c406e6 CI is not its result. Preserve the exact current head/status in the
+private ledger and draft PR instead of transferring an older pass.
+
+Next independent work: bounded installed maximum-inventory observation, current
+production Recovery journey, then source-bound schema2/native provisioning controls.
+The existing public provisioner satisfies recorded source prerequisites; fresh
+Debian OS-only admission, effective runtime checks and full native React integration
+remain separate requirements. No replacement provisioner, new guest or runtime
+payload is authorized merely by a historical admission headline.
+
+## Remaining gates
+
+Original final-check/publication and late writable-FD races remain unresolved.
 The owner has not accepted mandatory cooperative writers; preserve ordinary-editor
 requirements. Keep merge/resolution writes disconnected. Existing-entry rename,
 move, Trash, integrated inline React containment and full A01–A13 acceptance remain
-incomplete. Folder creation would need observed empty-directory metadata and honest
-uncertainty handling before shared UI activation. No Phase5/full-product completion
-or containment claim follows from the passing small installed journey.
+incomplete. New Recovery-set crash/fsync injection is unexecuted. Folder creation
+needs observed empty-directory metadata and honest uncertainty handling before UI.
 
-Next: checked observer/evidence commit, push and actual required CI. Preserve all
-native receipts and keep the draft PR separate from full-product acceptance.
+Large/deep installed inventories and additional installed interference/restart controls
+are separate gates; the passing small installed fixture does not complete Phase5.
+Preserve actual failures and distinguish checked source, installed observations and
+full product/security acceptance. Next: resolve the observed browser and chooser failures, validate frozen inputs,
+commit and inspect actual CI. No current failed gate is waived.

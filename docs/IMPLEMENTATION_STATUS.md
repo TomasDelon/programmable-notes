@@ -1,5 +1,44 @@
 # Programmable Notes implementation status
 
+## Inventory refusal and recovery — scoped installed checkpoint
+
+The unchanged production 8a469 / ELF 02f image passed a separate 14-checkpoint external
+journey, including unreadable-subtree and whole-directory symlink substitution,
+visible stale last-good navigation, two automatic recoveries and unchanged Source
+DOM/focus/title/bytes/history. Four independent no-save-echo controls passed,
+followed by fresh-process OS reauthorization and exact reopen. All 56 default Recovery
+entries were preserved; target six entries/five valid records stayed within quota.
+Application and infrastructure cleanup completed without force or residual processes.
+Receipt: `/tmp/pn-local-collected-yQJXtN`. Canary reads/grant counts were not observed.
+
+The preceding run remains failed at restart path echo after all13 prefix checks.
+Its correction uses one ordinary key only for a verified selected appended suffix
+in the same owned/focused/eligible entry and original OS window; exact path echo
+and the deadline remain mandatory. The passing run exercised that branch once.
+No application code, authority, dependencies or security settings changed.
+
+Three new native backend regressions passed baseline: 4,096 supported unreadable
+files, mid-sweep permission revocation and post-traversal directory replacement.
+Focused inventory 13/13 and full native-documents152 passed with seven existing reported ignored cases,
+Clippy/rustfmt and independent review passed. No product-bug RED is claimed.
+
+Current observer/tooling changes have 108 focused controls plus lint/format passing.
+Full local run 96501 remains failed: static, 1,320 units and 371 tooling passed;
+browser 170 passed, four failed and two did not run; Pages/D1 were not reached. All 2,079 captured inputs
+stayed identical. Traces show accepted edits/exact export followed by late
+compile/render/reopen. Eight unchanged-assertion diagnostic observations passed,
+without reproducing or explaining the delay. The subsequent isolated full check passed formatting, lint, strict TypeScript,
+1,320 units across 109 files,372 tooling tests without skips,176 browser cases,nine Pages
+and four storage cases. Separate product-browser witness passed 13 synthetic checks; all 2,079
+captured inputs remained unchanged through both. Only three result documents then
+changed and passed formatting. No old failure, timeout or assertion is waived;
+the original browser delay remains unattributed. Prior observer head 3c406e6 passed
+both required jobs in CI 46242473857; that result does not cover this new packet.
+
+Exact identities, failed runs and scope are in the 29 November evidence summary.
+Large/deep installed inventories, other interference cases, original-file publication,
+new Recovery-set injection and complete product/containment acceptance remain open.
+
 ## Installed context and inventory — scoped positive journeys, 29 November
 
 Production package from `8a469b6`, DEB `d64a642d…` and installed ELF `02f38351…`,
@@ -33,15 +72,15 @@ It does not prove production namespace/seccomp isolation or authored React safet
 
 [Scoped evidence and limits](security-evidence/2026-11-29-local-context/README.md)
 separate production GUI observations, test-feature IPC and prior failed runs.
-Large/deep installed inventory, permissions/interference/restart negatives, normal
+Large/deep installed inventory, additional interference/restart negatives, normal
 production containment, new Recovery-set injection and complete A01–A13 acceptance
 remain open. No release or general native React activation is authorized. The
 observer/docs packet passed full local checks: formatting, lint, strict TypeScript,
 1,320 units across 109 files, 352 tooling controls without skips, 176 browser cases,
 nine Pages and four storage cases. The separate product witness passed 13 checks.
 All 2,079 captured inputs stayed unchanged through both runs; only three result
-documents changed afterward and passed formatting separately. Required CI for the
-checked observer/evidence head remains pending.
+documents changed afterward and passed formatting separately. Required CI46242473857 for observer/evidence head3c406e6 passed both jobs;
+the later inventory-negative packet has its own pending candidate gates.
 
 ## Private display/context — source contract and earlier validation
 
