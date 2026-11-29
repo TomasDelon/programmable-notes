@@ -6,7 +6,42 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
-## Current work — read-only reference operation preview
+## Current work — inactive retained-publication preparation
+
+The native preparation library retains exact base/local copies and a closed,
+checksum-bound intent through an already authorized private directory descriptor.
+It binds observed staging inodes, serializes app writers through an independently
+opened lock, reserves bounded app-created bytes/slots before operation creation
+and returns prepared data only after sync/readback. Restart inspection remains
+unconfirmed. It never opens the target name, writes originals, grants authority,
+replays, exchanges, deletes, resolves or registers an IPC/application action.
+[Boundary and limitations](retained-publication-preparation.md).
+
+The initial compiled stub produced 11 behavior REDs / one blanket-rejection pass.
+Independent review then exposed first-mkdir uncertainty: a real creation followed
+by injected EIO was misclassified. Its genuine RED now passes with Incomplete;
+all partial artifacts remain retained. Additional valid-checksum semantic,
+active-lock replacement and combined-readback mutation controls cover the guards.
+Focused checks pass 20 library / 15 integration cases. The complete native-document
+suite passes 176 tests with seven unchanged declared ignores; no new control is
+ignored. Strict library/changed-target Clippy and native formatting pass. Broader
+all-target Clippy is not green: two observed unchanged non-octal permission literals
+in tests/vault_open.rs block it. No lint suppression or unrelated test edit was made.
+
+The interruption controls inject logical failures around actual filesystem/sync
+operations. They do not simulate power loss, prove process-crash recovery or
+establish a publisher. Logical limits do not reserve OS space or bound a later
+foreign-writable inode. Final repository validation passed formatting/lint/strict
+TypeScript, 1,455 units / 114 files, 451 tooling / zero skips, 182 matching Chromium,
+nine Pages / four local D1 and the separate 13-case injected-port product witness.
+All 2,203 captured inputs remained unchanged through both commands; only four
+formatted result Markdown files and the ignored ledger changed afterward.
+This is not native filesystem/OS-close/physical-IME product-witness acceptance;
+there was no local native package rebuild/install. Delivery remains separate;
+0a295 CI46311738129 remains a separate prior source subject. Concurrent publication,
+moves/journals/Trash and native React remain gated.
+
+## Previous checked packet — read-only reference operation preview
 
 Preparatory Phase7.6 now has a shared read-only preview component. It reruns the
 existing planner against supplied inputs on every render, displays proposed

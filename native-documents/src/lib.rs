@@ -444,6 +444,9 @@ impl Store {
 }
 
 #[cfg(target_os = "linux")]
+pub mod preparation;
+
+#[cfg(target_os = "linux")]
 pub mod snapshots;
 
 /// Checked, read-only current source. The baseline grant remains unchanged.

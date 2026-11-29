@@ -19,13 +19,13 @@ pub struct SourceIdentity {
     pub source_bytes: usize,
 }
 impl SourceIdentity {
-    fn of(source: &str) -> Self {
+    pub(crate) fn of(source: &str) -> Self {
         Self {
             sha256: hex(&Sha256::digest(source.as_bytes())),
             source_bytes: source.len(),
         }
     }
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         valid_hex(&self.sha256, 64) && self.source_bytes <= crate::MAX_SOURCE_BYTES
     }
 }
