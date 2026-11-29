@@ -1,5 +1,31 @@
 # Programmable Notes implementation status
 
+## Current installed inventory witness — prepared, not executed
+
+The optimized automatic-inventory application from `961fd0c` built and passed
+package inspection without security-test. Its 300 captured app inputs stayed
+unchanged. Packaged ELF `ea26455d…` and DEB `34dbad25…` are retained separately;
+compilation and inspection do not establish native behavior.
+
+The existing external journey now has a reviewed bounded inventory extension:
+create an unopened private synthetic note, rename it, then move it outside the
+vault into retained fixture storage. It observes automatic hidden-navigation
+membership, unchanged editor identity/focus/title/source, and three independent
+primary byte/mode/inode/mtime no-echo checks. Known destination collisions refuse;
+these controlled fixture moves are not a product CAS protocol. Native grant counts
+are explicitly not observed. Existing external source/history/restart counters
+and schema remain, with one optional inventory result. The old navigation setup
+now uses the current application's confirmed-open behavior.
+
+Forty-two focused tooling controls passed with zero skips; independent review found
+no material issue. The immutable payload passed metadata admission. Full local validation exited zero: formatting, lint, strict TypeScript, 1,205 units
+across 102 files, 315 tooling controls with zero skips, 169 browser cases, nine
+Pages cases and four storage cases. All 2,060 captured inputs stayed unchanged.
+Both required jobs in CI46212111867 passed for application961fd0c, including the
+six existing native failure-injection cases. Actual installed execution remains pending. The OS authentication request
+still names an older UI package; it is kept byte-fixed, and neither artifact has new
+installed acceptance. No old recovery store or retained fixture was cleared.
+
 ## Automatic vault membership — shared application, installed validation pending
 
 The existing native workspace now reconciles metadata without taking a foreground

@@ -145,6 +145,191 @@ export async function assertExternalPublication(fixture, source, publication) {
   assert.deepEqual(await readFile(file), Buffer.from(source));
 }
 
+// This observes UI metadata and one existing editor; it authorizes no file access.
+function inventoryState(editor, expectedSource, present, absent) {
+  const { document } = globalThis;
+  const field = document.querySelector('[aria-label="MDX source"]');
+  const navigation = document.querySelector('#notes-navigation');
+  const names = [...(navigation?.querySelectorAll('button') ?? [])].map(
+    (button) => button.getAttribute('aria-label'),
+  );
+  return {
+    sameSourceDom: field === editor,
+    sourceFocused: Boolean(field?.contains(document.activeElement)),
+    titlePreserved:
+      document.querySelector('[aria-label="Document title"]')?.textContent ===
+      'primary.mdx',
+    sourcePreserved: field
+      ? [...field.querySelectorAll('.cm-line')]
+          .map((line) => line.textContent)
+          .join('\n') === expectedSource
+      : false,
+    navigationHidden: navigation?.getAttribute('aria-hidden') === 'true',
+    membershipMatches:
+      present.every(
+        (name) =>
+          names.filter((label) => label === 'Open ' + name).length === 1,
+      ) && absent.every((name) => !names.includes('Open ' + name)),
+  };
+}
+
+/** Controlled independent fixture moves, not an atomic product publication protocol. */
+export async function verifyInventoryObservation({
+  fixture,
+  expectedSource,
+  ctx,
+  onProgress = () => {},
+}) {
+  ctx.setStage('external_inventory_preflight');
+  const { file } = await scopedFile(fixture);
+  const added = join(fixture, 'vault', 'inventory-added.mdx');
+  const renamed = join(fixture, 'vault', 'inventory-renamed.mdx');
+  const retained = join(fixture, 'inventory-retained.mdx');
+  async function vacant(path) {
+    try {
+      await lstat(path);
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+    assert.fail('Inventory witness destination already exists');
+  }
+  // Refuse all known collisions before creating any note. These checks do not
+  // claim atomic no-replace semantics against a competing same-account writer.
+  for (const path of [added, renamed, retained]) await vacant(path);
+  const primary = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  let primaryIdentity;
+  try {
+    const metadata = await primary.stat({ bigint: true });
+    assert.deepEqual(await primary.readFile(), Buffer.from(expectedSource));
+    primaryIdentity = {
+      dev: String(metadata.dev),
+      ino: String(metadata.ino),
+      mtimeNs: String(metadata.mtimeNs),
+    };
+  } finally {
+    await primary.close();
+  }
+  const editor = await ctx.sync(
+    `return document.querySelector('[aria-label="MDX source"]')`,
+  );
+  assert(editor, 'Existing source editor required');
+  const note = Buffer.from('\uFEFF# Unopened inventory witness\r\n');
+  const result = {
+    schema: 1,
+    created: false,
+    renamed: false,
+    movedOut: false,
+    sameSourceDom: false,
+    sourceFocused: false,
+    titlePreserved: false,
+    sourcePreserved: false,
+    primaryNoEchoChecks: 0,
+    noteRetained: false,
+    noteSha256: hash(note),
+    nativeGrantCounts: 'not_observed',
+  };
+  onProgress(result);
+  let noteIdentity;
+  async function exactNote(path) {
+    const metadata = await lstat(path, { bigint: true });
+    assert(
+      metadata.isFile() &&
+        !metadata.isSymbolicLink() &&
+        metadata.nlink === 1n &&
+        metadata.uid === BigInt(process.getuid()),
+    );
+    assert.equal(Number(metadata.mode & 0o777n), 0o640);
+    assert.equal(metadata.dev, noteIdentity.dev);
+    assert.equal(metadata.ino, noteIdentity.ino);
+    assert.equal(metadata.mtimeNs, noteIdentity.mtimeNs);
+    assert.deepEqual(await readFile(path), note);
+  }
+  async function observe(key, present, absent, path) {
+    let state;
+    await ctx.waitFor(async () => {
+      state = await ctx.sync(
+        `return (${inventoryState.toString()})(...arguments)`,
+        [editor, expectedSource.replaceAll('\r\n', '\n'), present, absent],
+      );
+      return [
+        'sameSourceDom',
+        'sourceFocused',
+        'titlePreserved',
+        'sourcePreserved',
+        'navigationHidden',
+        'membershipMatches',
+      ].every((key) => state?.[key] === true);
+    });
+    await assertExternalPublication(fixture, expectedSource, {
+      publicationIdentity: primaryIdentity,
+    });
+    await exactNote(path);
+    result[key] = true;
+    for (const name of [
+      'sameSourceDom',
+      'sourceFocused',
+      'titlePreserved',
+      'sourcePreserved',
+    ])
+      result[name] = state[name];
+    result.primaryNoEchoChecks++;
+    onProgress(result);
+    await ctx.checkpoint(
+      'external-inventory-' + key + '-hidden-source-preserved',
+    );
+  }
+  ctx.setStage('external_inventory_create');
+  const handle = await open(
+    added,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW,
+    0o640,
+  );
+  try {
+    await handle.writeFile(note);
+    await handle.chmod(0o640);
+    await handle.sync();
+    noteIdentity = await handle.stat({ bigint: true });
+  } finally {
+    await handle.close();
+  }
+  await observe(
+    'created',
+    ['inventory-added.mdx'],
+    ['inventory-renamed.mdx'],
+    added,
+  );
+  ctx.setStage('external_inventory_rename');
+  await scopedFile(fixture);
+  await vacant(renamed);
+  await exactNote(added);
+  await rename(added, renamed);
+  await observe(
+    'renamed',
+    ['inventory-renamed.mdx'],
+    ['inventory-added.mdx'],
+    renamed,
+  );
+  ctx.setStage('external_inventory_move_out');
+  await scopedFile(fixture);
+  await vacant(retained);
+  await exactNote(renamed);
+  await rename(renamed, retained);
+  await observe(
+    'movedOut',
+    [],
+    ['inventory-added.mdx', 'inventory-renamed.mdx'],
+    retained,
+  );
+  result.noteRetained = true;
+  onProgress(result);
+  await ctx.screenshot('screenshot-source.png');
+  return result;
+}
+
 /** Independent witness: background revisions must remain separate real Undo steps. */
 export async function verifyBackgroundExternalHistory({
   fixture,
@@ -191,9 +376,15 @@ export async function verifyBackgroundExternalHistory({
     onProgress(progress);
     expected = source;
   }
+  await ctx.clickButton('Open navigation');
   await ctx.clickButton('Open primary.mdx');
   await ctx.sourceShows(three);
-  await ctx.clickButton('Close navigation');
+  if (
+    await ctx.sync(
+      `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded') === 'true'`,
+    )
+  )
+    await ctx.clickButton('Close navigation');
   await assertExternalPublication(fixture, three, last);
   await ctx.source();
   for (const [direction, sources] of [
@@ -309,6 +500,7 @@ export async function prepareInstalledExternal({ fixture, original, profile }) {
     backgroundProgress: null,
     restarted: false,
     fixtureRetained: true,
+    inventory: null,
     retainedRecovery: {
       initialEntries: retained.entries,
       invalidRecords: retained.invalidRecords,
@@ -338,9 +530,23 @@ export async function prepareInstalledExternal({ fixture, original, profile }) {
         onEvidence,
       } = ctx;
       onEvidence(result);
-      await ctx.clickButton('Close navigation');
+      if (
+        await ctx.sync(
+          `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded') === 'true'`,
+        )
+      )
+        await ctx.clickButton('Close navigation');
       await source();
       await chord('\uE010');
+      result.inventory = await verifyInventoryObservation({
+        fixture,
+        expectedSource: original,
+        ctx,
+        onProgress: (value) => {
+          result.inventory = value;
+          onEvidence(result);
+        },
+      });
       for (const [kind, expected, next] of [
         ['direct', original, direct],
         ['rename', direct, atomic],

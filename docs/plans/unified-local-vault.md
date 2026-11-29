@@ -6,6 +6,15 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Installed inventory witness — not executed
+
+Current961fd0c production package passed inspection withoutsecurity-test, with300
+unchanged appinputs. The reviewed existing external witness now exercises unopened
+note creation/rename/retained move-out and readonly membership/editor/diskidentity
+controls, preserving old source/history counters. Focused42tooling controls passed. Fullcheck55602 exited0:1205units/315tooling/0skip/169browser/9Pages/4D1 plusstatic;2060inputs unchanged. RequiredCI46212111867 check/native-check passed for app961fd0c.
+No installed result follows from that preparation; OSauthentication is stillpending.
+No new launcher enum, payloadmodule, native command or document authority was added.
+
 ## Automatic metadata reconciliation — installed gate pending
 
 Passive inventory now lives in the existing workspace and subscriber-owned native

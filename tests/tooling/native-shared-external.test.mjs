@@ -5,11 +5,13 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   symlink,
   writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import * as externalWriter from '../../scripts/native-shared-external.mjs';
 const { publishExternalSource } = externalWriter;
 
@@ -99,16 +101,34 @@ for (const scenario of ['ordered', 'collapsed', 'cross-document'])
     });
     await chmod(join(f.root, 'vault', 'other.mdx'), 0o640);
     let selected = 'primary',
-      index = 1;
+      index = 1,
+      navigationOpen = false;
+    const navigationActions = [];
     let history = [previous, base];
     const ctx = {
       setStage: () => {},
       checkpoint: async () => {},
       screenshot: async () => {},
       source: async () => {},
+      sync: async () => navigationOpen,
       clickButton: async (name) => {
-        if (name === 'Open other.mdx') selected = 'other';
+        navigationActions.push(name);
+        if (name === 'Open navigation') navigationOpen = true;
+        if (name === 'Close navigation') navigationOpen = false;
+        if (name === 'Open other.mdx') {
+          assert(
+            navigationOpen,
+            'Open navigation before selecting another note',
+          );
+          selected = 'other';
+          navigationOpen = false;
+        }
         if (name === 'Open primary.mdx') {
+          assert(
+            navigationOpen,
+            'Reopen navigation before returning to primary',
+          );
+          navigationOpen = false;
           selected = 'primary';
           if (collapsed) {
             history = [previous, base, history.at(-1)];
@@ -157,5 +177,187 @@ for (const scenario of ['ordered', 'collapsed', 'cross-document'])
       assert.equal(result.checkpoints, 3);
       assert.equal(result.noEchoChecks, 3);
       assert.equal(result.observations.length, 3);
+      assert.deepEqual(navigationActions, [
+        'Open navigation',
+        'Open other.mdx',
+        'Open navigation',
+        'Open primary.mdx',
+      ]);
     }
+  });
+
+async function inventoryContext(f, scenario = 'valid') {
+  let field = {
+    querySelectorAll: () =>
+      f.original
+        .replaceAll('\r\n', '\n')
+        .split('\n')
+        .map((textContent) => ({ textContent })),
+    contains: (element) => element === field,
+  };
+  let calls = 0,
+    changed = false,
+    stage = '';
+  const checkpoints = [],
+    screenshots = [];
+  return {
+    checkpoints,
+    screenshots,
+    ctx: {
+      setStage: (value) => {
+        stage = value;
+      },
+      checkpoint: async (name) => checkpoints.push(name),
+      screenshot: async (name) => screenshots.push(name),
+      waitFor: async (observe) => {
+        for (let attempt = 0; attempt < 2; attempt++)
+          if (await observe()) return;
+        throw Error('Synthetic observation deadline');
+      },
+      sync: async (script, args = []) => {
+        calls++;
+        if (calls > 1 && !changed) {
+          changed = true;
+          if (scenario === 'lost-dom') field = { ...field };
+          if (scenario === 'same-byte-primary-rewrite')
+            await publishExternalSource(
+              f.root,
+              f.original,
+              f.original,
+              'rename',
+            );
+        }
+        const files = await readdir(join(f.root, 'vault'));
+        if (
+          scenario === 'retained-bytes-loss' &&
+          stage === 'external_inventory_move_out' &&
+          !files.includes('inventory-added.mdx') &&
+          !files.includes('inventory-renamed.mdx')
+        )
+          await writeFile(join(f.root, 'inventory-retained.mdx'), 'lost bytes');
+        const names = scenario === 'stale-inventory' ? ['primary.mdx'] : files;
+        const document = {
+          activeElement: scenario === 'lost-focus' ? {} : field,
+          querySelector: (selector) => {
+            if (selector.includes('MDX source')) return field;
+            if (selector.includes('Document title'))
+              return {
+                textContent:
+                  scenario === 'wrong-title' ? 'other.mdx' : 'primary.mdx',
+              };
+            if (selector === '#notes-navigation')
+              return {
+                getAttribute: () => 'true',
+                querySelectorAll: () =>
+                  names.map((name) => ({ getAttribute: () => 'Open ' + name })),
+              };
+            return null;
+          },
+        };
+        return runInNewContext(`(function(){${script}}).apply(null,args)`, {
+          document,
+          args,
+        });
+      },
+    },
+  };
+}
+
+test('installed inventory witness retains the independently created note and primary source without UI actions', async () => {
+  assert.equal(typeof externalWriter.verifyInventoryObservation, 'function');
+  const f = await fixture();
+  const before = await lstat(f.file, { bigint: true });
+  const view = await inventoryContext(f);
+  const previousUmask = process.umask(0o077);
+  let result;
+  try {
+    result = await externalWriter.verifyInventoryObservation({
+      fixture: f.root,
+      expectedSource: f.original,
+      ctx: view.ctx,
+    });
+  } finally {
+    process.umask(previousUmask);
+  }
+  assert.equal(result.created, true);
+  assert.equal(result.renamed, true);
+  assert.equal(result.movedOut, true);
+  assert.equal(result.sameSourceDom, true);
+  assert.equal(result.sourceFocused, true);
+  assert.equal(result.titlePreserved, true);
+  assert.equal(result.sourcePreserved, true);
+  assert.equal(result.primaryNoEchoChecks, 3);
+  assert.equal(result.noteRetained, true);
+  assert.equal(result.nativeGrantCounts, 'not_observed');
+  assert.match(result.noteSha256, /^[a-f0-9]{64}$/);
+  assert.equal((await lstat(f.file, { bigint: true })).ino, before.ino);
+  assert.deepEqual(await readFile(f.file), Buffer.from(f.original));
+  assert.deepEqual(
+    await readFile(join(f.root, 'inventory-retained.mdx')),
+    Buffer.from('\uFEFF# Unopened inventory witness\r\n'),
+  );
+  assert.equal(
+    (await lstat(join(f.root, 'inventory-retained.mdx'))).mode & 0o777,
+    0o640,
+  );
+  assert.deepEqual(await readdir(join(f.root, 'vault')), ['primary.mdx']);
+  assert.equal(view.checkpoints.length, 3);
+  assert.deepEqual(view.screenshots, ['screenshot-source.png']);
+  assert(JSON.stringify(result).length < 1024);
+});
+
+for (const scenario of [
+  'stale-inventory',
+  'lost-focus',
+  'lost-dom',
+  'wrong-title',
+  'same-byte-primary-rewrite',
+  'retained-bytes-loss',
+])
+  test(`installed inventory witness refuses ${scenario}`, async () => {
+    assert.equal(typeof externalWriter.verifyInventoryObservation, 'function');
+    const f = await fixture();
+    const view = await inventoryContext(f, scenario);
+    await assert.rejects(
+      externalWriter.verifyInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        ctx: view.ctx,
+      }),
+      scenario === 'same-byte-primary-rewrite'
+        ? { code: 'ERR_ASSERTION', message: /No app rewrite inode replacement/ }
+        : scenario === 'retained-bytes-loss'
+          ? { code: 'ERR_ASSERTION' }
+          : /Synthetic observation deadline/,
+    );
+  });
+
+for (const collision of [
+  'vault/inventory-added.mdx',
+  'vault/inventory-renamed.mdx',
+  'inventory-retained.mdx',
+])
+  test(`installed inventory witness refuses preexisting ${collision} without changing it`, async () => {
+    assert.equal(typeof externalWriter.verifyInventoryObservation, 'function');
+    const f = await fixture();
+    const path = join(f.root, collision);
+    await writeFile(path, 'Keep collision bytes', { flag: 'wx', mode: 0o640 });
+    const view = await inventoryContext(f);
+    await assert.rejects(
+      externalWriter.verifyInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        ctx: view.ctx,
+      }),
+      {
+        code: 'ERR_ASSERTION',
+        message: /Inventory witness destination already exists/,
+      },
+    );
+    assert.equal(await readFile(path, 'utf8'), 'Keep collision bytes');
+    assert.deepEqual(await readFile(f.file), Buffer.from(f.original));
+    if (collision !== 'vault/inventory-added.mdx')
+      assert(
+        !(await readdir(join(f.root, 'vault'))).includes('inventory-added.mdx'),
+      );
   });

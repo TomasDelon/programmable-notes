@@ -687,6 +687,8 @@ try {
       source,
       sourceShows,
       observeSource,
+      sync,
+      waitFor,
       chord,
       type,
       bytes,
