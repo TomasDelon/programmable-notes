@@ -1,6 +1,46 @@
 # Programmable Notes implementation status
 
-## New Folder — installed validation in progress
+## Current checked packet — index, shortcut and inactive inspection
+
+The dormant supplied-source reference index recognizes exact Markdown and static
+module destinations without I/O, grants, compiler execution or app wiring.
+Independent review fixes pass37 focused/197 affected cases: MDX Markdown children,
+exact unsupported-path shadowing and bounded witness identities. No advisory move
+planner, journal or publication is active. [Scope](plans/vault-reference-index.md).
+
+Shared Root now implements advertised logical Ctrl/Cmd+backslash navigation, with
+AltGraph, composition/repeat and modal guards. Five genuine RED cases now pass
+eight focused/104 affected and two matching-browser Source/Preview cases. This is
+UX parity, not attribution of the earlier native pointer failure.
+
+Inactive updater inspection has bounded fixed read-only Debian tools:28 tests,
+strict crate Clippy/format and47 integrated backend guards pass. Failed
+post-dispatch query stays unconfirmed with staged bytes/exclusion retained. The
+channel, feed and signing/distribution activation remain disabled.
+[Updater limits](INACTIVE_DESKTOP_UPDATES.md).
+
+Final current-source check passed formatting/lint/strict TypeScript,1397 units,
+451 tooling/zero skips,181 matching Chromium,9 Pages and4 local D1 cases. Separate
+product13 passed with injected OS ports, memory CAS and DOM composition. All2186
+captured inputs stayed unchanged through both commands and the production build;
+only Markdown result/scope documentation changed afterward and was formatted.
+
+Installed production ELF6ee71254 / DEB75bf8f0e passed19 editor/folder/context,
+16 external/full4096/negative/history/restart and10 ordinary-keyboard Recovery
+checkpoints. All56 default Recovery entries were preserved; application and
+infrastructure cleanup were unforced with no residual owned processes. Recovery
+passed failed-save retention, explicit discovery/cancel, collision refusal, exact
+new-copy creation and real keyboard history/restart. Earlier pointer/AX/browser
+failures remain retained; this separate route does not explain or waive them.
+
+Maintainer scripts and AppArmor match fe6; only installed size/checksums differ in
+control metadata. The package is optimized without security-test. This is not
+native React containment, physical IME, configured updater or full Phase6/A01–A13
+acceptance. Existing-entry moves/publication/Trash remain gated. Final privacy,
+checked commits and actual new-head CI are separate delivery steps.
+[Current exact evidence](security-evidence/2026-11-29-navigation-keyboard/README.md).
+
+## Previous New Folder packet — scoped installed observations
 
 The approved Phase6 creation-only packet extends the existing vault controller and
 shared Source/Preview UI. Actual directory metadata appears as passive folder labels;

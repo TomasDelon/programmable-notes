@@ -39,7 +39,16 @@ function deferred() {
   return { promise, resolve };
 }
 function dom(state) {
-  const field = { contains: (element) => element === field };
+  const field = {
+    contains: (element) => element === field,
+    parentElement: null,
+    getBoundingClientRect: () => ({
+      left: 10,
+      top: 20,
+      width: 200,
+      height: 100,
+    }),
+  };
   const toggle = {
     getAttribute: (name) =>
       name === 'aria-label'
@@ -51,6 +60,8 @@ function dom(state) {
     removeEventListener: () => {},
   };
   return {
+    hasFocus: () => true,
+    elementFromPoint: () => field,
     get activeElement() {
       return state.focused ? field : {};
     },
@@ -102,6 +113,14 @@ test('actual Recovery restart waits for natural Source ownership before its unch
       runInNewContext(`(function(){${script}}).apply(null,args)`, {
         document,
         args,
+        innerWidth: 800,
+        innerHeight: 600,
+        getComputedStyle: () => ({
+          display: 'block',
+          visibility: 'visible',
+          opacity: '1',
+          color: 'rgb(0,0,0)',
+        }),
       }),
     waitFor: async (observe) => {
       if (await observe()) return;
@@ -113,6 +132,12 @@ test('actual Recovery restart waits for natural Source ownership before its unch
         true,
         'Natural owner and closed navigation required',
       );
+    },
+    chord: async (key) => {
+      assert.equal(key, '\\');
+      assert.equal(state.owner, true);
+      actions.push('chord:' + key);
+      state.closed = false;
     },
     clickButton: async (name) => {
       actions.push('click:' + name);
@@ -151,8 +176,10 @@ test('actual Recovery restart waits for natural Source ownership before its unch
   gate.resolve();
   await execution;
   assert.deepEqual(
-    actions.filter((action) => action.startsWith('click:')),
-    ['click:Open navigation', 'click:Recover a copy'],
+    actions.filter(
+      (action) => action.startsWith('click:') || action.startsWith('chord:'),
+    ),
+    ['chord:\\', 'click:Recover a copy'],
   );
   assert(
     actions.indexOf('recovery_restart_source_owner') <
@@ -274,7 +301,7 @@ test('new owner stage is observation only and keeps the existing wait budget and
     )
       guardedOpen = node.thenStatement
         .getText(navigationBranch)
-        .includes("await clickButton('Open navigation')");
+        .includes("await chord('\\\\')");
     ts.forEachChild(node, branch);
   }
   branch(navigationBranch);
@@ -313,6 +340,7 @@ for (const step of [
         private: 'PRIVATE',
       };
       const sandbox = {
+        assert,
         console: { error: (line) => logs.push(line) },
         stage: async (value) => {
           phase = value;
@@ -322,11 +350,17 @@ for (const step of [
             snapshotReads++;
             return sample;
           }
+          if (script.includes('MDX source')) return true;
           if (script.includes('Close navigation')) {
             if (step === 'navigation_state') throw error;
             return navigationReads++ > 0;
           }
           return true;
+        },
+        chord: async (key) => {
+          assert.equal(key, '\\');
+          actions.push('chord:' + key);
+          if (step === 'navigation_open') throw error;
         },
         clickButton: async (label) => {
           actions.push(label);
@@ -374,8 +408,8 @@ for (const step of [
         step === 'navigation_state'
           ? []
           : ['navigation_open', 'navigation_ready'].includes(step)
-            ? ['Open navigation']
-            : ['Open navigation', 'Recover a copy'],
+            ? ['chord:\\']
+            : ['chord:\\', 'Recover a copy'],
       );
     },
   );
@@ -385,6 +419,7 @@ test('Recovery diagnostic failure or console failure never replaces the original
     const original = Error('original'),
       logs = [];
     const sandbox = {
+      assert,
       stage: async () => {},
       sync: async (script) => {
         if (script.includes('observeRecoveryDialog')) {
@@ -400,7 +435,10 @@ test('Recovery diagnostic failure or console failure never replaces the original
             optionCount: 0,
           };
         }
-        return false;
+        return script.includes('MDX source');
+      },
+      chord: async () => {
+        throw original;
       },
       clickButton: async () => {
         throw original;
@@ -521,7 +559,13 @@ for (const expanded of [false, true])
       let observations = 0,
         navigationOpen = expanded;
       const sandbox = {
+        assert,
         stage: async (value) => phases.push(value),
+        chord: async (key) => {
+          assert.equal(key, '\\');
+          actions.push('chord:' + key);
+          navigationOpen = true;
+        },
         clickButton: async (label) => {
           actions.push(label);
           if (label === 'Open navigation') navigationOpen = true;
@@ -542,7 +586,7 @@ for (const expanded of [false, true])
       await run();
       assert.deepEqual(
         actions,
-        expanded ? ['Recover a copy'] : ['Open navigation', 'Recover a copy'],
+        expanded ? ['Recover a copy'] : ['chord:\\', 'Recover a copy'],
       );
       assert.equal(observations, 0);
       assert.deepEqual(

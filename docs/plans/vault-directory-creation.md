@@ -1,9 +1,16 @@
 # Authorized vault directory creation
 
-Status: backend foundation published; the approved Phase6 creation-only extension
-is implemented and under installed validation. Existing-entry moves remain gated.
+Status: the approved Phase6 creation-only extension is implemented with scoped
+installed observations. Existing-entry moves and full Phase6 acceptance remain gated.
 
-## Phase6 extension — 29 November 2026
+Current installed ELF6ee / DEB75bf passed19 editor/folder/context and16
+external/full-inventory checkpoints. A separately verified ordinary keyboard
+Recovery route passed10 checkpoints; all56 default entries were preserved and
+cleanup was unforced/no owned residuals. It does not explain or correct earlier
+pointer/AX failures. [Current exact evidence](../security-evidence/2026-11-29-navigation-keyboard/README.md).
+The earlier subjects below retain their historical outcomes.
+
+## Phase6 extension — earlier fe6 observations, 29 November 2026
 
 DATA-02/A06 now uses the existing editor-only vault port and shared ProductRoot.
 `create_vault_directory` accepts the current vault token, a fresh 32-lowercase-hex

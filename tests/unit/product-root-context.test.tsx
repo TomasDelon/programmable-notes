@@ -410,6 +410,25 @@ it('still opens ordinary empty-vault navigation when no newer intent supersedes 
   expect(h.h.open).not.toHaveBeenCalled();
 });
 
+it('keeps a keyboard navigation close newer than a held empty-vault choice', async () => {
+  const h = await heldChoice({ empty: true });
+  const trigger = screen.getByRole('button', { name: 'Open navigation' });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: '\\', ctrlKey: true });
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.keyDown(trigger, { key: '\\', ctrlKey: true });
+  await h.release();
+  expect(
+    screen.getByRole('button', { name: 'Open navigation' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(trigger).toHaveFocus();
+  expect(h.session.application.snapshot().selectedSessionId).toBeNull();
+  expect(h.h.open).not.toHaveBeenCalled();
+  expect(h.h.save).not.toHaveBeenCalled();
+});
+
 it('keeps the previous empty-vault navigation state when a later chooser is cancelled', async () => {
   const h = await heldChoice({ empty: true, cancelled: true });
   await h.release();

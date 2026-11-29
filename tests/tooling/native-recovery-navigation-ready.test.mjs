@@ -53,6 +53,7 @@ function fixture({ closedForever = false } = {}) {
   let expanded = false,
     reads = 0;
   const run = runner({
+    assert,
     stage: async (value) => phases.push(value),
     console: { error: (line) => logs.push(line) },
     sync: async (script) => {
@@ -61,10 +62,15 @@ function fixture({ closedForever = false } = {}) {
           ? { open: false, target: null }
           : null;
       if (script.includes('observeRecoveryDialog')) return null;
+      if (script.includes('MDX source')) return true;
       if (script.includes('Recovery version')) return true;
       assert(script.includes('Close navigation'));
       reads++;
       return expanded;
+    },
+    chord: async (key) => {
+      assert.equal(key, '\\');
+      actions.push('chord:' + key);
     },
     clickButton: async (label) => {
       actions.push(label);
@@ -110,12 +116,12 @@ test('Recovery waits for public navigation commit after the one Open click befor
     ),
   ]);
   assert.equal(first, 'waiting');
-  assert.deepEqual(f.actions, ['Open navigation']);
+  assert.deepEqual(f.actions, ['chord:\\']);
   assert(f.reads >= 2);
   f.expand();
   f.gate.resolve();
   await execution;
-  assert.deepEqual(f.actions, ['Open navigation', 'Recover a copy']);
+  assert.deepEqual(f.actions, ['chord:\\', 'Recover a copy']);
   assert.equal(f.logs.length, 0);
   assert(
     f.phases.indexOf('recovery_dialog_navigation_ready') <
@@ -125,7 +131,7 @@ test('Recovery waits for public navigation commit after the one Open click befor
 test('closed navigation fails after one Open click and preserves the exact acknowledgement error', async () => {
   const f = fixture({ closedForever: true });
   await assert.rejects(f.run(), (error) => error === f.original);
-  assert.deepEqual(f.actions, ['Open navigation']);
+  assert.deepEqual(f.actions, ['chord:\\']);
   assert.equal(f.phases.at(-1), 'recovery_dialog_navigation_ready');
   assert.equal(f.logs.length, 1);
   assert(f.logs[0].startsWith('NATIVE_RECOVERY_DIALOG_OBSERVATION '));

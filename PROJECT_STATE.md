@@ -1,106 +1,112 @@
 # Project state
 
-Updated 29 November 2026. Continue the approved plan in this local checkout.
-Preserve every artifact, synthetic fixture, Recovery store and failed observation.
-Operational ledger: `.superpowers/sdd/approved-plan/progress.md`.
+Updated29 November2026. Continue the approved plan locally. Preserve all retained
+artifacts, synthetic fixtures, Recovery stores and failed observations. Private
+operational ledger: `.superpowers/sdd/approved-plan/progress.md`.
 
-## Current delivery scope
+## Current validated packet
 
-The Phase6 creation-only packet extends the existing controller, native ports and
-shared Source/Preview UI. Empty folders are passive metadata, never Source/compiler
-grants. Editor-only mkdir echoes a correlation ID; it is not idempotency or
-filesystem authority. Unknown stays sticky without retry or inference from later
-existence; ordinary Source/autosave continues. Captured-parent descriptor semantics
-are explicit. Existing-entry moves, reference journals, Trash and concurrent
-original-file conflict publication remain gated.
+Dormant reference index:37 focused/197 affected cases after four genuine review
+REDs for MDX child Markdown, exact unsupported module shadows, individual and
+aggregate witness identity bounds. No application wiring, native reads/grants,
+compiler execution, advisory planner or source publication. Scope:
+`docs/plans/vault-reference-index.md`.
 
-A separately proved Root race let held vault choice reopen navigation over newer
-Source or an explicit panel close. Two genuine RED cases now pass;358 affected
-units and independent review passed. Its relation to native Recovery is unproved.
+Shared Root now implements advertised logical Ctrl/Cmd+backslash navigation with
+AltGraph, composition/repeat, modal and navigation-intent guards. Five genuine RED
+cases pass8 focused/104 affected and2 matching-browser Source/Preview cases,
+preserving Source DOM/focus/witness/history. This is independent UX parity, not a
+cause/fix for earlier native pointer observations.
 
-The retained installed production ELF is
-`fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13`,
-DEB `43ad2749e019f2ab8875a1d18bc37fadfa5197a6a9c505f14d9066a53ffd34e0`.
-It was built from the dirty packet based on033cd20;510 captured inputs stayed
-unchanged. Inspection, reviewed FD-pinned installation and independent installed
-hash verification passed. Maintainer scripts/AppArmor match preceding13ab;
-security-test is absent. Normal public observer d610 matches the failed actual
-normal Recovery subject. Temporary capture instrumentation is retired; originals
-and the unapplied pointer draft remain archived privately.
+Private fixed read-only Debian tools have10s execution/4KiB stdout budgets,
+nonblocking reads and group signalling before leader reap.28 updater tests,
+strict crate Clippy/format and47 integrated backend guards pass. Existing locked
+libc is now a direct Linux dependency; no version/Tokio change. Only the direct
+child is reaped; ordinary descendant termination was observed in fixtures, not
+hostile escape/uninterruptible-kernel containment. Failed post-dispatch query
+retains unconfirmed status, exact staged bytes and editing exclusion. No signing
+key/feed/system updater or distribution was activated.
 
-## Executed observations
+Full check9270 exited0: formatting/lint/strict TypeScript,1397units/112files,
+451tooling/0skips,181matchingChromium,9Pages,4localD1. Separate product36141 passed13
+injected OS-port/controller cases; memory CAS/DOM composition, not native files,
+OS close or physical IME. All2186 inputs stayed unchanged through both commands
+and production build29504. Only Markdown result/scope documentation changed later
+and was formatted. Full source: `phase-next-final-check-source-v1.json`.
 
-Current fe6 editor86271 (`lj0fcQ`) passed19 folder/editor/context checkpoints;
-external98155 (`bOMNdE`) passed16 full4096/negative/history/restart checkpoints.
-Both preserved all56 default Recovery entries and ended unforced/no residuals.
-Normal Recovery6853 (`XhpJPi`) failed public navigation acknowledgement after four
-valid prefixes. OS-pointer33085 (`JP379c`) failed unique AX-target validation before
-motion/click; match count is unobserved. App cleanup was forced, infrastructure
-unforced/clean. No widening or unchanged native retry is planned. Historical13ab
-and instrumented08ea results are distinct subjects.
+## Installed subject and actual results
 
-Final full check v5 session10327 exited0: formatting/lint/strict TypeScript,
-1352units/111files,438tooling/0skips,179matchingChromium,9Pages,4localD1.
-Separate product86471 exited0 with13 injected OS-port/controller cases; memory CAS
-and DOM composition, not native files/OS close/physical IME. All2180 captured
-inputs stayed unchanged through both runs. Only result documentation changed
-subsequently, with actual formatting verification. Exact identities and retained
-failures: `docs/security-evidence/2026-11-29-local-folders/README.md`.
+Production ELF `6ee712541e30174d627b5df2165cf878c387ae691e7a37621ca61b8bb3c993e6`;
+DEB `75bf8f0e644e920d9b3a77551b1acac4dc81f5870095cf5e535a57a58d3a4009`.
+Read-only artifacts/identity: `.cache/local-acceptance/phase9-keyboard-package-identity.json`.
+Optimized build/inspection72499 passed without security-test. Maintainer scripts
+and AppArmor match previousfe6; only Installed-Size/control checksums differ.
+Reviewed installer a5af2c22 ran5516 exit0; installed digest independently verified.
 
-Full v4 remains failed:178 browser passes/one plain-prose crash/Recovery case
-stayed busy after Restore. Trace proves delivered input and retained original
-Source/title, not completed wrong-copy selection. A separate unchanged-action,
-unchanged-deadline two-case diagnostic passed; later v5 passed, but delay is
-unattributed. Earlier formatting/policy expectation and installed witness failures
-also remain retained. No retry, timeout or assertion was weakened.
+Fixed13-file payload fa9Odt (16 metadata controls), launcher2c4c2ebd and public
+helperbc7e299d are bound in `phase9-keyboard-observer-manifest.json`. Recovery uses
+one ordinary existing keyboard chord after strict painted Source ownership, then
+unchanged public navigation/Recovery acknowledgements and fidelity checks. No
+listener, focus repair, fallback, retry or new OS authority.
 
-Native-documents157passed/seven-existing-ignored; backend47passed. Both cargo fmt
-and scoped strict library Clippy passed; strict backend Clippy failed on the unchanged
-PageLoad guard while ordinary Clippy passed. Native source/permissions are still
-exact to the frozen manifest. Separate uninstalled diagnostic b468 actual IPC
-passed7editor/7preview denials and two closed sessions, preserving56 default entries.
-It is not fe6 production containment evidence.
+- Editor82124: `/tmp/pn-local-collected-l7nmws`,19 checkpoints/all9 directory,
+  8initialCancel,9context and5readability flags; private folders/nested note,
+  exact Source/Preview/history and fresh OS reauthorization.
+- External34885: `53pZgJ`,16 checkpoints/exact4096 membership/all4094 generated
+  entries retained/peak writerFD4; permission/symlink refusal/recovery and restart.
+  Direct/rename latency147.674/105.981ms are two samples, not a reliability claim.
+- Recovery66866: `yslEea`,10 checkpoints through real failed save, valid snapshot
+  before confirmed interruption, explicit discovery/cancel/invalid sibling,
+  exclusive collision refusal, exact private new copy, keyboard history and reopen.
 
-PR9 remains draft; follow delivery metadata and actual new-head CI in GitHub.
-No full Phase6/A01–A12, general native React, merge, release, feed or paid-service
-acceptance is implied. Verify noreply metadata and staged/history/archive privacy
-checks for delivery. Never upload raw audit reports.
+All56 default Recovery entries were preserved; targets editor16/15valid,
+external6/5 andRecovery11/10. All application/infrastructure cleanup was unforced,
+with no owned residuals. Current dated evidence:
+`docs/security-evidence/2026-11-29-navigation-keyboard/README.md`.
+Older fe6 normal/d610 and AX-pointer failures,13ab/instrumented08ea and full-v4
+browser Restore-busy failure remain retained and distinct. The earlier delay and
+pointer cause are unproved; no failure is reclassified by the new route's pass.
 
-## Next safe work and blockers
+Native-documents157/seven-existing-ignored and separate diagnostic7editor/7preview
+remain valid only for their unchanged inputs. Diagnosticb468 was uninstalled and
+is not6ee containment evidence. Strict backend Clippy retains its unchanged
+PageLoad failure; scoped strict updater/library checks and ordinary backend
+Clippy have separate passing scope. General native React remains disabled.
 
-Publication last-check/unconditional rename and late writable-FD races remain
-proved. Merger/baseline and schema2 Recovery sets stay dormant; the cooperative
-writer question is unanswered. Ordinary external-editor compatibility remains the
-contract. `phase4-retained-exchange-readonly.md` explains why retained exchange is
-not conditional CAS; no replacement protocol is activated.
+## Delivery and remaining work
 
-`phase7-index-first-packet.md` and `phase7-independent-index-brief.md` prepare the
-next dormant bounded reference index over supplied snapshots/catalog only. Reuse
-existing Markdown token listeners and CodeMirror JS/TS/TSX grammar; prove exact
-UTF16 spans, MDX ESM offsets and decoy/error/escape refusals. No index, move or
-publication is implemented yet. A later advisory planner must revalidate snapshots
-and prospective resolution without becoming an apply API.
+Creation checkpoint74bad06 was pushed, privacy scans0findings, verified owner
+noreply; CI46276987209 passed both required jobs and PR9 stayed draft. That CI
+covers74, not this new packet. Finish exact docs/evidence review, privacy/scans,
+small checked commits, push, PR update and actual new-head CI. Do not merge or
+publish a release. Source and histories stay with their existing owners.
 
-`phase12-inactive-update-audit.md` identifies unbounded local dpkg tool lifetime/
-output. Next fixture-safe packet can bound fixed read-only inspection with owned
-cleanup while preserving post-dispatch unconfirmed outcomes. Feed/key/distribution
-activation is unauthorized and stays disabled.
+Next safe packet: `.cache/local-acceptance/phase7-reference-planner-next.md`
+(SHA074d605f). Pure advisory patches must reconstruct/revalidate exact current
+context/catalog/source/witnesses, prospective resolution and untouched bytes.
+No apply API, journal, filesystem move or CAS claim. A separate source-only parity
+check may investigate the legacy WebApp AltGraph shortcut guard; it is not yet
+reproduced or changed.
 
-General native React stays disabled. Public share-free provisioner prerequisites
-and fresh8Node/267Python controls pass for their mocked scope; no new guest ran.
-Capacity admission is blocked: checkout and Docker share about4.66GiB free;
-/tmp about1.10GiB, /dev/shm RAM-backed7.49GiB. The6GiB disk plus Docker assembly and
-fixed8GiB QEMU memory has no safe existing placement. Pinned Debian image is absent.
-The capacity audit performed no prune/deletion/daemon move/guest/keygen. Earlier
-controls used fresh temporary synthetic key generation/preparation only. Reassess persistent capacity
-covering Docker and fixtures before reviewed Debian OS-only admission, negative
-pin/key controls, mounts/credentials/normal shutdown and effective containment.
-Never reuse the private provisioner, host shares or blocked Ubuntu isolation route.
+Original-file last-check/unconditional rename and late writable-FD races remain
+proved; merge/resolution publication, existing-entry moves, journals and Trash stay
+dormant. Cooperative-writer question is unanswered; ordinary external editors
+remain the contract. Retained-exchange analysis is not conditional CAS.
+
+Native React environment admission lacks safe storage: checkout/Docker had4.66GiB
+free at audit, later around4.1GiB; tmp1.10GiB/shmRAM-backed7.49GiB. Fixed6GiB guest
+plus Docker assembly and8GiB QEMU cannot be admitted there; pinned Debian image is
+absent. No guest or storage cleanup/daemon move was performed; synthetic test keys/preparation
+are distinct. Reassess persistent capacity covering Docker+fixtures before fresh
+reviewed Debian OS-only admission and negative pin/key/mount/credential controls.
+Never reuse private provisioner/host shares or weaken global policies. Full
+A01–A12 and configured updater A13 remain incomplete.
 
 ## Execution discipline
 
-Parent owns actual GUI/native/build jobs; none is running at this handoff. Reuse
-locked UID1001, private per-run XDG and fixed launcher; preserve default Recovery.
-Pinned Node24.22.1/shims, Rust, matching `.cache/ms-playwright`, no system-browser
-override; cap Vitest/Playwright/Cargo at2, umask077 and process-local corelimit1.
-Port4173 belongs to its runner. No owner profiles/keys/backups or unrelated edits.
+Parent solely owns actual GUI/native/build jobs; none is running at this handoff.
+Use locked UID1001/private per-run XDG/fixed launcher and preserve default Recovery.
+Pinned Node24.22.1/shims/Rust/matching `.cache/ms-playwright`, no system-browser
+override; Vitest/Playwright/Cargo capped2, umask077, process-local corelimit1.
+Port4173 belongs to its runner. Never touch owner profiles/keys/backups, unrelated
+edits or retained artifacts. Keep raw audit reports private.

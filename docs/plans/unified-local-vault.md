@@ -6,7 +6,37 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
-## Current Phase6 checkpoint — creation observed, Recovery open
+## Current checked packets — index, keyboard parity and inactive updater
+
+Phase7's supplied-snapshot reference index is dormant:37 focused/197 affected
+cases after review corrections, no app wiring, I/O, grants, advisory planner or
+publication. [Scope and bounds](vault-reference-index.md). The next planner stays
+pure and must revalidate current provenance and every prospective resolution.
+
+Phase9 restores shared advertised Ctrl/Cmd+backslash navigation with guarded
+AltGraph/modal ownership and preserved Source/history. Eight focused/104 affected
+and two matching-browser cases pass. On installed ELF6ee / DEB75bf,19 editor/folder,
+16 external/full4096 and10 ordinary-keyboard Recovery checkpoints passed. All56
+default Recovery entries were preserved; cleanup was unforced/no owned residuals.
+The keyboard route does not explain or correct earlier pointer/AX failures.
+
+Phase12 bounds fixed read-only local inspection;28 updater tests/strict Clippy/fmt
+and47 integrated backend guards pass. Failed post-dispatch query retains
+unconfirmed status, staged bytes and editing exclusion. Feed/keys/distribution stay
+inactive; ordinary process-group cleanup is not hostile-process containment.
+
+Full local checks passed1397 units,451 tooling/zero skips,181 matching Chromium,
+9 Pages and4 D1, plus separate injected-port product13. All2186 inputs stayed
+unchanged through check/product/production build; later changes are Markdown
+result/scope documentation with actual formatting. Package inspection and reviewed
+FD-pinned installation passed. [Artifact-bound evidence](../security-evidence/2026-11-29-navigation-keyboard/README.md).
+
+Privacy/commits/new-head CI remain separate delivery steps. Concurrent original
+publication, moves, reference journals, Trash and general native React remain
+blocked or unexecuted. No full Phase6/A01–A13, merge, release or paid service is
+implied. Earlier sections preserve historical subjects and failures.
+
+## Previous Phase6 checkpoint — creation observed, Recovery open
 
 Installed production fe6 / DEB 43ad passed 19 editor/folder/context checkpoints in
 86271 (`lj0fcQ`) and 16 external/full 4096-inventory/negative/history/restart

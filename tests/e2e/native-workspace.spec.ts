@@ -822,6 +822,64 @@ async function openSettings(page: Page) {
   return page.getByRole('dialog', { name: 'Settings' });
 }
 
+for (const display of ['Source', 'Preview'] as const) {
+  test(`advertised navigation shortcut preserves the owning ${display} surface and Source history`, async ({
+    page,
+  }) => {
+    await nativeEntry(page);
+    await openNote(page);
+    await dismissNavigation(page);
+    const source = page.getByRole('textbox', { name: 'MDX source' });
+    await source.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(' Shortcut.');
+    const edited = original + ' Shortcut.';
+    await saved(page, edited);
+    if (display === 'Preview') await mode(page, 'Preview');
+    const surface = page.getByRole('textbox', {
+      name: display === 'Source' ? 'MDX source' : 'Editable document',
+    });
+    await surface.focus();
+    const owner = await surface.elementHandle();
+    const before = await fixture(page);
+    for (const modifier of ['Control', 'Meta']) {
+      for (const expanded of [true, false]) {
+        await page.keyboard.press(`${modifier}+Backslash`);
+        await expect(
+          page.getByRole('button', {
+            name: expanded ? 'Close navigation' : 'Open navigation',
+            exact: true,
+          }),
+        ).toHaveAttribute('aria-expanded', String(expanded));
+        await expect(surface).toBeFocused();
+        expect(
+          await owner!.evaluate((node) => node === document.activeElement),
+        ).toBe(true);
+        const current = await fixture(page);
+        expect(current.files['math/note.mdx']).toBe(edited);
+        expect(current.opens).toEqual(before.opens);
+        expect(current.saves).toEqual(before.saves);
+      }
+    }
+    const settings = await openSettings(page);
+    await expect(settings).toBeVisible();
+    await page.keyboard.press('Control+Backslash');
+    await expect(settings).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Open navigation', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    await settings
+      .getByRole('button', { name: 'Close Settings', exact: true })
+      .click();
+    if (display === 'Preview') await mode(page, 'Source');
+    await source.focus();
+    await page.keyboard.press('Control+z');
+    await saved(page, original);
+    await page.keyboard.press('Control+Shift+z');
+    await saved(page, edited);
+  });
+}
+
 for (const profile of [
   { channel: 'DOM', version: 125 },
   { channel: 'editContext', version: 150 },

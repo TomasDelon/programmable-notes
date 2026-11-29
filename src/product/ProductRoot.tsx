@@ -505,6 +505,24 @@ export function ProductRoot({
         setCommandOpen((open) => !open);
       } else if (
         (event.ctrlKey || event.metaKey) &&
+        event.key === '\\' &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.getModifierState('AltGraph') &&
+        !settingsOpen &&
+        !commandOpen &&
+        !createOpen &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('dialog,[role="dialog"]')
+        )
+      ) {
+        event.preventDefault();
+        navigation.current?.closePeek();
+        changeLeftOpen((open) => !open);
+        if (window.innerWidth <= 720) setRightOpen(false);
+      } else if (
+        (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'e' &&
         !settingsOpen &&
         !commandOpen

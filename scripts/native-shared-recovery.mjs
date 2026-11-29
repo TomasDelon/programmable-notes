@@ -259,7 +259,19 @@ export async function prepareInstalledRecovery({
           if (!open) {
             phase = 'recovery_dialog_navigation_open';
             await stage(phase);
-            await clickButton('Open navigation');
+            assert.equal(
+              await sync(
+                `const source=document.querySelector('[aria-label="MDX source"]');
+                 if(!document.hasFocus()||!source?.contains(document.activeElement)||document.querySelector('[aria-label="Document title"]')?.textContent!=='primary.mdx')return false;
+                 for(let node=source;node;node=node.parentElement){const style=getComputedStyle(node);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0||style.color==='transparent'||/^rgba\\([^)]*,\\s*0(?:\\.0+)?\\)$/.test(style.color))return false;}
+                 const rect=source.getBoundingClientRect();
+                 if(rect.width<=0||rect.height<=0||rect.left<0||rect.top<0||rect.left+rect.width>innerWidth||rect.top+rect.height>innerHeight)return false;
+                 return source.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));`,
+              ),
+              true,
+              'Current painted Source owner required for navigation shortcut',
+            );
+            await chord('\\');
           }
           phase = 'recovery_dialog_navigation_ready';
           await stage(phase);

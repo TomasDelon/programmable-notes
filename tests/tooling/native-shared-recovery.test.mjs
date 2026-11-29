@@ -46,7 +46,9 @@ function fixture({ open = false, available = true, versionReady = true } = {}) {
     },
   };
   const sync = async (script) =>
-    runInNewContext(`(()=>{${script}})()`, { document });
+    script.includes('MDX source')
+      ? true
+      : runInNewContext(`(()=>{${script}})()`, { document });
   const clickButton = async (label) => {
     calls.push('click:' + label);
     if (label === 'Open navigation') {
@@ -66,7 +68,14 @@ function fixture({ open = false, available = true, versionReady = true } = {}) {
   const run = runInNewContext(
     `${declaration('observeRecoveryDialog')}\n${declaration('closedRecoveryDialogObservation')}\n(${declaration('recoveryDialog')})`,
     {
+      assert,
       sync,
+      chord: async (key) => {
+        assert.equal(key, '\\');
+        calls.push('chord:' + key);
+        assert.equal(open, false);
+        open = true;
+      },
       clickButton,
       waitFor,
       stage: async () => {},
@@ -82,7 +91,7 @@ test('actual recovery helper opens public navigation before an offscreen nonzero
   assert.equal(f.recover.closest('[inert]'), null);
   await f.run();
   assert.deepEqual(f.calls, [
-    'click:Open navigation',
+    'chord:\\',
     'wait:navigation',
     'click:Recover a copy',
     'wait:version',
@@ -103,7 +112,7 @@ test('actual recovery helper preserves failure when the public recovery action i
   const f = fixture({ available: false });
   await assert.rejects(f.run(), /recovery_action_unavailable/);
   assert.deepEqual(f.calls, [
-    'click:Open navigation',
+    'chord:\\',
     'wait:navigation',
     'click:Recover a copy',
   ]);

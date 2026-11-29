@@ -182,6 +182,136 @@ function expectNavigationClosed() {
   ).toBeNull();
 }
 
+it.each(['ctrlKey', 'metaKey'] as const)(
+  'uses the advertised %s backslash toggle without replacing Source or its history',
+  async (modifier) => {
+    const h = fixture();
+    const source = await chooseAndOpen();
+    const id = h.application.snapshot().selectedSessionId!;
+    const editor = EditorView.findFromDOM(source)!;
+    act(() =>
+      editor.dispatch({
+        changes: { from: editor.state.doc.length, insert: 'Kept.' },
+        userEvent: 'input.type',
+      }),
+    );
+    await waitFor(() =>
+      expect(h.application.documents.state(id).autosave.status).toBe('saved'),
+    );
+    const witness = h.application.session(id).witness;
+    const saves = h.save.mock.calls.length;
+    for (const expanded of [true, false]) {
+      fireEvent.keyDown(source, { key: '\\', [modifier]: true });
+      expect(
+        screen.getByRole('button', {
+          name: expanded ? 'Close navigation' : 'Open navigation',
+        }),
+      ).toHaveAttribute('aria-expanded', String(expanded));
+      expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+      expect(source).toHaveFocus();
+      expect(EditorView.findFromDOM(source)).toBe(editor);
+      expect(h.application.snapshot().selectedSessionId).toBe(id);
+      expect(h.application.session(id).witness).toEqual(witness);
+      expect(h.save).toHaveBeenCalledTimes(saves);
+    }
+    act(() => expect(undo(editor)).toBe(true));
+    expect(h.application.session(id).witness.source).toBe(original);
+    act(() => expect(redo(editor)).toBe(true));
+    expect(h.application.session(id).witness.source).toBe(original + 'Kept.');
+  },
+);
+
+it.each([720, 800])(
+  'matches pointer navigation right-panel behavior at width %s',
+  async (width) => {
+    vi.stubGlobal('innerWidth', width);
+    fixture();
+    const source = await chooseAndOpen();
+    fireEvent.click(screen.getByRole('button', { name: 'Open right panel' }));
+    expect(
+      screen.getByRole('button', { name: 'Close right panel' }),
+    ).toBeDefined();
+    fireEvent.keyDown(source, { key: '\\', ctrlKey: true });
+    expect(
+      screen.getByRole('button', { name: 'Close navigation' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      screen.getByRole('button', {
+        name: width <= 720 ? 'Open right panel' : 'Close right panel',
+      }),
+    ).toBeDefined();
+  },
+);
+
+it('does not consume backslash text, AltGraph, modified, composing, repeated or prevented input', async () => {
+  const h = fixture();
+  const source = await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  const witness = h.application.session(id).witness;
+  const cases = [
+    { key: '\\' },
+    { key: '\\', ctrlKey: true, altKey: true },
+    { key: '\\', ctrlKey: true, shiftKey: true },
+    { key: '\\', ctrlKey: true, isComposing: true },
+    { key: '\\', ctrlKey: true, repeat: true },
+    { key: 'x', code: 'Backslash', ctrlKey: true },
+  ];
+  for (const input of cases) {
+    fireEvent.keyDown(source, input);
+    expectNavigationClosed();
+  }
+  const altGraph = new KeyboardEvent('keydown', {
+    key: '\\',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  Object.defineProperty(altGraph, 'getModifierState', {
+    value: (key: string) => key === 'AltGraph',
+  });
+  fireEvent(source, altGraph);
+  expect(altGraph.defaultPrevented).toBe(false);
+  expectNavigationClosed();
+  const prevented = new KeyboardEvent('keydown', {
+    key: '\\',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  prevented.preventDefault();
+  fireEvent(source, prevented);
+  expectNavigationClosed();
+  expect(source).toHaveFocus();
+  expect(h.application.session(id).witness).toEqual(witness);
+});
+
+it.each(['command', 'creation'] as const)(
+  'leaves navigation unchanged while the %s dialog owns keyboard input',
+  async (kind) => {
+    fixture();
+    const source = await chooseAndOpen();
+    let dialog: HTMLElement;
+    if (kind === 'command') {
+      fireEvent.keyDown(source, { key: 'k', ctrlKey: true });
+      dialog = screen.getByRole('dialog', { name: 'Command palette' });
+    } else {
+      openNavigation();
+      fireEvent.click(screen.getByRole('button', { name: 'New document' }));
+      dialog = screen.getByRole('dialog', { name: 'New document' });
+    }
+    const toggle = screen.getByRole('button', {
+      name: kind === 'command' ? 'Open navigation' : 'Close navigation',
+      hidden: true,
+    });
+    const expanded = toggle.getAttribute('aria-expanded');
+    const active = document.activeElement;
+    fireEvent.keyDown(dialog, { key: '\\', ctrlKey: true });
+    expect(toggle).toHaveAttribute('aria-expanded', expanded);
+    expect(document.activeElement).toBe(active);
+    expect(dialog).toBeInTheDocument();
+  },
+);
+
 it('exposes a confirmed opened note and retains its canonical history when revisiting', async () => {
   vi.stubGlobal('innerWidth', 800);
   const mounted = fixture();
