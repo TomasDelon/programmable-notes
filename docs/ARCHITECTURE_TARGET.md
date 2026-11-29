@@ -75,8 +75,11 @@ prevents reload/reinitialization of authority. See ADR039 and ADR041.
 
 This is a candidate for installed real-file acceptance. Native React has no active
 renderer adapter until the same-window input/containment gates pass. Missing
-file lifecycle, restart recovery discovery, external observation and updater
-integration remain explicit gaps rather than alternative product surfaces.
+file lifecycle, full inventory scaling, integrated React containment and configured
+update acceptance remain explicit gaps rather than alternative product surfaces.
+Read-only external/inventory observation, explicit Recovery-copy discovery and
+inactive updates use the same application owner; their source-bound validation
+and installed limits are recorded in [implementation status](IMPLEMENTATION_STATUS.md).
 
 ## Responsibilities
 

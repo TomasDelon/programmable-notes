@@ -16,7 +16,92 @@ import type {
   ProductCloseResolution,
   ProductCloseOutcome,
   ProductRecoveryState,
+  ProductUpdateState,
+  ProductUpdateOutcome,
 } from '../product/productApplication';
+
+function updateRecord(
+  input: unknown,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): input is Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const prototype = Object.getPrototypeOf(input);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const keys = Reflect.ownKeys(input);
+  return (
+    required.every((key) => keys.includes(key)) &&
+    keys.every(
+      (key) =>
+        typeof key === 'string' &&
+        (required.includes(key) || optional.includes(key)) &&
+        'value' in Object.getOwnPropertyDescriptor(input, key)!,
+    )
+  );
+}
+function updateVersion(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 128 &&
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(
+      value,
+    )
+  );
+}
+function decodeUpdateCheck(input: unknown): {
+  phase: 'available' | 'disabled' | 'current';
+  installedVersion: string;
+  availableVersion: string | null;
+  ticket: string | null;
+} {
+  if (
+    !updateRecord(
+      input,
+      ['state', 'installedVersion'],
+      ['availableVersion', 'id', 'message'],
+    ) ||
+    !updateVersion(input.installedVersion) ||
+    ('message' in input &&
+      (typeof input.message !== 'string' || input.message.length > 4096))
+  )
+    throw Error('The update check could not be verified.');
+  if (
+    input.state === 'available' &&
+    updateVersion(input.availableVersion) &&
+    typeof input.id === 'string' &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(input.id)
+  )
+    return {
+      phase: 'available' as const,
+      installedVersion: input.installedVersion,
+      availableVersion: input.availableVersion,
+      ticket: input.id,
+    };
+  if (
+    (input.state === 'disabled' || input.state === 'current') &&
+    !('availableVersion' in input) &&
+    !('id' in input)
+  )
+    return {
+      phase: input.state,
+      installedVersion: input.installedVersion,
+      availableVersion: null,
+      ticket: null,
+    };
+  throw Error('The update check could not be verified.');
+}
+function decodeUpdateInstall(
+  input: unknown,
+): 'installed' | 'cancelled' | 'unconfirmed' {
+  if (
+    !updateRecord(input, ['state'], ['message']) ||
+    ('message' in input &&
+      (typeof input.message !== 'string' || input.message.length > 4096)) ||
+    !['installed', 'cancelled', 'unconfirmed'].includes(input.state as string)
+  )
+    throw Error('The update result could not be verified.');
+  return input.state as 'installed' | 'cancelled' | 'unconfirmed';
+}
 
 /** Application projection only. Source/history/grants stay in the existing workspace. */
 export function createNativeProduct(
@@ -28,6 +113,16 @@ export function createNativeProduct(
     preserveAttempt: persistAttempt,
     closeGuard,
   } = services;
+  const updatePort = services.updates ? { ...services.updates } : undefined;
+  let updateState: Omit<ProductUpdateState, 'canInstall'> = {
+    phase: 'idle',
+    installedVersion: null,
+    availableVersion: null,
+    message: null,
+  };
+  let updateTicket: string | null = null;
+  let updateAdmission: AggregateCloseAdmission | null = null;
+  let updateFlight: Promise<ProductUpdateOutcome> | null = null;
   const listeners = new Set<() => void>();
   const loaded = new Map<string, LoadedProductDocument>();
   const subscriptions = new Map<string, () => void>();
@@ -70,6 +165,8 @@ export function createNativeProduct(
       !closing &&
       !closeActive &&
       !closeUncertain &&
+      !updateFlight &&
+      !updateAdmission &&
       nativeCloseState.phase === 'idle';
     if (!active) {
       inventoryObserver?.stop();
@@ -104,6 +201,8 @@ export function createNativeProduct(
         !externalSurface ||
         !workspace.observation ||
         productOperations ||
+        updateFlight ||
+        updateAdmission ||
         closeActive ||
         closing ||
         closeUncertain ||
@@ -163,14 +262,25 @@ export function createNativeProduct(
     localError = message;
     refresh();
   }
+  function updateReservationCurrent(): boolean {
+    if (!updateAdmission) return false;
+    try {
+      updateAdmission.assertCurrent();
+      return true;
+    } catch {
+      return false;
+    }
+  }
   function dirty(): boolean {
     const current = workspace.state();
+    const reservedUpdate = updateReservationCurrent();
     return (
       current.unresolvedCleanup > 0 ||
       current.sessions.some(({ sessionId }) => {
         const state = workspace.controller.state(sessionId);
         return (
-          state.phase !== 'open' ||
+          (state.phase !== 'open' &&
+            !(reservedUpdate && state.phase === 'closing')) ||
           !!state.externalObservation ||
           state.unapplied ||
           state.retainedFailures.length > 0 ||
@@ -178,6 +288,28 @@ export function createNativeProduct(
           !state.autosave.durable
         );
       })
+    );
+  }
+  function canInstallUpdate(): boolean {
+    return (
+      !!updatePort &&
+      !!updateTicket &&
+      updateState.phase === 'available' &&
+      !!closeGuard &&
+      !updateFlight &&
+      !updateAdmission &&
+      !closing &&
+      !closeActive &&
+      !closeUncertain &&
+      nativeCloseState.phase === 'idle' &&
+      !observationFailure &&
+      !hintError &&
+      !dirty() &&
+      !productOperations &&
+      !workspace.state().operation &&
+      !resolving.size &&
+      !pendingRecovery.size &&
+      !recoveryFlight
     );
   }
   function protect(): Promise<void> {
@@ -296,6 +428,8 @@ export function createNativeProduct(
       .finally(() => {
         pendingRecovery.delete(id);
         if (loaded.has(id)) observeDocument(id);
+        // Update readiness depends on this reservation, beyond document autosave state.
+        refresh();
       });
   }
   function refresh(notify = true): ProductSnapshot {
@@ -330,6 +464,14 @@ export function createNativeProduct(
     }
     const value = {
       ...(recoveryPort ? { recovery: recoveryState } : {}),
+      ...(updatePort
+        ? {
+            updates: Object.freeze({
+              ...updateState,
+              canInstall: canInstallUpdate(),
+            }),
+          }
+        : {}),
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
       entries: (state.inventory?.entries ?? []).map((entry) => ({
@@ -370,6 +512,8 @@ export function createNativeProduct(
   function admitted() {
     if (closing || closeActive)
       throw Error('Aggregate document close is pending.');
+    if (updateFlight || updateAdmission)
+      throw Error('A desktop update is holding document operations.');
   }
   async function perform(
     action: () => Promise<unknown>,
@@ -389,6 +533,173 @@ export function createNativeProduct(
       refresh();
       void protect().catch(() => {});
     }
+  }
+  function updatePhase(
+    phase: ProductUpdateState['phase'],
+    message: string | null,
+  ) {
+    updateState = { ...updateState, phase, message };
+    synchronizeInventoryObservation();
+    refresh();
+  }
+  async function checkForUpdates() {
+    admitted();
+    if (updateState.phase === 'checking')
+      throw Error('An update check is already running.');
+    updateTicket = null;
+    updatePhase('checking', 'Checking for updates…');
+    try {
+      const checked = decodeUpdateCheck(await updatePort!.check());
+      updateTicket = checked.ticket;
+      updateState = {
+        ...updateState,
+        installedVersion: checked.installedVersion,
+        availableVersion: checked.availableVersion,
+      };
+      updatePhase(
+        checked.phase,
+        checked.phase === 'disabled'
+          ? 'The signed desktop update channel is not configured in this build.'
+          : checked.phase === 'current'
+            ? 'This version is up to date.'
+            : 'A newer package is available. Its signature and version are verified before installation.',
+      );
+    } catch {
+      updateTicket = null;
+      updatePhase('error', 'The update check could not be verified.');
+      throw Error('The update check could not be verified.');
+    }
+  }
+  async function prepareUpdate(
+    ticket: string,
+    detachEditor: () => boolean,
+  ): Promise<ProductUpdateOutcome> {
+    let dispatched = false;
+    try {
+      if (
+        !closeGuard ||
+        closing ||
+        closeActive ||
+        closeUncertain ||
+        nativeCloseState.phase !== 'idle' ||
+        observationFailure ||
+        dirty() ||
+        productOperations ||
+        resolving.size ||
+        pendingRecovery.size ||
+        recoveryFlight ||
+        workspace.state().operation ||
+        workspace.state().unresolvedCleanup
+      )
+        throw Error('Pending document work.');
+      await queueObservation('drain');
+      await drainCloseWork();
+      if (
+        dirty() ||
+        closing ||
+        closeActive ||
+        closeUncertain ||
+        nativeCloseState.phase !== 'idle'
+      )
+        throw Error('Pending document work.');
+      // No await or callback separates actual editor teardown from publication reservation.
+      if (!detachEditor()) throw Error('The owning editor has pending input.');
+      updateAdmission = workspace.beginAggregateClose();
+      updateAdmission.assertCurrent();
+      // Logical observer retirement cannot release a native inventory Operation.
+      await workspace.quiesceInventory();
+      updateAdmission.assertCurrent();
+      await protect();
+      await drainCloseWork();
+      updateAdmission.assertCurrent();
+      if (
+        closing ||
+        closeActive ||
+        closeUncertain ||
+        nativeCloseState.phase !== 'idle'
+      )
+        throw Error('Native close is pending.');
+      updatePhase(
+        'installing',
+        'Preparing the update in the system installer…',
+      );
+      // Readiness awaited native work; revalidate the same detached UI owner
+      // after publishing phase changes, immediately before granting privilege.
+      if (!detachEditor()) throw Error('The owning editor changed.');
+      updateAdmission.assertCurrent();
+      dispatched = true;
+      const result = decodeUpdateInstall(await updatePort!.install(ticket));
+      updateAdmission.assertCurrent();
+      if (result === 'cancelled') {
+        updateAdmission.abort();
+        updateAdmission = null;
+        updatePhase(
+          'cancelled',
+          'Installation cancelled. Check again for a new update offer.',
+        );
+        return 'editing';
+      }
+      updatePhase(
+        result,
+        result === 'installed'
+          ? 'Update installed. Close and reopen Programmable Notes.'
+          : 'The update result is unconfirmed. Check the system installer before reopening Programmable Notes.',
+      );
+      return result;
+    } catch {
+      if (!dispatched) {
+        try {
+          updateAdmission?.abort();
+          updateAdmission = null;
+          updatePhase(
+            'error',
+            'Finish pending edits and file operations before installing an update.',
+          );
+          return 'editing';
+        } catch {
+          /* A reservation that cannot be released never authorizes input. */
+        }
+      }
+      updatePhase(
+        'unconfirmed',
+        'The update result is unconfirmed. Check the system installer before reopening Programmable Notes.',
+      );
+      return 'unconfirmed';
+    }
+  }
+  function installUpdate(
+    detachEditor: () => boolean,
+  ): Promise<ProductUpdateOutcome> {
+    if (updateFlight) return updateFlight;
+    if (updateAdmission)
+      return Promise.resolve(
+        updateState.phase === 'installed' ? 'installed' : 'unconfirmed',
+      );
+    if (!canInstallUpdate() || !updateTicket) {
+      updateTicket = null;
+      updatePhase(
+        'error',
+        'Finish pending edits and file operations before installing an update.',
+      );
+      return Promise.resolve('editing');
+    }
+    const ticket = updateTicket;
+    updateTicket = null;
+    let settle!: (result: ProductUpdateOutcome) => void;
+    const flight = new Promise<ProductUpdateOutcome>((resolve) => {
+      settle = resolve;
+    });
+    updateFlight = flight;
+    updatePhase('preparing', 'Preparing the update…');
+    void prepareUpdate(ticket, detachEditor).then((result) => {
+      updateFlight = null;
+      synchronizeInventoryObservation();
+      void queueObservation('none').catch(() => {});
+      void protect().catch(() => {});
+      refresh();
+      settle(result);
+    });
+    return flight;
   }
   function uncertain(reason: unknown): ProductCloseOutcome {
     closing = true;
@@ -532,7 +843,7 @@ export function createNativeProduct(
           nativeCloseState.request === request
         )
           nativeCloseState = reply.state;
-        heldAdmission?.abort();
+        if (heldAdmission !== updateAdmission) heldAdmission?.abort();
         heldAdmission = null;
         retiredCloseRequest = request;
         closing = false;
@@ -544,6 +855,7 @@ export function createNativeProduct(
     try {
       requireRequest();
       if (
+        updateFlight ||
         productOperations ||
         resolving.size ||
         workspace.state().operation ||
@@ -556,7 +868,7 @@ export function createNativeProduct(
       requireRequest();
       if (!detachEditor || !detachEditor())
         throw Error('Finish the current edit before closing.');
-      heldAdmission = workspace.beginAggregateClose();
+      heldAdmission = updateAdmission ?? workspace.beginAggregateClose();
       closing = true;
       refresh();
       await protect();
@@ -613,6 +925,7 @@ export function createNativeProduct(
   void protect().catch(() => {});
   return {
     snapshot: () => refresh(false),
+    ...(updatePort ? { checkForUpdates, installUpdate } : {}),
     recoveryAcknowledged,
     ...(workspace.observation
       ? {

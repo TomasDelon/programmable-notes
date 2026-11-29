@@ -411,3 +411,85 @@ it('reports uncertainty when fatal failure follows an already dispatched commit 
   expect(f.closePorts.resolve).toHaveBeenCalledOnce();
   expect(session.application.snapshot().closeUncertain).toBe(true);
 });
+
+it.each(['check', 'install'] as const)(
+  'a failed native window cannot dispatch another updater %s',
+  async (action) => {
+    const createHost = services.createGuardedNativeProductHost;
+    const check = vi.fn(async () => ({
+      state: 'available',
+      installedVersion: '0.1.2',
+      availableVersion: '0.2.0',
+      id: 'ticket',
+    }));
+    const install = vi.fn(async () => ({ state: 'cancelled' }));
+    vi.spyOn(services, 'createGuardedNativeProductHost').mockImplementationOnce(
+      async (...args) => {
+        const host = await createHost(...args);
+        return {
+          ...host,
+          services: { ...host.services, updates: { check, install } },
+        };
+      },
+    );
+    const h = fixture();
+    const session = await h.owner.start();
+    await session.application.chooseVault();
+    await session.application.open('note.md');
+    if (action === 'check') {
+      h.owner.fail();
+      await expect(session.application.checkForUpdates!()).rejects.toThrow();
+      expect(check).not.toHaveBeenCalled();
+    } else {
+      await session.application.checkForUpdates!();
+      const held = deferred<void>();
+      h.ports.dirty.mockReturnValueOnce(held.promise);
+      const pending = session.application.installUpdate!(() => true);
+      for (let i = 0; i < 40; i++) await Promise.resolve();
+      h.owner.fail();
+      held.resolve();
+      expect(await pending).toBe('unconfirmed');
+      expect(install).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it('a fatal window failure after install dispatch never turns cancellation into permission to edit', async () => {
+  const createHost = services.createGuardedNativeProductHost;
+  const pending = deferred<unknown>();
+  const install = vi.fn(async () => pending.promise);
+  vi.spyOn(services, 'createGuardedNativeProductHost').mockImplementationOnce(
+    async (...args) => {
+      const host = await createHost(...args);
+      return {
+        ...host,
+        services: {
+          ...host.services,
+          updates: {
+            check: async () => ({
+              state: 'available',
+              installedVersion: '0.1.2',
+              availableVersion: '0.2.0',
+              id: 'ticket',
+            }),
+            install,
+          },
+        },
+      };
+    },
+  );
+  const h = fixture();
+  const session = await h.owner.start();
+  await session.application.chooseVault();
+  await session.application.open('note.md');
+  await session.application.checkForUpdates!();
+  const installing = session.application.installUpdate!(() => true);
+  await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  h.owner.fail();
+  pending.resolve({ state: 'cancelled' });
+  expect(await installing).toBe('unconfirmed');
+  expect(session.application.snapshot().updates?.phase).toBe('unconfirmed');
+  await expect(
+    session.application.create('after-fatal.md', ''),
+  ).rejects.toThrow();
+});

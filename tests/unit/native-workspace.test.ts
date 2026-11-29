@@ -1446,3 +1446,65 @@ describe('passive inventory reconciliation', () => {
     noSourceCalls(ports);
   });
 });
+
+describe('reserved inventory handoff', () => {
+  it.each(['success', 'failure'] as const)(
+    'waits for the actual capture response and refuses unacknowledged %s',
+    async (kind) => {
+      const { ports, workspace: w } = setup();
+      await w.choose();
+      const before = w.state();
+      const held =
+        deferred<Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>>();
+      ports.vaultInventory.mockReturnValueOnce(held.promise);
+      const passive = w.reconcileInventory(new AbortController().signal);
+      await tick();
+      const admission = w.beginAggregateClose();
+      await passive;
+      let settled = false;
+      const draining = w.quiesceInventory();
+      void draining.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      await tick();
+      expect(settled).toBe(false);
+      await w.reconcileInventory(new AbortController().signal);
+      expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+      if (kind === 'failure') {
+        held.reject(Error('PRIVATE UNKNOWN NATIVE COMPLETION'));
+        await expect(draining).rejects.toThrow(
+          'Native inventory completion could not be verified.',
+        );
+      } else {
+        held.resolve({ vaultId: 'vault-a', entries: [] });
+        await draining;
+      }
+      expect(settled).toBe(true);
+      expect(w.state()).toMatchObject({
+        inventory: before.inventory,
+        inventoryStale: false,
+        error: before.error,
+        unresolvedCleanup: before.unresolvedCleanup,
+      });
+      expect(ports.openVaultSources).not.toHaveBeenCalled();
+      expect(ports.createVaultSource).not.toHaveBeenCalled();
+      expect(ports.save).not.toHaveBeenCalled();
+      expect(ports.close).not.toHaveBeenCalled();
+      admission.abort();
+    },
+  );
+
+  it('requires the existing publication reservation before inventory quiescence', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    await expect(w.quiesceInventory()).rejects.toThrow(
+      /Reserve document operations/,
+    );
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(1);
+  });
+});

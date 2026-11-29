@@ -1,4 +1,5 @@
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
+import { ProductUpdates } from './ProductUpdates';
 import {
   useCallback,
   useEffect,
@@ -71,6 +72,20 @@ export interface ProductServices {
   inlineRenderer?: ComponentType<RenderedRuntimeProps>;
 }
 const emptyServices: ProductServices = {};
+type UpdateEditorOwner = {
+  application: ProductApplication;
+  id: string | null;
+  mount: number;
+  editor: EditorCommands | null;
+};
+function updateExcludesInput(phase: string | undefined) {
+  return (
+    phase === 'preparing' ||
+    phase === 'installing' ||
+    phase === 'installed' ||
+    phase === 'unconfirmed'
+  );
+}
 
 /** Product interaction owns no canonical source, native grants or storage fallback. */
 export function ProductRoot({
@@ -116,6 +131,8 @@ export function ProductRoot({
   const [commandIndex, setCommandIndex] = useState(0);
   const commands = useRef<EditorCommands>(null);
   const [editorMount, setEditorMount] = useState(0);
+  const updateFlight = useRef<UpdateEditorOwner | null>(null);
+  const updateDetached = useRef<UpdateEditorOwner | null>(null);
   const closeRequests = useRef(new WeakMap<ProductApplication, string>());
   const [closeSettlement, setCloseSettlement] = useState(0);
   const mounted = useRef(false);
@@ -135,14 +152,15 @@ export function ProductRoot({
   const documentScroll = useRef<HTMLDivElement>(null);
   const navigation = useRef<WorkspaceNavigationHandle | null>(null);
   const { notify, dismiss } = useNotifications();
-  const latest = useRef({ application, id });
+  const latest = useRef({ application, id, editorMount });
   useLayoutEffect(() => {
-    latest.current = { application, id };
+    latest.current = { application, id, editorMount };
   });
   const selectedIsNote = !!metadata && isMdxSource(metadata.logicalPath);
   const mode = selectedIsNote ? preferences.mode : 'source';
   const source = document?.witness.source ?? '';
   const reactEnabled = corePluginEnabled(preferences.corePlugins, 'react');
+  const updateInputExcluded = updateExcludesInput(snapshot.updates?.phase);
 
   const report = useCallback(
     (reason: unknown) => {
@@ -200,6 +218,14 @@ export function ProductRoot({
   function canLeave() {
     const app = latest.current.application;
     const state = app.snapshot();
+    if (updateExcludesInput(state.updates?.phase)) {
+      notify({
+        id: 'product-update',
+        message:
+          'Document editing is unavailable while the application update is pending.',
+      });
+      return false;
+    }
     const current = state.selectedSessionId
       ? app.documents.state(state.selectedSessionId)
       : null;
@@ -218,6 +244,73 @@ export function ProductRoot({
     }
     return true;
   }
+  function installUpdate() {
+    const app = latest.current.application;
+    if (
+      app !== application ||
+      !app.installUpdate ||
+      updateFlight.current?.application === app ||
+      !app.snapshot().updates?.canInstall
+    )
+      return;
+    const owner: UpdateEditorOwner = {
+      application: app,
+      id: app.snapshot().selectedSessionId,
+      mount: latest.current.editorMount,
+      editor: commands.current,
+    };
+    const sameScope = () =>
+      mounted.current &&
+      latest.current.application === app &&
+      latest.current.id === owner.id &&
+      latest.current.editorMount === owner.mount &&
+      app.snapshot().selectedSessionId === owner.id;
+    updateFlight.current = owner;
+    let detached = false;
+    void (async () => {
+      try {
+        const outcome = await app.installUpdate!(() => {
+          const phase = app.snapshot().updates?.phase;
+          if (!sameScope() || (phase !== 'preparing' && phase !== 'installing'))
+            return false;
+          if (
+            detached &&
+            updateDetached.current === owner &&
+            commands.current === null
+          )
+            return true;
+          if (commands.current !== owner.editor) return false;
+          if (owner.id === null) return commands.current === null;
+          if (!owner.editor?.detachIfClean?.()) return false;
+          detached = true;
+          updateDetached.current = owner;
+          return true;
+        });
+        // Restore the same history for settled outcomes. Installed/unconfirmed
+        // remain read-only through the controlled update phase and its held lease.
+        const phase = app.snapshot().updates?.phase;
+        const displayReady =
+          outcome === 'editing'
+            ? !updateExcludesInput(phase)
+            : phase === outcome;
+        if (
+          displayReady &&
+          detached &&
+          sameScope() &&
+          commands.current === null &&
+          updateDetached.current === owner
+        ) {
+          updateDetached.current = null;
+          setEditorMount((value) => value + 1);
+        }
+      } catch (reason) {
+        // A rejected completion cannot authorize restoring the editor display.
+        if (sameScope()) report(reason);
+      } finally {
+        if (updateFlight.current === owner) updateFlight.current = null;
+      }
+    })();
+  }
   useEffect(() => {
     const request = snapshot.closeRequestId;
     if (
@@ -233,11 +326,13 @@ export function ProductRoot({
     const flight = { application, request };
     closeFlight.current = flight;
     const selected = snapshot.selectedSessionId;
+    const mount = editorMount;
     let detached = false;
     const stillOwnsEditor = () =>
       mounted.current &&
       latest.current.application === application &&
       latest.current.id === selected &&
+      latest.current.editorMount === mount &&
       application.snapshot().selectedSessionId === selected;
     // Admit after React's synchronous effect replay/cleanup has settled. This is
     // lifecycle sequencing, not a substitute for the editor's own clean barrier.
@@ -246,6 +341,19 @@ export function ProductRoot({
         application.prepareClose(() => {
           if (!stillOwnsEditor()) return false;
           if (selected === null) return commands.current === null;
+          const installedOwner = updateDetached.current;
+          if (
+            installedOwner?.application === application &&
+            installedOwner.id === selected &&
+            installedOwner.mount === mount &&
+            (application.snapshot().updates?.phase === 'installed' ||
+              application.snapshot().updates?.phase === 'unconfirmed') &&
+            commands.current === null
+          ) {
+            updateDetached.current = null;
+            detached = true;
+            return true;
+          }
           const detach = commands.current?.detachIfClean;
           if (!detach || !detach()) return false;
           detached = true;
@@ -275,6 +383,7 @@ export function ProductRoot({
     snapshot.closeUncertain,
     snapshot.selectedSessionId,
     closeSettlement,
+    editorMount,
     report,
   ]);
   const interaction = useWorkspaceInteraction({
@@ -686,6 +795,7 @@ export function ProductRoot({
                           sourceIsCurrent: (text) =>
                             application.session(id).witness.source === text,
                           readOnly:
+                            updateInputExcluded ||
                             snapshot.closing ||
                             snapshot.closeUncertain ||
                             document.phase !== 'open',
@@ -900,10 +1010,26 @@ export function ProductRoot({
       {settingsOpen && (
         <ProductDialog
           title="Settings"
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => {
+            const phase = latest.current.application.snapshot().updates?.phase;
+            if (phase !== 'preparing' && phase !== 'installing')
+              setSettingsOpen(false);
+          }}
           className="web-settings-dialog"
         >
           <div className="web-settings-content">
+            {snapshot.updates &&
+              application.checkForUpdates &&
+              application.installUpdate && (
+                <ProductUpdates
+                  state={snapshot.updates}
+                  onCheck={() => {
+                    if (latest.current.application === application)
+                      run(() => application.checkForUpdates!());
+                  }}
+                  onInstall={installUpdate}
+                />
+              )}
             <AppearanceSettings
               theme={preferences.theme}
               preferences={preferences.previewPreferences}

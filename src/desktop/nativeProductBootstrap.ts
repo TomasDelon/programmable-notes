@@ -3,6 +3,7 @@ import { nativeDocuments } from '../documents/native';
 import type {
   ProductApplication,
   ProductCloseGuard,
+  NativeProductServices,
 } from '../product/productApplication';
 import type { NativeClosePorts } from './nativeClose';
 import { createGuardedNativeProductHost } from './nativeProductServices';
@@ -58,8 +59,36 @@ export function createNativeProductBootstrap(
               return receipt;
             },
           });
+          const updatePort = host.services.updates;
+          const updates: NativeProductServices['updates'] = updatePort
+            ? (() => {
+                const { check, install } = updatePort;
+                const requireLive = () => {
+                  if (failed)
+                    throw Error(
+                      'Native workspace failed. Desktop updates are unavailable.',
+                    );
+                };
+                return Object.freeze({
+                  async check() {
+                    requireLive();
+                    const receipt = await check();
+                    requireLive();
+                    return receipt;
+                  },
+                  async install(id: string) {
+                    requireLive();
+                    const receipt = await install(id);
+                    // A failed owner cannot turn a late cancellation into input authority.
+                    requireLive();
+                    return receipt;
+                  },
+                });
+              })()
+            : undefined;
           const application = createNativeProduct(host.workspace, {
             ...host.services,
+            updates,
             closeGuard,
           });
           return Object.freeze({ application, Boundary });

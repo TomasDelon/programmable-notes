@@ -1,5 +1,34 @@
 # Programmable Notes implementation status
 
+## Shared inactive updater — checked source, installed gate pending
+
+The existing native updater is now exposed through the shared application's
+Settings. Checks are explicit, opaque installation tickets stay inside
+NativeProduct, and no document contents or paths enter update arguments. The
+existing no-key backend remains inactive before networking. No feed, key,
+installer backend or production configuration changed.
+
+Installation reuses the existing captured document-session reservation after
+clean editor detachment. Pending writing, composition, non-durable persistence,
+Recovery and external-operation uncertainty prevent admission. Actual owner and
+fatal-window checks precede privilege. Only verified cancellation resumes editing;
+lost or malformed dispatched replies retain exclusion. Ordinary close transfers
+the same reservation, including refusal/cancellation and a later fresh request.
+
+Independent review and rendered feedback produced regressions for terminal
+Source/Preview readability, direct Recovery-readiness notification and pending
+native inventory handoff. The final handoff packet passed 234 affected tests;
+75 UI controls passed. Fullcheck17390 exited zero: formatting, lint, strict
+TypeScript, 1,269 units across 105 files, 315 tooling controls with zero skips,
+172 browser cases, nine Pages and four storage cases. The separate product-browser
+witness passed 13 checks. All 2,065 captured inputs stayed unchanged through both
+runs. Final result documentation does not change production inputs. Required CI
+for the forthcoming checked head and real configured installed A13 acceptance
+remain pending. No key, feed or release is activated.
+
+[Inactive integration and distribution decisions](INACTIVE_DESKTOP_UPDATES.md)
+record the verified free hosting options and outstanding signing-key/feed choices.
+
 ## Current installed inventory witness — prepared, not executed
 
 The optimized automatic-inventory application from `961fd0c` built and passed
@@ -50,7 +79,7 @@ missing-source behavior; the full native-workspace spec passed 16 cases and the
 product-browser witness passed 13. The final full check passed formatting, lint,
 strict types, 1,205 units across 102 files, 305 tooling controls with zero skips,
 169 browser cases, nine Pages cases and four local-storage cases. All 2,060 frozen
-inputs remained unchanged. Required CI for this candidate is pending. The traversal
+inputs remained unchanged. Required CI46212111867 passed check and native-check for this application source. The traversal
 still uses the existing bounded 4,096-entry scan: paging and larger inventories,
 installed membership acceptance and Phase5 completion remain incomplete. No new
 native command, document write operation or source/history owner was added.

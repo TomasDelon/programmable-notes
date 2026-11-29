@@ -47,7 +47,29 @@ export interface ProductRecoveryState extends RecoveryCatalog {
   readonly operation: 'list' | 'read' | 'create' | null;
   readonly attempt: RecoveryCopyAttempt | null;
 }
+export type ProductUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'disabled'
+  | 'current'
+  | 'available'
+  | 'preparing'
+  | 'installing'
+  | 'cancelled'
+  | 'installed'
+  | 'unconfirmed'
+  | 'error';
+export interface ProductUpdateState {
+  readonly phase: ProductUpdatePhase;
+  readonly installedVersion: string | null;
+  readonly availableVersion: string | null;
+  readonly message: string | null;
+  /** Presentation hint only; detachment and the coordinator reservation authorize installation. */
+  readonly canInstall: boolean;
+}
+export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly updates?: ProductUpdateState;
   readonly recovery?: ProductRecoveryState;
   readonly vaultLabel: string | null;
   /** Navigation metadata only; never a source/save failure or filesystem grant. */
@@ -63,6 +85,10 @@ export interface ProductSnapshot {
   readonly closeUncertain: boolean;
 }
 export interface ProductApplication {
+  /** Explicit read-only check; no automatic network request on startup or Settings open. */
+  checkForUpdates?(): Promise<void>;
+  /** Synchronously detach the actual clean editor; repeat calls must revalidate that same owner. */
+  installUpdate?(detachEditor: () => boolean): Promise<ProductUpdateOutcome>;
   /** Trusted editor lifecycle only; authored documents never receive these ports. */
   observeExternal?(
     canAdopt: (sessionId: string) => boolean,
@@ -102,6 +128,10 @@ export interface ProductApplication {
 }
 /** Privileged host ports; never passed to authored document code. */
 export interface NativeProductServices {
+  readonly updates?: {
+    check(): Promise<unknown>;
+    install(id: string): Promise<unknown>;
+  };
   readonly recovery?: {
     list(): Promise<RecoveryCatalog>;
     read(version: RecoverySnapshot): Promise<string>;

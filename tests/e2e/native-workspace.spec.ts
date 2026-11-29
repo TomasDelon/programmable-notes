@@ -59,9 +59,13 @@ type NativeFixture = {
   holdRecoveryRead?: boolean;
   holdRecoveryAppend?: boolean;
   failSaves?: boolean;
+  holdSaves?: boolean;
   publishedRecovery: number;
   holdRecoveryList?: boolean;
   failRecoveryList?: boolean;
+  offerUpdate?: boolean;
+  holdUpdateInstall?: boolean;
+  updateInstallOutcome?: 'cancelled' | 'lost';
 };
 
 async function nativeEntry(page: Page) {
@@ -85,7 +89,9 @@ async function nativeEntry(page: Page) {
       };
       let guarded = false,
         authorized = false,
-        snapshotNumber = 0;
+        snapshotNumber = 0,
+        updateSequence = 0;
+      let updateTicket: string | null = null;
       const acquisitions = new Map<string, number>();
       const grants = new Map<
         string,
@@ -121,6 +127,8 @@ async function nativeEntry(page: Page) {
         __releaseRecovery?: () => void;
         __releaseRecoveryAppend?: () => void;
         __releaseRecoveryList?: () => void;
+        __releaseUpdateInstall?: () => void;
+        __releaseSave?: () => void;
         __TAURI_INTERNALS__: {
           invoke(
             command: string,
@@ -156,6 +164,41 @@ async function nativeEntry(page: Page) {
             keys(args, ['epoch']);
             if (args.epoch !== epoch) throw Error('Wrong close epoch');
             return { version: 1, epoch, phase: 'idle', request: null };
+          }
+          if (command === 'desktop_update_check') {
+            keys(args, []);
+            if (fixture.offerUpdate) {
+              updateTicket = `synthetic-update-${++updateSequence}`;
+              return {
+                installedVersion: '0.1.2',
+                state: 'available',
+                availableVersion: '0.2.0',
+                id: updateTicket,
+              };
+            }
+            return {
+              installedVersion: '0.1.2',
+              state: 'disabled',
+              message:
+                'The signed desktop update channel is not configured in this testing build.',
+            };
+          }
+          if (command === 'desktop_update_install') {
+            keys(args, ['id']);
+            if (
+              !fixture.offerUpdate ||
+              !updateTicket ||
+              args.id !== updateTicket
+            )
+              throw Error('No synthetic update ticket');
+            updateTicket = null;
+            if (fixture.holdUpdateInstall)
+              await new Promise<void>((resolve) => {
+                host.__releaseUpdateInstall = resolve;
+              });
+            if (fixture.updateInstallOutcome === 'lost')
+              throw Error('Synthetic lost installation reply');
+            return { state: 'cancelled' };
           }
           if (command === 'set_documents_dirty') {
             keys(args, ['dirty', 'busy']);
@@ -330,6 +373,10 @@ async function nativeEntry(page: Page) {
               typeof args.source !== 'string'
             )
               throw Error('Stale or unknown native grant');
+            if (fixture.holdSaves)
+              await new Promise<void>((resolve) => {
+                host.__releaseSave = resolve;
+              });
             if (fixture.failSaves)
               throw Error('Synthetic original save refused');
             fixture.saves.push({
@@ -465,7 +512,7 @@ async function nativeEntry(page: Page) {
               return { name: snapshot.name, source: snapshot.source };
             }
           }
-          // Runtime, arbitrary file paths, legacy acquisition and updater calls are
+          // Runtime, arbitrary file paths, legacy acquisition and update installation are
           // intentionally not faked into success by this native-entry fixture.
           throw Error(`Unexpected native authority: ${command}`);
         },
@@ -852,9 +899,9 @@ test('actual native entry uses the shared editor, autosaves scoped grants and pr
   await capture(page, info, 'native-shared-preview-after');
 });
 
-test('native React stays unavailable without privileged fallbacks or a fake signed-update interface', async ({
+test('native React stays unavailable and Settings checks the inactive signed update channel without installation', async ({
   page,
-}) => {
+}, info) => {
   await nativeEntry(page);
   await openNote(page);
   await mode(page, 'Preview');
@@ -869,12 +916,28 @@ test('native React stays unavailable without privileged fallbacks or a fake sign
   await expect(
     settings.getByRole('heading', { name: 'Core plugins' }),
   ).toBeVisible();
-  await expect(
-    settings.getByRole('button', { name: 'Check for updates', exact: true }),
-  ).toHaveCount(0);
+  const checkUpdates = settings.getByRole('button', {
+    name: 'Check for updates',
+    exact: true,
+  });
+  await expect(checkUpdates).toBeVisible();
+  expect(
+    (await fixture(page)).commands.filter(({ command }) =>
+      command.startsWith('desktop_update_'),
+    ),
+  ).toEqual([]);
+  await checkUpdates.click();
+  await expect(settings.getByRole('status')).toContainText(
+    'The signed desktop update channel is not configured',
+  );
+  const updateCalls = (await fixture(page)).commands.filter(({ command }) =>
+    command.startsWith('desktop_update_'),
+  );
+  expect(updateCalls).toEqual([{ command: 'desktop_update_check', args: {} }]);
   await expect(
     settings.getByRole('button', { name: 'Download and install', exact: true }),
   ).toHaveCount(0);
+  await capture(page, info, 'shared-inactive-update-settings');
   await settings
     .getByRole('button', { name: 'Close Settings', exact: true })
     .click();
@@ -904,10 +967,184 @@ test('native React stays unavailable without privileged fallbacks or a fake sign
         command.startsWith('plugin:fs|') ||
         command.startsWith('plugin:shell|') ||
         command.startsWith('plugin:updater|') ||
-        command.startsWith('desktop_update_'),
+        command === 'desktop_update_install',
     ),
   ).toBe(false);
 });
+
+test('shared Settings automatically enables installation after original and recovery readiness settle', async ({
+  page,
+}) => {
+  await nativeEntry(page);
+  await openNote(page);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture;
+    fixture.offerUpdate = true;
+    fixture.holdSaves = true;
+    fixture.holdRecoveryAppend = true;
+  });
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await source.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' Readiness sentinel');
+  await expect
+    .poll(async () => (await fixture(page)).publishedRecovery)
+    .toBeGreaterThan(0);
+  await expect
+    .poll(async () =>
+      (await fixture(page)).commands.some(
+        ({ command }) => command === 'save_document',
+      ),
+    )
+    .toBe(true);
+  const settings = await openSettings(page);
+  await settings
+    .getByRole('button', { name: 'Check for updates', exact: true })
+    .click();
+  const install = settings.getByRole('button', {
+    name: 'Download and install',
+    exact: true,
+  });
+  await expect(install).toBeDisabled();
+  await page.evaluate(() => {
+    const release = (window as unknown as { __releaseSave?: () => void })
+      .__releaseSave;
+    if (!release) throw Error('Held save was not reached');
+    release();
+  });
+  await saved(page, original + ' Readiness sentinel');
+  await expect(install).toBeDisabled();
+  await page.evaluate(() => {
+    const release = (
+      window as unknown as { __releaseRecoveryAppend?: () => void }
+    ).__releaseRecoveryAppend;
+    if (!release) throw Error('Held recovery was not reached');
+    release();
+  });
+  await expect(install).toBeEnabled();
+  expect(
+    (await fixture(page)).commands.filter(
+      ({ command }) => command === 'desktop_update_check',
+    ),
+  ).toHaveLength(1);
+  expect(
+    (await fixture(page)).commands.filter(
+      ({ command }) => command === 'desktop_update_install',
+    ),
+  ).toHaveLength(0);
+  expect((await fixture(page)).files['math/note.mdx']).toBe(
+    original + ' Readiness sentinel',
+  );
+});
+
+// These are simulated IPC outcomes, not PackageKit or configured upgrade acceptance.
+for (const outcome of ['cancelled', 'lost'] as const) {
+  test(`shared Settings preserves exact source and excludes input across a ${outcome} update reply`, async ({
+    page,
+  }, info) => {
+    await nativeEntry(page);
+    await openNote(page);
+    let source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+    await source.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(' Update sentinel');
+    const edited = original + ' Update sentinel';
+    await saved(page, edited);
+    await page.evaluate((outcome) => {
+      const host = window as unknown as { __nativeFixture: NativeFixture };
+      host.__nativeFixture.offerUpdate = true;
+      host.__nativeFixture.holdUpdateInstall = true;
+      host.__nativeFixture.updateInstallOutcome = outcome;
+    }, outcome);
+    const settings = await openSettings(page);
+    await settings
+      .getByRole('button', { name: 'Check for updates', exact: true })
+      .click();
+    const install = settings.getByRole('button', {
+      name: 'Download and install',
+      exact: true,
+    });
+    await expect(install).toBeEnabled();
+    await install.click();
+    const installs = async () =>
+      (await fixture(page)).commands.filter(
+        ({ command }) => command === 'desktop_update_install',
+      );
+    await expect.poll(async () => (await installs()).length).toBe(1);
+    const editableSource = () =>
+      page.evaluate(() => {
+        const node = document.querySelector('[aria-label="MDX source"]');
+        return node instanceof HTMLElement && node.isContentEditable;
+      });
+    await expect.poll(editableSource).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeVisible();
+    expect((await fixture(page)).files['math/note.mdx']).toBe(edited);
+    const calls = await installs();
+    expect(calls).toEqual([
+      {
+        command: 'desktop_update_install',
+        args: { id: 'synthetic-update-1' },
+      },
+    ]);
+    expect(JSON.stringify(calls)).not.toContain('Update sentinel');
+    await page.evaluate(() => {
+      (
+        window as unknown as { __releaseUpdateInstall?: () => void }
+      ).__releaseUpdateInstall?.();
+    });
+    await expect(settings.getByRole('status')).toContainText(
+      outcome === 'cancelled' ? /cancelled/i : /unconfirmed/i,
+    );
+    await settings
+      .getByRole('button', { name: 'Close Settings', exact: true })
+      .click();
+    if (outcome === 'cancelled') {
+      source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+      await expect(source).toBeEditable();
+      await source.focus();
+      await page.keyboard.press('Control+z');
+      await saved(page, original);
+      await page.keyboard.press('Control+Shift+z');
+      await saved(page, edited);
+    } else {
+      source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+      await expect(source).toBeVisible();
+      await expect(source).toContainText('Update sentinel');
+      await expectReadableText(source.locator('.cm-line').last());
+      await expect.poll(editableSource).toBe(false);
+      await source.focus();
+      await page.keyboard.press('Control+z');
+      expect((await fixture(page)).files['math/note.mdx']).toBe(edited);
+      await capture(page, info, 'shared-unconfirmed-update-readable-source');
+      await page.mouse.move(1, 200);
+      await page
+        .getByRole('button', { name: 'Open settings', exact: true })
+        .click();
+      const reopened = page.getByRole('dialog', { name: 'Settings' });
+      await expect(
+        reopened.getByRole('button', {
+          name: 'Check for updates',
+          exact: true,
+        }),
+      ).toBeDisabled();
+      await expect(
+        reopened.getByRole('button', {
+          name: 'Download and install',
+          exact: true,
+        }),
+      ).toHaveCount(0);
+    }
+    expect(await installs()).toEqual(calls);
+    expect(
+      (await fixture(page)).opens.filter(
+        ({ path }) => path === 'math/note.mdx',
+      ),
+    ).toHaveLength(1);
+    expect((await fixture(page)).browserStorageOpens).toBe(0);
+  });
+}
 
 test('shared native candidate keeps two document modes, autosave and navigation usable at tablet and mobile widths', async ({
   page,

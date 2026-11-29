@@ -6,6 +6,22 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Phase12 inactive updater — checked source, not distribution acceptance
+
+Shared Settings consumes the existing native updater with private tickets,
+explicit checks and exact document-session reservations. Captured inventory IPC
+must settle successfully before privilege; rejection refuses preparation. Terminal
+installed/unconfirmed Source/Preview remains readable but read-only with the same
+history. Source/IME/Recovery/fatal-owner and close-transfer controls remain active.
+No automatic checks, signing key, feed or release is activated.
+
+Fullcheck17390 passed formatting/lint/strictTS,1269units/105files,315tooling/0skip,
+172browser,9Pages and4D1. Product-browser13checks passed;2065inputs stayed unchanged
+through both runs. Final handoff234affectedunits and75UIcontrols passed. Required
+CI for the forthcoming checked head remains pending. Real configured A13 acceptance
+is unexecuted. See [inactive desktop updates](../INACTIVE_DESKTOP_UPDATES.md) for
+verified free hosting options and outstanding distribution/key-custody decisions.
+
 ## Installed inventory witness — not executed
 
 Current961fd0c production package passed inspection withoutsecurity-test, with300
@@ -25,7 +41,7 @@ Navigation freshness is separate from document persistence. Focused units/static
 and matching-browser Source/history/missing-file controls passed with independent
 review. Full checks passed1,205units/102files,305tooling/zero skips,169browser,
 ninePages andfourstorage cases plusstatic; actual installed membership acceptance
-and required CI for this source remain pending.
+remain pending. Required CI46212111867 passed both jobs for this source.
 The existing4096-entry traversal has not become a paging protocol, and Phase5
 remains incomplete. No new native operation or filesystem authority is introduced.
 

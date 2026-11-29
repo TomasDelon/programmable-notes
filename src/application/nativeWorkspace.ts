@@ -211,6 +211,7 @@ export function createNativeWorkspace(
   let inventoryStale = false;
   let inventoryGeneration = 0;
   let inventoryLane: Promise<void> = Promise.resolve();
+  let inventoryOutcome: Promise<unknown> = inventoryLane;
   type InventoryDemand = {
     readonly vault: NativeVaultInfo;
     readonly generation: number;
@@ -279,6 +280,7 @@ export function createNativeWorkspace(
     request: () => Promise<unknown> | undefined,
   ): Promise<unknown> {
     const read = inventoryLane.then(request);
+    inventoryOutcome = read;
     // Retiring a caller never releases this lane before its native IPC settles.
     inventoryLane = read.then(
       () => {},
@@ -638,6 +640,24 @@ export function createNativeWorkspace(
     },
     state,
     reconcileInventory,
+    /** The caller holds aggregate publication admission so no fresh capture can start. */
+    async quiesceInventory(): Promise<void> {
+      if (!controller.aggregateCloseHeld)
+        throw Error(
+          'Reserve document operations before quiescing native inventory.',
+        );
+      retireInventoryDemand();
+      const lane = inventoryLane;
+      const outcome = inventoryOutcome;
+      await lane;
+      try {
+        await outcome;
+      } catch {
+        // A rejected transport does not acknowledge native Operation cleanup.
+        // Refuse the privileged handoff instead of treating logical retirement as a drain.
+        throw Error('Native inventory completion could not be verified.');
+      }
+    },
     subscribe(listener: Listener): () => void {
       const subscription = { listener };
       listeners.add(subscription);

@@ -7,6 +7,7 @@ import {
   type NativeWorkspacePorts,
 } from '../application/nativeWorkspace';
 import { nativeDocuments } from '../documents/native';
+import { desktopUpdates } from './updates';
 import { recoveryDigest } from '../documents/recovery';
 import { validSourceWitness } from '../editor/sourceWitness';
 import {
@@ -24,12 +25,15 @@ type RecoveryPorts = Pick<
 export function createNativeProductServices(
   ports: RecoveryPorts = nativeDocuments,
   newIdentity: () => string = () => crypto.randomUUID(),
+  updatePorts: NonNullable<NativeProductServices['updates']> = desktopUpdates,
 ): NativeProductServices {
   const { dirty, snapshot, restoreSnapshot, snapshots } = ports;
+  const { check, install } = updatePorts;
   const runId = newIdentity();
   const heads = new Map<string, string>();
   let recovery = Promise.resolve();
   return {
+    updates: { check: () => check(), install: (id) => install(id) },
     recovery: snapshots
       ? {
           list: async () => decodeRecoveryCatalog(await snapshots()),

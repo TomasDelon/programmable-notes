@@ -208,3 +208,28 @@ it('does not fall back to an unguarded host or issue storage IPC after failed ne
   for (const port of Object.values(ports)) expect(port).not.toHaveBeenCalled();
   expect(closePorts.read).not.toHaveBeenCalled();
 });
+
+it('captures updater bindings without automatic checks or passing document content', async () => {
+  const h = fixture();
+  const check = vi.fn(async () => ({
+    installedVersion: '0.1.2',
+    state: 'disabled',
+  }));
+  const install = vi.fn(async () => ({ state: 'cancelled' }));
+  const ports = { check, install };
+  const service = createNativeProductServices(h.ports, () => 'run', ports);
+  expect(check).not.toHaveBeenCalled();
+  expect(install).not.toHaveBeenCalled();
+  ports.check = vi.fn(async () => {
+    throw Error('retargeted');
+  });
+  ports.install = vi.fn(async () => {
+    throw Error('retargeted');
+  });
+  await service.updates!.check();
+  await service.updates!.install('opaque-ticket');
+  expect(check).toHaveBeenCalledExactlyOnceWith();
+  expect(install).toHaveBeenCalledExactlyOnceWith('opaque-ticket');
+  expect(h.ports.snapshot).not.toHaveBeenCalled();
+  expect(h.ports.restoreSnapshot).not.toHaveBeenCalled();
+});
