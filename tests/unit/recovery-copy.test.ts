@@ -52,6 +52,7 @@ function fixture(guarded = false) {
     vaultInventory: vi.fn(async () => ({
       vaultId: 'vault',
       entries: [...files].map(([logicalPath, text]) => ({
+        kind: 'file' as const,
         logicalPath,
         bytes: text.length,
       })),

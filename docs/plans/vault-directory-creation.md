@@ -1,6 +1,62 @@
 # Authorized vault directory creation
 
-Status: bounded backend packet; no native command or UI activation.
+Status: backend foundation published; the approved Phase6 creation-only extension
+is implemented and under installed validation. Existing-entry moves remain gated.
+
+## Phase6 extension — 29 November 2026
+
+DATA-02/A06 now uses the existing editor-only vault port and shared ProductRoot.
+`create_vault_directory` accepts the current vault token, a fresh 32-lowercase-hex
+operation correlation ID and the relative path. Closed created/refused/uncertain
+replies echo that ID. It confers neither authority nor idempotency. Lost or malformed
+replies retain a sticky unknown outcome: no automatic retry or inference from an
+observed directory, while ordinary Source editing/autosave continues.
+
+The existing bounded inventory walker emits closed file/directory metadata rows;
+directories never acquire Source grants or enter compiler/open-note routes. Empty
+folders appear as passive labels in the existing navigation. New document accepts an
+existing folder's relative note path. A known creation remains known even if the
+subsequent listing fails. Pending dialog dismissal says Close and does not cancel the
+operation or suppress later warnings; stale completions cannot dismiss or refocus a
+newer dialog.
+
+The authority still targets captured descriptors, including renamed parents. A
+display path is not a live ancestry promise. There are no implicit parents,
+overwrites, generic filesystem permissions or changed publication guarantees.
+Existing-entry rename/move, reference journals and Trash remain outside this packet
+because their original-file publication race is unresolved.
+
+Meaningful protocol/UI/filesystem regressions, actual registered 7-editor/7-preview
+permission controls, 26 focused matching-browser cases and real Store autosave have
+passed. Current installed fe6 / DEB 43ad passed 19 editor/folder/context checkpoints
+in 86271 (`lj0fcQ`) and 16 external/inventory/negative/history/restart checkpoints in
+98155 (`bOMNdE`). Both preserved all 56 default Recovery entries and ended unforced
+without residual processes.
+
+Normal Recovery 6853 (`XhpJPi`) failed at navigation acknowledgement. OS-pointer
+33085 (`JP379c`) failed to establish its unique accessibility target before motion or
+click; bounded read role 50944 exited 0 without proving successful navigation. No
+widening, retry or actual job is pending. The separately proved Root late-choice
+guard does not explain those failures.
+
+Full v3 passed 1352 units, 442 tooling controls without skips, 179 matching Chromium
+cases, nine Pages and four D1 cases, with 13 separate product-port cases. These bind
+the exact 2168-input subject. Public-harness cleanup to normal d610 observation
+fidelity is applied/frozen (three RED/23 focused GREEN/static), not a Recovery fix;
+final current-source checks passed as recorded below; delivery review, privacy and new-head CI remain separate. Existing-entry
+moves/publication/Trash and general native React remain gated. [Current
+evidence](../security-evidence/2026-11-29-local-folders/README.md).
+
+Full v4 remains failed: static checks,1352 units and438 tooling controls passed,
+then178 browser cases passed and one Restore remained busy. All2179 inputs stayed
+unchanged; Pages/storage were not reached. A separate unchanged-assertion two-case
+diagnostic passed; the delay remains unattributed. The subsequent final v5 passed
+formatting/lint/strict TypeScript,1352 units,438 tooling/zero skips,179 matching
+Chromium,9 Pages and4 local D1. Separate product witness13 passed; all2180 captured
+inputs stayed unchanged through both. Only result documentation changed afterward
+and was formatted separately. No timeout, retry or assertion changed.
+
+## Published backend foundation — historical scope
 
 **Outcome:** DATA-02 gains a real, collision-safe directory operation within an already authorized captured Vault.
 
@@ -29,9 +85,9 @@ Requested private mode remains subject to process umask and filesystem inheritan
 - [x] Implement the minimal descriptor-relative operation; test uncertainty and post-publication sync failure through private compile-time test adapters, never production flags/IPC switches. Distinguish injection from actual filesystem success.
 - [x] Run Rust formatting and affected native-document tests with the existing pinned toolchain; independent review then root final checks/scans/commit/push.
 
-Existing inventory reports source files, so this method does not make empty folders appear in a tree. Do not silently widen its protocol in this packet. A crash or lost reply may leave a created directory without an acknowledgement; future callers must inspect/reconcile rather than automatically retry. Relocation, Trash, references and mutation of unrelated notes are outside scope.
+At this foundation checkpoint, inventory reported source files, so the method did not make empty folders appear in a tree. Do not silently widen its protocol in this packet. A crash or lost reply may leave a created directory without an acknowledgement; future callers must inspect/reconcile rather than automatically retry. Relocation, Trash, references and mutation of unrelated notes are outside scope.
 
 Published in fe590b5. Full native-documents verification passed91 tests with7
 pre-existing ignores; the eight directory filesystem cases also passed
-independently. Root full-check/scans completed before publication. The absence
-of empty-folder inventory, Store/IPC activation and installed UI evidence remains.
+independently. Root full-check/scans completed before publication. At that checkpoint, empty-folder inventory, Store/IPC activation and installed
+UI evidence remained absent. The later creation packet above has separate evidence.

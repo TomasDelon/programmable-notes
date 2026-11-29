@@ -45,7 +45,7 @@ function setup() {
     })),
     vaultInventory: vi.fn<InventoryFixtureReader>(async (vaultId) => ({
       vaultId,
-      entries: [{ logicalPath: 'a.mdx', bytes: 12 }],
+      entries: [{ kind: 'file' as const, logicalPath: 'a.mdx', bytes: 12 }],
     })),
     openVaultSources: vi.fn<NativeWorkspacePorts['openVaultSources']>(
       async (vaultId, paths) => ({
@@ -498,6 +498,7 @@ it('keeps inventory independent of loaded source budgets and refuses stale or du
   ports.vaultInventory.mockImplementation(async (vaultId) => ({
     vaultId,
     entries: Array.from({ length: 100 }, (_, i) => ({
+      kind: 'file' as const,
       logicalPath: `${i}.mdx`,
       bytes: 800_000,
     })),
@@ -514,8 +515,8 @@ it('keeps inventory independent of loaded source budgets and refuses stale or du
   ports.vaultInventory.mockResolvedValueOnce({
     vaultId: 'vault-a',
     entries: [
-      { logicalPath: 'a.mdx', bytes: 1 },
-      { logicalPath: 'a.mdx', bytes: 2 },
+      { kind: 'file' as const, logicalPath: 'a.mdx', bytes: 1 },
+      { kind: 'file' as const, logicalPath: 'a.mdx', bytes: 2 },
     ],
   });
   await expect(w.refreshInventory()).rejects.toThrow();
@@ -523,7 +524,7 @@ it('keeps inventory independent of loaded source budgets and refuses stale or du
 });
 
 describe('bounded manual inventory refresh', () => {
-  const entry = { logicalPath: 'b.mdx', bytes: 800_000 };
+  const entry = { kind: 'file' as const, logicalPath: 'b.mdx', bytes: 800_000 };
   const inventory = (entries: unknown = [entry]) => ({
     vaultId: 'vault-a',
     entries,
@@ -617,6 +618,7 @@ describe('bounded manual inventory refresh', () => {
       () =>
         inventory(
           Array.from({ length: 4097 }, (_, i) => ({
+            kind: 'file' as const,
             logicalPath: `${i}.mdx`,
             bytes: 0,
           })),
@@ -682,6 +684,7 @@ describe('bounded manual inventory refresh', () => {
         const entries =
           kind === 'oversized array'
             ? Array.from({ length: 4097 }, (_, i) => ({
+                kind: 'file' as const,
                 logicalPath: `${i}.mdx`,
                 bytes: 0,
               }))
@@ -707,7 +710,11 @@ describe('bounded manual inventory refresh', () => {
     const before = w.state().inventory;
     ports.vaultInventory.mockResolvedValueOnce(
       inventory([
-        { logicalPath: 'a'.repeat(4097) + '.mdx', bytes: 1 },
+        {
+          kind: 'file' as const,
+          logicalPath: 'a'.repeat(4097) + '.mdx',
+          bytes: 1,
+        },
       ]) as Inventory,
     );
     const encode = vi.spyOn(TextEncoder.prototype, 'encode');
@@ -724,6 +731,7 @@ describe('bounded manual inventory refresh', () => {
     const { ports, workspace: w } = setup();
     await w.choose();
     const entries = Array.from({ length: 4096 }, (_, i) => ({
+      kind: 'file' as const,
       logicalPath: `${i}.MdX`,
       bytes: 800_000,
     }));
@@ -1113,7 +1121,7 @@ describe('passive inventory reconciliation', () => {
   type Inventory = Awaited<ReturnType<InventoryFixtureReader>>;
   const reply = (name: string): Inventory => ({
     vaultId: 'vault-a',
-    entries: [{ logicalPath: name + '.mdx', bytes: 1 }],
+    entries: [{ kind: 'file' as const, logicalPath: name + '.mdx', bytes: 1 }],
   });
   const noSourceCalls = (ports: ReturnType<typeof setup>['ports']) => {
     expect(ports.openVaultSources).not.toHaveBeenCalled();
@@ -1288,7 +1296,7 @@ describe('passive inventory reconciliation', () => {
     const before = w.state();
     ports.vaultInventory.mockResolvedValueOnce({
       vaultId: 'vault-a',
-      entries: [{ logicalPath: '../bad.mdx', bytes: 1 }],
+      entries: [{ kind: 'file' as const, logicalPath: '../bad.mdx', bytes: 1 }],
     });
     await w.reconcileInventory(new AbortController().signal);
     expect(w.state()).toMatchObject({

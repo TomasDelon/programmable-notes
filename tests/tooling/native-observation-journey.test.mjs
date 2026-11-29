@@ -40,7 +40,10 @@ function fixture(failPreview = false) {
             writable: true,
           },
         };
-      if (command === 'desktop_context_write')
+      if (
+        command === 'desktop_context_write' ||
+        command === 'create_vault_directory'
+      )
         return {
           ok: false,
           error: 'Unknown or replaced vault session; select a vault again',
@@ -60,8 +63,8 @@ test('registration-only journey uses both real-shell arguments and exact command
   const f = fixture();
   const result = await runObservationRegistration(f.ports);
   assert.deepEqual(result, {
-    editorCommands: 6,
-    previewDenials: 6,
+    editorCommands: 7,
+    previewDenials: 7,
     sessionsClosed: 2,
   });
   assert.deepEqual(
@@ -79,6 +82,7 @@ test('registration-only journey uses both real-shell arguments and exact command
     'unwatch_document',
     'desktop_context_read',
     'desktop_context_write',
+    'create_vault_directory',
   ])
     assert.equal(
       f.calls.filter((c) => c[0] === 'invoke' && c[1] === name).length,
@@ -96,7 +100,72 @@ test('registration-only journey uses both real-shell arguments and exact command
       ].includes(c),
     ),
   );
+  assert.deepEqual(
+    f.calls.filter(
+      (c) => c[0] === 'invoke' && c[1] === 'create_vault_directory',
+    ),
+    [false, true].map(() => [
+      'invoke',
+      'create_vault_directory',
+      {
+        input: {
+          vaultId: 'forged-vault',
+          operationId: '0123456789abcdef0123456789abcdef',
+          path: 'registration-only-folder',
+        },
+      },
+    ]),
+  );
 });
+
+for (const preview of [false, true]) {
+  test(`directory registration rejects missing, malformed or wrong-authority ${preview ? 'preview' : 'editor'} replies and closes the session`, async () => {
+    for (const reply of [
+      { ok: true, value: { status: 'created' } },
+      { ok: false, error: 'Command not found' },
+      {
+        ok: false,
+        error: 'invalid args input for command create_vault_directory',
+      },
+      {
+        ok: false,
+        error: preview
+          ? 'Unknown or replaced vault session; select a vault again'
+          : 'not allowed',
+      },
+      {
+        ok: false,
+        error: preview
+          ? 'not allowed'
+          : 'Unknown or replaced vault session; select a vault again',
+        extra: true,
+      },
+      { ok: false, error: null },
+    ]) {
+      const f = fixture();
+      const invoke = f.ports.invoke;
+      let activePreview = false;
+      const launch = f.ports.launch;
+      f.ports.launch = async (args) => {
+        activePreview = args[0] === '--security-probe';
+        await launch(args);
+      };
+      f.ports.invoke = async (command, args) => {
+        const value = await invoke(command, args);
+        return command === 'create_vault_directory' && activePreview === preview
+          ? reply
+          : value;
+      };
+      await assert.rejects(runObservationRegistration(f.ports), {
+        code: 'ERR_ASSERTION',
+      });
+      assert.equal(
+        f.calls.filter((c) => c[0] === 'close').length,
+        preview ? 2 : 1,
+      );
+    }
+  });
+}
 
 test('registration-only journey refuses an authorized preview call and still closes its session', async () => {
   const f = fixture(true);

@@ -12,6 +12,32 @@ import {
 } from './native-observation-controls.mjs';
 import { admitInstalledProfile } from './native-shared-profile.mjs';
 
+async function verifyDirectoryRegistration(invoke, preview) {
+  // This well-shaped request has no selected vault authority. The editor must
+  // reach scope refusal before filesystem work; the preview must fail its ACL.
+  const result = await invoke('create_vault_directory', {
+    input: {
+      vaultId: 'forged-vault',
+      operationId: '0123456789abcdef0123456789abcdef',
+      path: 'registration-only-folder',
+    },
+  });
+  if (!preview) {
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Unknown or replaced vault session; select a vault again',
+    });
+    return;
+  }
+  assert.deepEqual(Object.keys(result).sort(), ['error', 'ok']);
+  assert.equal(result.ok, false);
+  assert.equal(typeof result.error, 'string');
+  assert.match(
+    result.error,
+    /not allowed|not permitted|denied|no host capabilities/i,
+  );
+}
+
 export async function runObservationRegistration(ports) {
   let sessionsClosed = 0;
   for (const preview of [false, true]) {
@@ -27,6 +53,7 @@ export async function runObservationRegistration(ports) {
         );
         await verifyPreviewObservationCommands(ports.invoke);
         await verifyPreviewContextCommands(ports.invoke);
+        await verifyDirectoryRegistration(ports.invoke, true);
       } else {
         assert.deepEqual(role, { ok: true, value: 'editor-host-only' });
         await verifyEditorObservationCommands(ports.invoke);
@@ -36,13 +63,14 @@ export async function runObservationRegistration(ports) {
           'missing',
           'Fresh admitted context must remain absent',
         );
+        await verifyDirectoryRegistration(ports.invoke, false);
       }
     } finally {
       await ports.close();
       sessionsClosed++;
     }
   }
-  return { editorCommands: 6, previewDenials: 6, sessionsClosed };
+  return { editorCommands: 7, previewDenials: 7, sessionsClosed };
 }
 
 async function main() {

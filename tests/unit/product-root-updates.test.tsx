@@ -101,6 +101,7 @@ async function fixture(
       vaultInventory: async () => ({
         vaultId: prefix,
         entries: Object.keys(files).map((logicalPath) => ({
+          kind: 'file' as const,
           logicalPath,
           bytes: files[logicalPath]!.length,
         })),

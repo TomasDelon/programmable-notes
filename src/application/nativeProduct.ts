@@ -504,8 +504,10 @@ export function createNativeProduct(
       entries: (state.inventory?.entries ?? []).map((entry) => ({
         ...entry,
         loadedSessionId:
-          state.sessions.find((s) => s.logicalPath === entry.logicalPath)
-            ?.sessionId ?? null,
+          entry.kind === 'directory'
+            ? null
+            : (state.sessions.find((s) => s.logicalPath === entry.logicalPath)
+                ?.sessionId ?? null),
       })),
       loadedDocuments: [...loaded.values()],
       selectedSessionId: state.selectedSessionId,
@@ -542,10 +544,10 @@ export function createNativeProduct(
     if (updateFlight || updateAdmission)
       throw Error('A desktop update is holding document operations.');
   }
-  async function perform(
-    action: () => Promise<unknown>,
+  async function perform<T>(
+    action: () => Promise<T>,
     quiesce = false,
-  ): Promise<void> {
+  ): Promise<T> {
     admitted();
     productOperations++;
     refresh();
@@ -554,7 +556,7 @@ export function createNativeProduct(
         throw Error('External file observation cleanup is uncertain.');
       if (quiesce) await queueObservation('drain');
       await protect();
-      await action();
+      return await action();
     } finally {
       productOperations--;
       await queueObservation('none');
@@ -1271,7 +1273,9 @@ export function createNativeProduct(
             hint.displayPath !== selected.displayPath ||
             !hint.relativePath ||
             !state.inventory?.entries.some(
-              (entry) => entry.logicalPath === hint.relativePath,
+              (entry) =>
+                entry.kind === 'file' &&
+                entry.logicalPath === hint.relativePath,
             )
           )
             return null;
@@ -1287,6 +1291,12 @@ export function createNativeProduct(
         rememberContext(path);
       });
     },
+    ...(workspace.createDirectory
+      ? {
+          createDirectory: (path: string) =>
+            perform(() => workspace.createDirectory!(path)),
+        }
+      : {}),
     create: (path, source) => {
       structuralGeneration++;
       return perform(async () => {

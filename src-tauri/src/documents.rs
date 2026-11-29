@@ -89,7 +89,7 @@ pub enum VaultInventoryReply {
         sweep_id: String,
     },
 }
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AcquisitionRefusalCode {
     Rejected,
@@ -167,6 +167,84 @@ fn vault_created_outcome(
         Ok(document) => Ok(VaultCreated::Acquired { vault_id, document }),
         Err(error) => Ok(VaultCreated::Refused {
             vault_id,
+            path,
+            code: acquisition_refusal(error)?,
+        }),
+    }
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VaultDirectoryInput {
+    vault_id: String,
+    operation_id: String,
+    path: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+pub enum VaultDirectoryReply {
+    Created {
+        vault_id: String,
+        operation_id: String,
+        directory: native_documents::CreatedDirectory,
+    },
+    Refused {
+        vault_id: String,
+        operation_id: String,
+        path: String,
+        code: AcquisitionRefusalCode,
+    },
+    Uncertain {
+        vault_id: String,
+        operation_id: String,
+        path: String,
+    },
+}
+#[cfg(target_os = "linux")]
+fn capture_directory_scope(
+    docs: &Documents,
+    input: &VaultDirectoryInput,
+) -> Result<Arc<VaultSession>, String> {
+    // Correlation only: this ID never authorizes a vault or makes retries idempotent.
+    if input.operation_id.len() != 32
+        || !input
+            .operation_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err("Invalid directory operation identifier".into());
+    }
+    docs.capture_vault(&input.vault_id)
+}
+#[cfg(target_os = "linux")]
+fn vault_directory_outcome(
+    input: VaultDirectoryInput,
+    result: Result<native_documents::CreatedDirectory, native_documents::Error>,
+) -> Result<VaultDirectoryReply, String> {
+    let VaultDirectoryInput {
+        vault_id,
+        operation_id,
+        path,
+    } = input;
+    match result {
+        Ok(directory) => Ok(VaultDirectoryReply::Created {
+            vault_id,
+            operation_id,
+            directory,
+        }),
+        Err(native_documents::Error::PublicationUncertain(_)) => {
+            Ok(VaultDirectoryReply::Uncertain {
+                vault_id,
+                operation_id,
+                path,
+            })
+        }
+        Err(error) => Ok(VaultDirectoryReply::Refused {
+            vault_id,
+            operation_id,
             path,
             code: acquisition_refusal(error)?,
         }),
@@ -764,6 +842,33 @@ pub async fn create_vault_source(
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (docs, vault_id, path, source);
+            Err("Native vaults currently require Linux".into())
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+#[tauri::command]
+pub async fn create_vault_directory(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+    input: VaultDirectoryInput,
+) -> Result<VaultDirectoryReply, String> {
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs.clone())?;
+    #[cfg(target_os = "linux")]
+    let captured = capture_directory_scope(&docs, &input)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        #[cfg(target_os = "linux")]
+        {
+            let result = captured.vault.create_directory(&input.path);
+            vault_directory_outcome(input, result)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (docs, input);
             Err("Native vaults currently require Linux".into())
         }
     })
@@ -1417,6 +1522,184 @@ mod tests {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
     }
+    const DIRECTORY_OPERATION: &str = "0123456789abcdef0123456789abcdef";
+    fn directory_input(vault_id: &str, path: &str) -> VaultDirectoryInput {
+        VaultDirectoryInput {
+            vault_id: vault_id.into(),
+            operation_id: DIRECTORY_OPERATION.into(),
+            path: path.into(),
+        }
+    }
+    #[test]
+    fn directory_input_is_closed_and_operation_identity_never_confers_vault_authority() {
+        let base = serde_json::json!({"vaultId":"forged", "operationId":DIRECTORY_OPERATION,"path":"folder"});
+        assert!(serde_json::from_value::<VaultDirectoryInput>(base.clone()).is_ok());
+        for key in ["source", "grant", "root", "displayPath", "unknown"] {
+            let mut value = base.clone();
+            value[key] = serde_json::json!("not authority");
+            assert!(serde_json::from_value::<VaultDirectoryInput>(value).is_err());
+        }
+        for key in ["vaultId", "operationId", "path"] {
+            let mut value = base.clone();
+            value.as_object_mut().unwrap().remove(key);
+            assert!(serde_json::from_value::<VaultDirectoryInput>(value).is_err());
+        }
+        let fixture = VaultFixture::new();
+        let docs = Documents::default();
+        let (vault, label) = fixture.selected();
+        let selected = docs.activate_vault(Some((vault, label))).unwrap().unwrap();
+        for id in [
+            "",
+            "ABCDEF0123456789abcdef0123456789ab",
+            "../folder",
+            "0123456789abcdef0123456789abcde",
+        ] {
+            let mut input = directory_input(&selected.vault_id, "folder");
+            input.operation_id = id.into();
+            assert!(capture_directory_scope(&docs, &input).is_err());
+        }
+        assert!(capture_directory_scope(&docs, &directory_input("forged", "folder")).is_err());
+        assert!(std::fs::read_dir(&fixture.0).unwrap().next().is_none());
+        assert!(
+            capture_directory_scope(&docs, &directory_input(&selected.vault_id, "folder")).is_ok()
+        );
+        assert!(authorize("preview", false).is_err());
+        assert!(authorize("editor", true).is_err());
+        assert!(authorize("foreign", false).is_err());
+    }
+    #[test]
+    fn directory_outcomes_are_closed_scoped_and_keep_publication_uncertain() {
+        for (code, error) in domain_refusals() {
+            let input = directory_input("scope", "folder");
+            let reply = vault_directory_outcome(input, Err(error)).unwrap();
+            assert_eq!(
+                serde_json::to_value(reply).unwrap(),
+                serde_json::json!({
+                    "status":"refused","vaultId":"scope","operationId":DIRECTORY_OPERATION,"path":"folder","code":code
+                })
+            );
+        }
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::InvalidFilename,
+            std::io::ErrorKind::Other,
+        ] {
+            let reply = vault_directory_outcome(
+                directory_input("scope", "folder"),
+                Err(native_documents::Error::PublicationUncertain(
+                    std::io::Error::from(kind),
+                )),
+            )
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(reply).unwrap(),
+                serde_json::json!({
+                    "status":"uncertain","vaultId":"scope","operationId":DIRECTORY_OPERATION,"path":"folder"
+                })
+            );
+        }
+        for durability_warning in [false, true] {
+            let reply = vault_directory_outcome(
+                directory_input("scope", "folder"),
+                Ok(native_documents::CreatedDirectory {
+                    logical_path: "folder".into(),
+                    durability_warning,
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(reply).unwrap(),
+                serde_json::json!({
+                    "status":"created","vaultId":"scope","operationId":DIRECTORY_OPERATION,"directory":{"logicalPath":"folder","durabilityWarning":durability_warning}
+                })
+            );
+        }
+        assert!(vault_directory_outcome(
+            directory_input("scope", "folder"),
+            Err(native_documents::Error::UnknownGrant)
+        )
+        .is_err());
+    }
+    #[test]
+    fn actual_directory_creation_refuses_collisions_paths_and_implicit_parents_without_source_grants(
+    ) {
+        let fixture = VaultFixture::new();
+        std::fs::write(fixture.0.join("note.md"), b"\xef\xbb\xbfexact\r\n").unwrap();
+        let (vault, _) = fixture.selected();
+        for (path, status, code) in [
+            ("../escape", "refused", "rejected"),
+            ("missing/child", "refused", "io"),
+            ("note.md", "refused", "conflict"),
+        ] {
+            let reply = vault_directory_outcome(
+                directory_input("scope", path),
+                vault.create_directory(path),
+            )
+            .unwrap();
+            let json = serde_json::to_value(reply).unwrap();
+            assert_eq!(json["status"], status);
+            assert_eq!(json["code"], code);
+        }
+        let reply = vault_directory_outcome(
+            directory_input("scope", "folder"),
+            vault.create_directory("folder"),
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_value(reply).unwrap()["status"], "created");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(fixture.0.join("folder"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::read(fixture.0.join("note.md")).unwrap(),
+            b"\xef\xbb\xbfexact\r\n"
+        );
+        assert!(!fixture.0.join("missing").exists());
+    }
+    #[test]
+    fn captured_directory_operation_keeps_admission_until_physical_worker_settles() {
+        let fixture = VaultFixture::new();
+        let replacement = VaultFixture::new();
+        std::fs::write(replacement.0.join("outside-canary"), b"unchanged").unwrap();
+        let docs = Arc::new(Documents::default());
+        let (vault, label) = fixture.selected();
+        let info = docs.activate_vault(Some((vault, label))).unwrap().unwrap();
+        let input = directory_input(&info.vault_id, "folder");
+        let captured = capture_directory_scope(&docs, &input).unwrap();
+        let installing = AtomicBool::new(false);
+        let operation = Operation::new(docs.clone(), &installing).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _operation = operation;
+            rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            vault_directory_outcome(input, captured.vault.create_directory("folder"))
+        });
+        assert!(docs.close_must_wait() && docs.busy_for_install());
+        let (vault, label) = replacement.selected();
+        docs.activate_vault(Some((vault, label))).unwrap();
+        assert!(docs.capture_vault(&info.vault_id).is_err());
+        tx.send(()).unwrap();
+        assert_eq!(
+            serde_json::to_value(worker.join().unwrap().unwrap()).unwrap()["status"],
+            "created"
+        );
+        assert!(fixture.0.join("folder").is_dir());
+        assert!(!replacement.0.join("folder").exists());
+        assert_eq!(
+            std::fs::read(replacement.0.join("outside-canary")).unwrap(),
+            b"unchanged"
+        );
+        assert!(!docs.close_must_wait() && !docs.busy_for_install());
+        installing.store(true, Ordering::SeqCst);
+        assert!(Operation::new(docs.clone(), &installing).is_err());
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
+    }
+
     fn domain_refusals() -> Vec<(&'static str, native_documents::Error)> {
         vec![
             (

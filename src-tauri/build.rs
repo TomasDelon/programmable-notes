@@ -13,6 +13,7 @@ fn main() {
             "desktop_context_write",
             "open_vault_sources",
             "create_vault_source",
+            "create_vault_directory",
             "desktop_update_check",
             "desktop_update_install",
             "save_document",

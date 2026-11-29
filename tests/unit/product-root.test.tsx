@@ -61,6 +61,7 @@ function fixture(
     files?: Record<string, string>;
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
+    createVaultDirectory?: NativeWorkspacePorts['createVaultDirectory'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
     vaultInventory?: InventoryFixtureReader;
   } = {},
@@ -87,6 +88,7 @@ function fixture(
         (async () => ({
           vaultId: 'vault',
           entries: inventoryPaths.map((logicalPath) => ({
+            kind: 'file' as const,
             logicalPath,
             bytes: files[logicalPath]!.length,
           })),
@@ -111,6 +113,7 @@ function fixture(
             };
           }),
         })),
+      createVaultDirectory: options.createVaultDirectory,
       createVaultSource:
         options.createVaultSource ??
         (async (_vaultId, path, source) => ({
@@ -591,6 +594,7 @@ it('reconciles inventory on window focus without source-observation ports or a s
     vaultInventory: async () => ({
       vaultId: 'vault',
       entries: Object.entries(files).map(([logicalPath, source]) => ({
+        kind: 'file' as const,
         logicalPath,
         bytes: new TextEncoder().encode(source).length,
       })),
@@ -626,7 +630,13 @@ it('shows stale navigation separately from a saved document and clears it after 
       if (unavailable) throw Error('PRIVATE METADATA ERROR');
       return {
         vaultId: 'vault',
-        entries: [{ logicalPath: 'note.md', bytes: original.length }],
+        entries: [
+          {
+            kind: 'file' as const,
+            logicalPath: 'note.md',
+            bytes: original.length,
+          },
+        ],
       };
     },
   });
@@ -1586,4 +1596,390 @@ it('keeps each background external adoption in genuine Source history before ear
     h.unmount();
     await h.application.reconcileExternal!();
   }
+});
+
+it('creates only an observed passive folder while retaining Source DOM, exact history and relative new-note creation', async () => {
+  const rows: (
+    | { kind: 'file'; logicalPath: string; bytes: number }
+    | { kind: 'directory'; logicalPath: string }
+  )[] = [{ kind: 'file', logicalPath: 'note.md', bytes: original.length }];
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async (input) => {
+    rows.push({ kind: 'directory', logicalPath: input.path });
+    return {
+      status: 'created',
+      vaultId: input.vaultId,
+      operationId: input.operationId,
+      directory: { logicalPath: input.path, durabilityWarning: false },
+    };
+  });
+  const mounted = fixture({
+    createVaultDirectory: createDirectory,
+    vaultInventory: async () => ({ vaultId: 'vault', entries: rows }),
+  });
+  const source = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  const editor = EditorView.findFromDOM(source)!;
+  act(() =>
+    editor.dispatch({
+      changes: { from: editor.state.doc.length, insert: 'Before folder.' },
+      userEvent: 'input.type',
+    }),
+  );
+  openNavigation();
+  const trigger = screen.getByRole('button', { name: 'New folder' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder path' }), {
+    target: { value: 'Projects' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull(),
+  );
+  expect(screen.getByLabelText('Folder Projects')).toHaveTextContent(
+    'Projects',
+  );
+  expect(screen.queryByRole('button', { name: 'Open Projects' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+  expect(mounted.application.snapshot().selectedSessionId).toBe(id);
+  expect(mounted.application.session(id).witness.source).toBe(
+    original + 'Before folder.',
+  );
+  act(() => {
+    expect(undo(editor)).toBe(true);
+  });
+  expect(mounted.application.session(id).witness.source).toBe(original);
+  act(() => {
+    expect(redo(editor)).toBe(true);
+  });
+  expect(mounted.application.session(id).witness.source).toBe(
+    original + 'Before folder.',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'New document' }));
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Vault-relative filename' }),
+    { target: { value: 'Projects/note.mdx' } },
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Create document' }));
+  await waitFor(() =>
+    expect(
+      mounted.application.loadedDocument(
+        mounted.application.snapshot().selectedSessionId!,
+      ).logicalPath,
+    ).toBe('Projects/note.mdx'),
+  );
+  expect(createDirectory).toHaveBeenCalledTimes(1);
+});
+
+it('hides unsupported folder creation and cancels the supported dialog without native work', async () => {
+  const first = fixture();
+  await chooseAndOpen();
+  openNavigation();
+  expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
+  first.unmount();
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async () => {
+    throw Error('Must not dispatch');
+  });
+  const second = fixture({ createVaultDirectory: createDirectory });
+  const source = await chooseAndOpen();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull();
+  expect(createDirectory).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+  expect(
+    second.application.session(second.application.snapshot().selectedSessionId!)
+      .witness.source,
+  ).toBe(original);
+});
+
+it('does not steal newer search focus or submit pending input when a folder creation completes', async () => {
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async (input) => {
+    await held;
+    return {
+      status: 'created',
+      vaultId: input.vaultId,
+      operationId: input.operationId,
+      directory: { logicalPath: input.path, durabilityWarning: false },
+    };
+  });
+  const mounted = fixture({ createVaultDirectory: createDirectory });
+  const source = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  openNavigation();
+  fireEvent.compositionStart(EditorView.findFromDOM(source)!.contentDOM);
+  expect(mounted.application.documents.state(id).unapplied).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull();
+  expect(createDirectory).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(EditorView.findFromDOM(source)!.contentDOM);
+  await waitFor(() =>
+    expect(mounted.application.documents.state(id).unapplied).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+  await waitFor(() => expect(createDirectory).toHaveBeenCalledTimes(1));
+  const search = screen.getByRole('textbox', { name: 'Search documents' });
+  search.focus();
+  await act(async () => {
+    finish();
+    await held;
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull(),
+  );
+  expect(search).toHaveFocus();
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+  expect(mounted.application.snapshot().selectedSessionId).toBe(id);
+});
+
+it('excludes observed directories from document commands and closes a confirmed creation whose listing failed', async () => {
+  let listingFailed = false;
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async (input) => {
+    listingFailed = true;
+    return {
+      status: 'created',
+      vaultId: input.vaultId,
+      operationId: input.operationId,
+      directory: { logicalPath: input.path, durabilityWarning: false },
+    };
+  });
+  const h = fixture({
+    createVaultDirectory: createDirectory,
+    vaultInventory: async () => {
+      if (listingFailed) throw Error('listing unavailable');
+      return {
+        vaultId: 'vault',
+        entries: [
+          { kind: 'file', logicalPath: 'note.md', bytes: original.length },
+          { kind: 'directory', logicalPath: 'Projects' },
+        ],
+      };
+    },
+  });
+  const source = await chooseAndOpen();
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Search commands and notes' }),
+    { target: { value: 'Projects' } },
+  );
+  expect(screen.getByText('No matching notes or commands.')).toBeVisible();
+  fireEvent.keyDown(
+    screen.getByRole('textbox', { name: 'Search commands and notes' }),
+    { key: 'Escape' },
+  );
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder path' }), {
+    target: { value: 'Unavailable' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+  await screen.findByText(
+    'Folder created. Its listing is currently unavailable.',
+  );
+  expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull();
+  expect(screen.queryByLabelText('Folder Unavailable')).toBeNull();
+  expect(screen.getByLabelText('Folder Projects')).toBeVisible();
+  expect(h.workspace.state().inventoryStale).toBe(true);
+  expect(createDirectory).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+  expect(
+    h.application.session(h.application.snapshot().selectedSessionId!).witness
+      .source,
+  ).toBe(original);
+});
+
+it('ignores an old folder result after application replacement instead of closing or notifying the newer application', async () => {
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async (input) => {
+    await held;
+    return {
+      status: 'created',
+      vaultId: input.vaultId,
+      operationId: input.operationId,
+      directory: { logicalPath: input.path, durabilityWarning: false },
+    };
+  });
+  const old = fixture({ createVaultDirectory: createDirectory });
+  await chooseAndOpen();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+  await waitFor(() => expect(createDirectory).toHaveBeenCalledTimes(1));
+  const replacement = fixture();
+  replacement.unmount();
+  old.rerender(
+    <NotificationProvider>
+      <ProductRoot application={replacement.application} />
+    </NotificationProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull(),
+  );
+  const navClose = screen.queryByRole('button', { name: 'Close navigation' });
+  if (navClose) fireEvent.click(navClose);
+  const choose = screen.getByRole('button', { name: 'Choose local vault' });
+  choose.focus();
+  await act(async () => {
+    finish();
+    await held;
+  });
+  await waitFor(() => expect(old.workspace.state().operation).toBeNull());
+  expect(choose).toHaveFocus();
+  expect(replacement.application.snapshot().selectedSessionId).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'MDX source' })).toBeNull();
+  expect(
+    screen.queryByText('Folder created. Its listing is currently unavailable.'),
+  ).toBeNull();
+});
+
+it.each(['durability', 'listing'] as const)(
+  'keeps %s completion feedback after pending folder dialog dismissal without stealing newer focus or pausing Source saves',
+  async (warning) => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let listingFailed = false;
+    const rows: import('../../src/documents/inventoryProtocol').NativeInventoryEntry[] =
+      [{ kind: 'file', logicalPath: 'note.md', bytes: original.length }];
+    const createDirectory = vi.fn<
+      NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+    >(async (input) => {
+      await held;
+      if (warning === 'listing') listingFailed = true;
+      else rows.push({ kind: 'directory', logicalPath: input.path });
+      return {
+        status: 'created',
+        vaultId: input.vaultId,
+        operationId: input.operationId,
+        directory: {
+          logicalPath: input.path,
+          durabilityWarning: warning === 'durability',
+        },
+      };
+    });
+    const h = fixture({
+      createVaultDirectory: createDirectory,
+      vaultInventory: async () => {
+        if (listingFailed) throw Error('listing failed');
+        return { vaultId: 'vault', entries: rows };
+      },
+    });
+    const source = await chooseAndOpen();
+    const id = h.application.snapshot().selectedSessionId!;
+    openNavigation();
+    fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+    await waitFor(() => expect(createDirectory).toHaveBeenCalledTimes(1));
+    expect(
+      screen.getByText(
+        'Creating folder. Closing this dialog does not cancel creation.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull();
+    const editor = EditorView.findFromDOM(source)!;
+    act(() =>
+      editor.dispatch({
+        changes: {
+          from: editor.state.doc.length,
+          insert: 'While creation continues.',
+        },
+        userEvent: 'input.type',
+      }),
+    );
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    const search = screen.getByRole('textbox', { name: 'Search documents' });
+    search.focus();
+    await act(async () => {
+      finish();
+      await held;
+    });
+    await screen.findByText(
+      warning === 'durability'
+        ? 'Folder created. Durability could not be confirmed.'
+        : 'Folder created. Its listing is currently unavailable.',
+    );
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole('dialog', { name: 'New folder' })).toBeNull();
+    expect(createDirectory).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(source);
+    expect(h.application.snapshot().selectedSessionId).toBe(id);
+    expect(h.application.session(id).witness.source).toBe(
+      original + 'While creation continues.',
+    );
+  },
+);
+
+it('reports a dismissed operation warning without closing or refocusing a newer New folder dialog', async () => {
+  const rows: import('../../src/documents/inventoryProtocol').NativeInventoryEntry[] =
+    [{ kind: 'file', logicalPath: 'note.md', bytes: original.length }];
+  const createDirectory = vi.fn<
+    NonNullable<NativeWorkspacePorts['createVaultDirectory']>
+  >(async (input) => {
+    rows.push({ kind: 'directory', logicalPath: input.path });
+    return {
+      status: 'created',
+      vaultId: input.vaultId,
+      operationId: input.operationId,
+      directory: { logicalPath: input.path, durabilityWarning: true },
+    };
+  });
+  const h = fixture({
+    createVaultDirectory: createDirectory,
+    vaultInventory: async () => ({ vaultId: 'vault', entries: rows }),
+  });
+  let finish!: () => void;
+  const heldFeedback = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const create = h.application.createDirectory!.bind(h.application);
+  vi.spyOn(h.application, 'createDirectory').mockImplementation(
+    async (path) => {
+      const result = await create(path);
+      await heldFeedback;
+      return result;
+    },
+  );
+  await chooseAndOpen();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+  await waitFor(() => expect(createDirectory).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(h.application.snapshot().operation).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+  const newer = screen.getByRole('textbox', { name: 'Folder path' });
+  fireEvent.change(newer, { target: { value: 'Newer destination' } });
+  newer.focus();
+  await act(async () => {
+    finish();
+    await heldFeedback;
+  });
+  await screen.findByText('Folder created. Durability could not be confirmed.');
+  expect(screen.getByRole('dialog', { name: 'New folder' })).toBeVisible();
+  expect(newer).toHaveValue('Newer destination');
+  expect(newer).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Create folder' })).toBeEnabled();
+  expect(createDirectory).toHaveBeenCalledTimes(1);
 });

@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "result": "failed",
+  "session": 33085,
+  "exitCode": 1,
+  "installedElfSha256": "fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13",
+  "manifestSha256": "4e9f5096cd98ee4f8902e70c4b5832ca2ceba76cbafb9a3e441720eae9cbb5e2",
+  "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+  "files": {
+    "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+    "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+    "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+    "scripts/native-dialog.py": "de6af6036d6c7d02559cd65d9a184fef8fcd37173e3cd6d5b2253fd8bebe9856",
+    "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+    "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+    "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+    "scripts/native-shared-editor.mjs": "0d518f5ef0f11d87c723c8f1aa74d2aa6518ab7ea7d5d3335efd11bd2f829b16",
+    "scripts/native-shared-external.mjs": "bab7751e1bbd7f85b3e3025a865faedd4be7405e2a75a0de5195e4c4efe07ccb",
+    "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+    "scripts/native-shared-recovery.mjs": "64f89405b4e2108eb0dba0fc418fe650c407190146acb8d76c9e01cbc0bd5e0a",
+    "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+    "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+  },
+  "receipt": {
+    "file": "current-failed-os-pointer.json",
+    "privateReceiptSha256": "edbde6e44b301353bc8357a16fb02ebef5cb12dea32b0018e8184ff9e5ee2ed0"
+  },
+  "infrastructure": {
+    "file": "current-failed-os-pointer-infrastructure.json",
+    "privateReceiptSha256": "8fe08242c8aa0ed71cef211c78097d74a7047cbca9ab6c3ec9b5f9cb2a303798"
+  },
+  "boundedRoleObservation": {
+    "privateLogSha256": "910a016ed34a136308191460bbffac7ba7a3b7d486a5bd0678f8dd0af929866c",
+    "logReadExitCode": 0,
+    "assertion": "Unique Open navigation target required",
+    "phase": "navigation_target",
+    "ownedActiveMainWindowPassed": true,
+    "targetMultiplicity": "not_observed",
+    "pointerMotionDispatched": false,
+    "pointerClickDispatched": false
+  },
+  "scope": "Separate bounded OS-pointer operating-method diagnostic failed before target uniqueness was established and before motion/click; not normal-observer Recovery, causal attribution, correction, reliability or containment acceptance"
+}

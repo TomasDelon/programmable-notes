@@ -60,14 +60,19 @@ function fixture({ open = false, available = true, versionReady = true } = {}) {
     recoveryClicked = true;
   };
   const waitFor = async (observe) => {
-    calls.push('wait:version');
+    calls.push(recoveryClicked ? 'wait:version' : 'wait:navigation');
     if (!(await observe())) throw Error('recovery_version_unavailable');
   };
-  const run = runInNewContext(`(${declaration('recoveryDialog')})`, {
-    sync,
-    clickButton,
-    waitFor,
-  });
+  const run = runInNewContext(
+    `${declaration('observeRecoveryDialog')}\n${declaration('closedRecoveryDialogObservation')}\n(${declaration('recoveryDialog')})`,
+    {
+      sync,
+      clickButton,
+      waitFor,
+      stage: async () => {},
+      console: { error: () => {} },
+    },
+  );
   return { calls, run, recover };
 }
 
@@ -78,6 +83,7 @@ test('actual recovery helper opens public navigation before an offscreen nonzero
   await f.run();
   assert.deepEqual(f.calls, [
     'click:Open navigation',
+    'wait:navigation',
     'click:Recover a copy',
     'wait:version',
   ]);
@@ -86,17 +92,29 @@ test('actual recovery helper opens public navigation before an offscreen nonzero
 test('actual recovery helper does not toggle navigation that is already publicly open', async () => {
   const f = fixture({ open: true });
   await f.run();
-  assert.deepEqual(f.calls, ['click:Recover a copy', 'wait:version']);
+  assert.deepEqual(f.calls, [
+    'wait:navigation',
+    'click:Recover a copy',
+    'wait:version',
+  ]);
 });
 
 test('actual recovery helper preserves failure when the public recovery action is unavailable', async () => {
   const f = fixture({ available: false });
   await assert.rejects(f.run(), /recovery_action_unavailable/);
-  assert.deepEqual(f.calls, ['click:Open navigation', 'click:Recover a copy']);
+  assert.deepEqual(f.calls, [
+    'click:Open navigation',
+    'wait:navigation',
+    'click:Recover a copy',
+  ]);
 });
 
 test('actual recovery helper still requires the enabled recovery version control', async () => {
   const f = fixture({ open: true, versionReady: false });
   await assert.rejects(f.run(), /recovery_version_unavailable/);
-  assert.deepEqual(f.calls, ['click:Recover a copy', 'wait:version']);
+  assert.deepEqual(f.calls, [
+    'wait:navigation',
+    'click:Recover a copy',
+    'wait:version',
+  ]);
 });

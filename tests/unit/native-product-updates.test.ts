@@ -68,7 +68,9 @@ function fixture() {
   const close = vi.fn(async () => {});
   const inventory = vi.fn<InventoryFixtureReader>(async () => ({
     vaultId: 'vault',
-    entries: [{ logicalPath: 'note.md', bytes: source.length }],
+    entries: [
+      { kind: 'file' as const, logicalPath: 'note.md', bytes: source.length },
+    ],
   }));
   const workspace = createNativeWorkspace(
     inventoryPorts({
@@ -600,7 +602,13 @@ it.each(['success', 'failure', 'retired owner'] as const)(
       else
         metadata.resolve({
           vaultId: 'vault',
-          entries: [{ logicalPath: 'note.md', bytes: source.length }],
+          entries: [
+            {
+              kind: 'file' as const,
+              logicalPath: 'note.md',
+              bytes: source.length,
+            },
+          ],
         });
       await tick();
       if (kind === 'success') {

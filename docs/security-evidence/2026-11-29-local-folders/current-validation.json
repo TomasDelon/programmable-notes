@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "scope": "Creation-only code validation; full Phase6/product/native Recovery acceptance remains incomplete",
+  "baseCommit": "033cd20bfc33ae34ecb312f8ac40d4f8f8429560",
+  "installedElfSha256": "fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13",
+  "fullCheck": {
+    "session": 10327,
+    "exitCode": 0,
+    "sourceIdentitySha256": "4ee3e481fe1622d1a2391f451a2c8f91aa0f5478c2276065d1c76aab21718eaf",
+    "frozenInputs": 2180,
+    "changedInputs": 0,
+    "units": 1352,
+    "unitFiles": 111,
+    "tooling": 438,
+    "toolingSkipped": 0,
+    "matchingChromium": 179,
+    "pages": 9,
+    "localD1": 4
+  },
+  "separateProduct": {
+    "session": 86471,
+    "exitCode": 0,
+    "passed": 13,
+    "frozenInputs": 2180,
+    "changedInputs": 0,
+    "scope": "Injected OS ports/controller, memory revision CAS and DOM composition; not native files/OS close/physical IME"
+  },
+  "retainedFailure": "failed-browser-restore.json",
+  "installedNormalRecovery": "failed",
+  "wholePacketIndependentReview": "no Critical/Important findings; exact manual review scope retained privately",
+  "resultDocumentationAfterChecks": true,
+  "newHeadCI": "observe separately in draft PR9",
+  "productMilestone": "incomplete"
+}

@@ -3,6 +3,7 @@ import type { NativeDocument } from '../documents/workspace';
 import type {
   nativeDocuments,
   NativeVaultInfo,
+  DirectoryCreationResult,
   NativeVaultInventory,
   NativeVaultInventoryInput,
   NativeVaultRefusalCode,
@@ -21,14 +22,16 @@ export type NativeWorkspacePorts = Pick<
   | 'save'
   | 'close'
 > &
-  Partial<NativeObservationPorts>;
+  Partial<NativeObservationPorts> &
+  Partial<Pick<typeof nativeDocuments, 'createVaultDirectory'>>;
 export interface NativeWorkspaceObservationScope {
   readonly sessionId: string;
   readonly vaultId: string;
   readonly logicalPath: string;
   isCurrent(): boolean;
 }
-type Operation = 'choose' | 'index' | 'open' | 'create' | 'close';
+type Operation =
+  'choose' | 'index' | 'open' | 'create' | 'createDirectory' | 'close';
 export interface NativeWorkspaceAssociation {
   readonly sessionId: string;
   readonly vaultId: string;
@@ -84,6 +87,37 @@ function validPath(path: string): boolean {
           !part || part === '.' || part === '..' || reserved.includes(part),
       )
   );
+}
+function validDirectoryPath(path: unknown): path is string {
+  return (
+    typeof path === 'string' &&
+    path.length > 0 &&
+    path.length <= 4096 &&
+    new TextEncoder().encode(path).byteLength <= 4096 &&
+    !/[\\\0]/.test(path) &&
+    path.split('/').length <= 16 &&
+    !path
+      .split('/')
+      .some(
+        (part) =>
+          !part ||
+          part === '.' ||
+          part === '..' ||
+          ['.git', 'node_modules', '.programmable-notes'].includes(part),
+      )
+  );
+}
+class DirectoryCreationUncertain extends Error {
+  constructor() {
+    super(
+      'Folder creation is unconfirmed. Do not retry; native completion must be resolved. Existing document editing remains available.',
+    );
+  }
+}
+class DirectoryCreationRefused extends Error {
+  constructor(code: NativeVaultRefusalCode) {
+    super(`Folder creation refused (${code}). No directory was created.`);
+  }
 }
 const inventoryToken = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
@@ -149,18 +183,39 @@ function inventoryRows(
     const descriptor = Object.getOwnPropertyDescriptor(rows, String(index));
     if (!descriptor || !('value' in descriptor)) throw invalid();
     const entry: unknown = descriptor.value;
-    if (
-      !exactWireRecord(entry, ['logicalPath', 'bytes']) ||
-      typeof entry.logicalPath !== 'string' ||
-      !validPath(entry.logicalPath) ||
-      typeof entry.bytes !== 'number' ||
-      !Number.isSafeInteger(entry.bytes) ||
-      entry.bytes < 0 ||
-      paths.has(entry.logicalPath)
-    )
+    if (!entry || typeof entry !== 'object') throw invalid();
+    const row = entry as Record<string, unknown>;
+    const kind = Object.getOwnPropertyDescriptor(row, 'kind');
+    if (!kind || !('value' in kind)) throw invalid();
+    if (kind.value === 'file') {
+      if (
+        !exactWireRecord(row, ['kind', 'logicalPath', 'bytes']) ||
+        typeof row.logicalPath !== 'string' ||
+        !validPath(row.logicalPath) ||
+        typeof row.bytes !== 'number' ||
+        !Number.isSafeInteger(row.bytes) ||
+        row.bytes < 0
+      )
+        throw invalid();
+    } else if (kind.value === 'directory') {
+      if (
+        !exactWireRecord(row, ['kind', 'logicalPath']) ||
+        !validDirectoryPath(row.logicalPath)
+      )
+        throw invalid();
+    } else throw invalid();
+    if (typeof row.logicalPath !== 'string' || paths.has(row.logicalPath))
       throw invalid();
-    paths.add(entry.logicalPath);
-    entries.push({ logicalPath: entry.logicalPath, bytes: entry.bytes });
+    paths.add(row.logicalPath);
+    entries.push(
+      row.kind === 'file'
+        ? {
+            kind: 'file',
+            logicalPath: row.logicalPath,
+            bytes: row.bytes as number,
+          }
+        : { kind: 'directory', logicalPath: row.logicalPath },
+    );
   }
   return entries;
 }
@@ -233,6 +288,7 @@ export function createNativeWorkspace(
     vaultInventory,
     openVaultSources,
     createVaultSource,
+    createVaultDirectory,
     save,
     close,
     observe,
@@ -282,7 +338,11 @@ export function createNativeWorkspace(
   let error: string | null = null;
   const unresolvedGrants = new Set<string>();
   let uncertainResponses = 0;
-  const cleanupCount = () => unresolvedGrants.size + uncertainResponses;
+  const uncertainDirectoryOperations = new Set<string>();
+  const cleanupCount = () =>
+    unresolvedGrants.size +
+    uncertainResponses +
+    uncertainDirectoryOperations.size;
   const listeners = new Set<{ listener: Listener }>();
   const pendingListeners = new Set<{ listener: Listener }>();
   let notificationPending = false;
@@ -598,6 +658,8 @@ export function createNativeWorkspace(
     if (!associations.has(sessionId))
       throw Error('Document session is not in this workspace.');
     if (selected === sessionId) return;
+    if (uncertainDirectoryOperations.size)
+      throw new DirectoryCreationUncertain();
     if (!canLeaveSelection())
       throw Error('Retained or unapplied text prevents switching documents.');
     if (controller.state(sessionId).phase !== 'open')
@@ -608,6 +670,8 @@ export function createNativeWorkspace(
     notify();
   }
   async function run<T>(kind: Operation, action: () => Promise<T>): Promise<T> {
+    if (uncertainDirectoryOperations.size && kind !== 'index')
+      throw new DirectoryCreationUncertain();
     if (controller.aggregateCloseHeld)
       throw Error('Aggregate close admission is held.');
     if (operation) throw Error('A workspace operation is already running.');
@@ -621,7 +685,9 @@ export function createNativeWorkspace(
       error =
         reason instanceof CreatedNotOpened ||
         reason instanceof ConfirmedRefusal ||
-        reason instanceof UncertainAcquisition
+        reason instanceof UncertainAcquisition ||
+        reason instanceof DirectoryCreationUncertain ||
+        reason instanceof DirectoryCreationRefused
           ? reason.message
           : `${kind} failed. Existing document text was retained.`;
       throw reason;
@@ -908,6 +974,12 @@ export function createNativeWorkspace(
           select(loaded.sessionId);
           return loaded.sessionId;
         }
+        if (
+          inventory?.entries.some(
+            (entry) => entry.kind === 'directory' && entry.logicalPath === path,
+          )
+        )
+          throw Error('Directories cannot be opened as source documents.');
         if (!canLeaveSelection())
           throw Error(
             'Retained or unapplied text prevents opening another document.',
@@ -919,6 +991,128 @@ export function createNativeWorkspace(
         const document = outcomeDocument('open', vaultId, path, response);
         return attach(vaultId, path, document, epoch);
       }),
+    ...(createVaultDirectory
+      ? {
+          createDirectory: (path: string): Promise<DirectoryCreationResult> =>
+            run('createDirectory', async () => {
+              if (!validDirectoryPath(path))
+                throw Error('Unsupported relative folder path.');
+              const vaultId = requireVault(),
+                scope = vault;
+              if (!canLeaveSelection())
+                throw Error(
+                  'Retained or unapplied input prevents folder creation.',
+                );
+              const operationId = Array.from(
+                globalThis.crypto.getRandomValues(new Uint8Array(16)),
+                (byte) => byte.toString(16).padStart(2, '0'),
+              ).join('');
+              const uncertain = () => {
+                uncertainDirectoryOperations.add(operationId);
+                throw new DirectoryCreationUncertain();
+              };
+              let response: unknown;
+              try {
+                response = await createVaultDirectory({
+                  vaultId,
+                  operationId,
+                  path,
+                });
+              } catch {
+                return uncertain();
+              }
+              if (!response || typeof response !== 'object') return uncertain();
+              const value = response as Record<string, unknown>;
+              if (
+                !exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'directory',
+                ]) &&
+                !exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'path',
+                  'code',
+                ]) &&
+                !exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'path',
+                ])
+              )
+                return uncertain();
+              if (
+                value.vaultId !== vaultId ||
+                value.operationId !== operationId
+              )
+                return uncertain();
+              if (
+                exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'path',
+                  'code',
+                ]) &&
+                value.status === 'refused' &&
+                value.path === path &&
+                refusalCode(value.code)
+              )
+                throw new DirectoryCreationRefused(value.code);
+              if (
+                exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'path',
+                ]) &&
+                value.status === 'uncertain' &&
+                value.path === path
+              )
+                return uncertain();
+              if (
+                !exactWireRecord(value, [
+                  'status',
+                  'vaultId',
+                  'operationId',
+                  'directory',
+                ]) ||
+                value.status !== 'created' ||
+                !exactWireRecord(value.directory, [
+                  'logicalPath',
+                  'durabilityWarning',
+                ]) ||
+                value.directory.logicalPath !== path ||
+                typeof value.directory.durabilityWarning !== 'boolean'
+              )
+                return uncertain();
+              const result = {
+                logicalPath: path,
+                durabilityWarning: value.directory.durabilityWarning,
+                observed: false,
+              };
+              if (vault !== scope) return result;
+              try {
+                await index(vaultId);
+              } catch {
+                inventoryStale = true;
+                notify();
+                return result;
+              }
+              result.observed =
+                vault === scope &&
+                !!inventory?.entries.some(
+                  (entry) =>
+                    entry.kind === 'directory' && entry.logicalPath === path,
+                );
+              return result;
+            }),
+        }
+      : {}),
     create: (path: string, source: string) =>
       run('create', async () => {
         if (!validPath(path) || typeof source !== 'string')
@@ -947,6 +1141,7 @@ export function createNativeWorkspace(
             !inventory.entries.some((entry) => entry.logicalPath === path)
           )
             inventory.entries.push({
+              kind: 'file',
               logicalPath: path,
               bytes: new TextEncoder().encode(document.source).byteLength,
             });

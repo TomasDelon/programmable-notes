@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "result": "passed",
+  "failure": "none",
+  "diagnosticBinarySha256": "b4683ccc1e119bd6646d7bc7e32a639b9528d9c39b18a29c973715d037405d18",
+  "editorCommands": 7,
+  "previewDenials": 7,
+  "sessionsClosed": 2,
+  "retainedEntries": 0,
+  "retainedPreserved": true,
+  "defaultRetainedEntries": 56,
+  "defaultRetainedPreserved": true,
+  "contextConfigAbsent": true,
+  "scope": "Test-feature empty-shell registered editor/preview IPC; no authored code, process isolation or production runtime acceptance"
+}

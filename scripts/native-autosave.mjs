@@ -487,7 +487,13 @@ try {
         sequence: 0,
         nextCursor: null,
         vaultId,
-        entries: [{ logicalPath: 'note.mdx', bytes: (await stat(note)).size }],
+        entries: [
+          {
+            kind: 'file',
+            logicalPath: 'note.mdx',
+            bytes: (await stat(note)).size,
+          },
+        ],
       }),
       openVaultSources: async (vaultId, paths) => {
         assert.deepEqual(paths, ['note.mdx']);

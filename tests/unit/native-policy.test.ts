@@ -17,6 +17,7 @@ it('restricts the entire configured capability union to the editor and registere
     'allow-choose-vault',
     'allow-close-document',
     'allow-confirm-discard',
+    'allow-create-vault-directory',
     'allow-create-vault-source',
     'allow-desktop-context-read',
     'allow-desktop-context-write',

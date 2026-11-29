@@ -92,7 +92,15 @@ pub struct Saved {
 #[serde(rename_all = "camelCase")]
 pub struct InventoryEntry {
     pub logical_path: String,
-    pub bytes: u64,
+    #[serde(flatten)]
+    pub kind: InventoryEntryKind,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum InventoryEntryKind {
+    File { bytes: u64 },
+    Directory,
 }
 
 /// Acknowledged directory publication, not a child capability or current-path snapshot.

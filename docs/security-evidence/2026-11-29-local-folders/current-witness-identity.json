@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "baseCommit": "033cd20bfc33ae34ecb312f8ac40d4f8f8429560",
+  "dirtyCandidateAtBuild": true,
+  "packageSha256": "43ad2749e019f2ab8875a1d18bc37fadfa5197a6a9c505f14d9066a53ffd34e0",
+  "installedElfSha256": "fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13",
+  "previousInstalledElfSha256": "13ab1849cd6ae22acc8b00198f14be1b7a90a2fb5c0c90129af516a6c8b9fac8",
+  "productionSecurityTest": false,
+  "sourceBuildIdentitySha256": "3917470d1d2865f7e10092bcab667b76e9d923d0a8cc1c18f0d1335761dea83f",
+  "unchangedInputsDuringBuild": 510,
+  "maintainerScriptsUnchanged": true,
+  "apparmorProfileUnchanged": true,
+  "installedIdentitySha256": "1bd7b099eec47dfe166ab16357b2fa14f23ce3932a083969072656b615e205ac",
+  "installerSha256": "dc35a120353fbb9a49cd7696db2912c91049bb208bbed917804e68a4413521ed",
+  "installExitCode": 0,
+  "rootSourceSha256": "5445bedcd1451257ec5f5c51ee41850732f7d9a978af384d1f5f6e2b9b9d0a46",
+  "normalObserverSubject": {
+    "manifestSha256": "3376a3e494b0f2b20c45bad361014b085191ef2e2ae9802ed4c823143349c23a",
+    "manifestCapturedBeforeRuntime": true,
+    "files": {
+      "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+      "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+      "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+      "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+      "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+      "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+      "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+      "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+      "scripts/native-shared-external.mjs": "bab7751e1bbd7f85b3e3025a865faedd4be7405e2a75a0de5195e4c4efe07ccb",
+      "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+      "scripts/native-shared-recovery.mjs": "d6108f4d7ca7feb94c14ffb7a1c64b7c6c8c6eec3eec2967cad1ea71f5a77c80",
+      "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+      "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+    },
+    "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c"
+  },
+  "observations": {
+    "editor": {
+      "receipt": {
+        "file": "current-editor.json",
+        "privateReceiptSha256": "cfba806037e92341ada9b29800ba2075f823a58cf9e2e592ed80768ee3c0e683"
+      },
+      "infrastructure": {
+        "file": "current-editor-infrastructure.json",
+        "privateReceiptSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+      }
+    },
+    "external": {
+      "receipt": {
+        "file": "current-external.json",
+        "privateReceiptSha256": "727f637610ec7c89d680f452645e820254ef2bab61ad4a02b516212ab807ebee"
+      },
+      "infrastructure": {
+        "file": "current-external-infrastructure.json",
+        "privateReceiptSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+      }
+    },
+    "failed-normal-recovery": {
+      "receipt": {
+        "file": "current-failed-normal-recovery.json",
+        "privateReceiptSha256": "4a7941abefdc907bc559b467258faaa09bc69463c898e2d02fe8218fccc58de6"
+      },
+      "infrastructure": {
+        "file": "current-failed-normal-recovery-infrastructure.json",
+        "privateReceiptSha256": "8fe08242c8aa0ed71cef211c78097d74a7047cbca9ab6c3ec9b5f9cb2a303798"
+      }
+    }
+  },
+  "osPointerResult": "failed-before-motion",
+  "scope": "Current installed creation/editor and external observations plus failed normal Recovery; historical13ab and instrumented Recovery are separate; no full Phase6, race resolution, reliability or containment acceptance",
+  "osPointerIdentity": "current-failed-os-pointer-identity.json"
+}

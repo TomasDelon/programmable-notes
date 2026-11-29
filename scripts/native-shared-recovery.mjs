@@ -18,6 +18,57 @@ import {
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const invalidBytes = Buffer.from('Synthetic invalid recovery sibling.\n');
+// Private read-only diagnostics; never source, paths or native authority.
+function observeRecoveryDialog() {
+  const { document } = globalThis;
+  const form = document.querySelector(
+    '[role="dialog"][aria-label="Recover a copy"]',
+  );
+  const version = document.querySelector('[aria-label="Recovery version"]');
+  const source = document.querySelector('[aria-label="MDX source"]');
+  const recover = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent.trim() === 'Recover a copy',
+  );
+  return {
+    formPresent: Boolean(form),
+    versionPresent: Boolean(version),
+    versionEnabled: Boolean(version && !version.disabled),
+    navExpanded:
+      document
+        .querySelector('[aria-label="Close navigation"]')
+        ?.getAttribute('aria-expanded') === 'true',
+    sourceFocused: Boolean(source?.contains(document.activeElement)),
+    recoverButtonPresent: Boolean(recover),
+    recoverButtonDisabled: Boolean(recover?.disabled),
+    optionCount: Math.min(version?.options?.length ?? 0, 66),
+  };
+}
+function closedRecoveryDialogObservation(value) {
+  const keys = [
+    'formPresent',
+    'versionPresent',
+    'versionEnabled',
+    'navExpanded',
+    'sourceFocused',
+    'recoverButtonPresent',
+    'recoverButtonDisabled',
+  ];
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !keys.every((key) => typeof value[key] === 'boolean') ||
+    !Number.isInteger(value.optionCount) ||
+    value.optionCount < 0 ||
+    value.optionCount > 66
+  )
+    return { status: 'unavailable' };
+  return {
+    status: 'observed',
+    ...Object.fromEntries(keys.map((key) => [key, value[key]])),
+    optionCount: value.optionCount,
+  };
+}
 export async function prepareInstalledRecovery({
   fixture,
   vault,
@@ -199,16 +250,53 @@ export async function prepareInstalledRecovery({
         }
       }
       async function recoveryDialog() {
-        const open = await sync(
-          `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
-        );
-        if (!open) await clickButton('Open navigation');
-        await clickButton('Recover a copy');
-        await waitFor(() =>
-          sync(
-            `return Boolean(document.querySelector('[aria-label="Recovery version"]:not(:disabled)'))`,
-          ),
-        );
+        let phase = 'recovery_dialog_navigation_state';
+        try {
+          await stage(phase);
+          const open = await sync(
+            `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
+          );
+          if (!open) {
+            phase = 'recovery_dialog_navigation_open';
+            await stage(phase);
+            await clickButton('Open navigation');
+          }
+          phase = 'recovery_dialog_navigation_ready';
+          await stage(phase);
+          await waitFor(() =>
+            sync(
+              `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
+            ),
+          );
+          phase = 'recovery_dialog_action';
+          await stage(phase);
+          await clickButton('Recover a copy');
+          phase = 'recovery_dialog_version_ready';
+          await stage(phase);
+          await waitFor(() =>
+            sync(
+              `return Boolean(document.querySelector('[aria-label="Recovery version"]:not(:disabled)'))`,
+            ),
+          );
+        } catch (error) {
+          let observation = { status: 'unavailable' };
+          try {
+            observation = closedRecoveryDialogObservation(
+              await sync(`return (${observeRecoveryDialog.toString()})()`),
+            );
+          } catch {
+            /* Secondary observation cannot replace the primary failure. */
+          }
+          try {
+            console.error(
+              'NATIVE_RECOVERY_DIALOG_OBSERVATION ' +
+                JSON.stringify({ phase, ...observation }),
+            );
+          } catch {
+            /* Console failure cannot replace the primary failure. */
+          }
+          throw error;
+        }
       }
       async function selectVersion() {
         const options = await sync(
@@ -360,6 +448,12 @@ export async function prepareInstalledRecovery({
         await chooseAndOpen();
         await stage('recovery_restart_source');
         await sourceShows(original);
+        await stage('recovery_restart_source_owner');
+        await waitFor(() =>
+          sync(
+            `const source=document.querySelector('[aria-label="MDX source"]');return Boolean(source?.contains(document.activeElement)&&document.querySelector('[aria-label="Document title"]')?.textContent==='primary.mdx'&&document.querySelector('[aria-label="Open navigation"]')?.getAttribute('aria-expanded')==='false')`,
+          ),
+        );
         await stage('recovery_restart_dialog');
         await recoveryDialog();
         await exactInventory(retained);

@@ -72,7 +72,7 @@ function fixture() {
     })),
     vaultInventory: vi.fn(async () => ({
       vaultId: 'vault',
-      entries: [{ logicalPath: 'note.md', bytes: 8 }],
+      entries: [{ kind: 'file' as const, logicalPath: 'note.md', bytes: 8 }],
     })),
     openVaultSources: vi.fn(async () => ({
       status: 'acquired' as const,

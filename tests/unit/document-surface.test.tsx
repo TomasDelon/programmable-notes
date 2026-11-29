@@ -185,9 +185,13 @@ async function nativeHost() {
       vaultInventory: async () => ({
         vaultId: 'vault',
         entries: [
-          { logicalPath: 'a.mdx', bytes: original.length },
-          { logicalPath: 'b.mdx', bytes: 1 },
-          { logicalPath: 'c.mdx', bytes: 1 },
+          {
+            kind: 'file' as const,
+            logicalPath: 'a.mdx',
+            bytes: original.length,
+          },
+          { kind: 'file' as const, logicalPath: 'b.mdx', bytes: 1 },
+          { kind: 'file' as const, logicalPath: 'c.mdx', bytes: 1 },
         ],
       }),
       openVaultSources: openSources,

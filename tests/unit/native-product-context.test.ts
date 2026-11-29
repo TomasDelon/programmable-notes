@@ -50,7 +50,9 @@ function fixture() {
   const save = vi.fn(async () => ({ revision: 'disk-1', durable: true }));
   const inventory = vi.fn(async () => ({
     vaultId: 'vault',
-    entries: [{ logicalPath: 'note.md', bytes: source.length }],
+    entries: [
+      { kind: 'file' as const, logicalPath: 'note.md', bytes: source.length },
+    ],
   }));
   const ports = inventoryPorts({
     chooseVault: choose,

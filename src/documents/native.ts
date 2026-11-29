@@ -1,5 +1,6 @@
 import type { DesktopContextInput } from './context';
 import type {
+  NativeInventoryEntry,
   NativeVaultInventoryInput,
   NativeVaultInventoryReply,
 } from './inventoryProtocol';
@@ -19,7 +20,7 @@ export interface NativeVaultInfo {
 }
 export interface NativeVaultInventory {
   vaultId: string;
-  entries: { logicalPath: string; bytes: number }[];
+  entries: NativeInventoryEntry[];
 }
 export type {
   NativeVaultInventoryInput,
@@ -52,10 +53,38 @@ export type NativeVaultOpenOutcome =
   NativeVaultDocuments | NativeVaultOpenRefused;
 export type NativeVaultCreateOutcome =
   NativeVaultCreated | NativeVaultCreateRefused;
+export interface NativeDirectoryInput {
+  vaultId: string;
+  operationId: string;
+  path: string;
+}
+export type NativeDirectoryOutcome =
+  | {
+      status: 'created';
+      vaultId: string;
+      operationId: string;
+      directory: { logicalPath: string; durabilityWarning: boolean };
+    }
+  | {
+      status: 'refused';
+      vaultId: string;
+      operationId: string;
+      path: string;
+      code: NativeVaultRefusalCode;
+    }
+  | { status: 'uncertain'; vaultId: string; operationId: string; path: string };
+export interface DirectoryCreationResult {
+  logicalPath: string;
+  durabilityWarning: boolean;
+  /** True only after a complete current native inventory observes the directory. */
+  observed: boolean;
+}
 export const nativeDocuments = {
   contextRead: () => invoke<unknown>('desktop_context_read'),
   contextWrite: (input: DesktopContextInput) =>
     invoke<unknown>('desktop_context_write', { input }),
+  createVaultDirectory: (input: NativeDirectoryInput) =>
+    invoke<NativeDirectoryOutcome>('create_vault_directory', { input }),
   chooseVault: () => invoke<NativeVaultInfo | null>('choose_vault'),
   vaultInventory: (input: NativeVaultInventoryInput) =>
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),

@@ -1,8 +1,61 @@
 # Programmable Notes implementation status
 
+## New Folder — installed validation in progress
+
+The approved Phase6 creation-only packet extends the existing vault controller and
+shared Source/Preview UI. Actual directory metadata appears as passive folder labels;
+directories cannot become Source grants or compiler inputs. New folder uses an
+editor-only command with scoped authority and an echoed operation ID. Unknown results
+remain sticky, prevent automatic retry and leave ordinary Source editing/autosave
+available. Known creation survives later inventory failure. Dismissal does not cancel
+a pending operation or discard its eventual warning.
+
+Native-documents passed 157 tests with seven existing ignores; native backend passed 47. The affected consumer suite including the adjacent Root guard passed 358 tests.
+Actual uninstalled empty-shell IPC passed seven editor checks and seven preview
+denials, with two closed sessions and all 56 existing Recovery entries preserved.
+Matching Chromium passed 26 native-entry cases, and real Store/controller autosave
+passed separately. The first browser run's three new failures are retained: those
+assertions bypassed the established notification Details control; the correction
+changes test and observer interaction rather than product behavior or deadlines.
+
+The current inspected no-security-test production image is installed: ELF
+`fe6c8b6b…`, DEB `43ad2749…`. Maintainer scripts and AppArmor match preceding 13ab.
+Actual editor 86271 (`lj0fcQ`) passed 19 folder/editor/context checkpoints; external
+98155 (`bOMNdE`) passed 16 full 4096-inventory/negative/history/restart checkpoints.
+Both preserved all 56 default Recovery entries and ended unforced without residual
+processes. Earlier installed results below retain their exact previous images.
+
+Normal Recovery 6853 (`XhpJPi`) failed at navigation acknowledgement after its
+Source-owner/original-byte/snapshot/interruption prefixes. OS-pointer 33085
+(`JP379c`) failed before motion/click because its unique accessibility target was not
+established. Bounded read role 50944 exited 0 without establishing a successful
+pointer action or Recovery result. No widening, retry or actual job is pending. The
+Root guard separately rejected two genuine late-choice races and passed 358 affected
+units; it does not establish historical Recovery causality.
+
+Full check v3 passed 1352 units, 442 tooling controls without skips, 179 matching
+Chromium cases, nine Pages and four local D1 cases. The separate product witness
+passed 13 injected-port/controller cases. Those results bind the exact 2168-input
+capture; subsequent public Recovery-harness cleanup to normal d610 observation
+fidelity is applied/frozen (three RED/23 focused GREEN/static) and is not a Recovery
+fix. Final current-source validation passed as recorded below; privacy/new-head CI delivery remains separate. [Current exact subjects and
+retained failures](security-evidence/2026-11-29-local-folders/README.md).
+Existing-entry move/rename, publication, reference journals and Trash remain gated.
+General native React remains disabled; PR #9 remains draft. No complete acceptance or
+delivery claim follows from these scoped passes.
+
+Full v4 remains failed: static checks,1352 units and438 tooling controls passed,
+then178 browser cases passed and one Restore remained busy. All2179 inputs stayed
+unchanged; Pages/storage were not reached. A separate unchanged-assertion two-case
+diagnostic passed; the delay remains unattributed. The subsequent final v5 passed
+formatting/lint/strict TypeScript,1352 units,438 tooling/zero skips,179 matching
+Chromium,9 Pages and4 local D1. Separate product witness13 passed; all2180 captured
+inputs stayed unchanged through both. Only result documentation changed afterward
+and was formatted separately. No timeout, retry or assertion changed.
+
 ## GTK chooser lifetime — installed full-size inventory
 
-The current local production candidate (ELF `d1a8b530…`, DEB `41c31be1…`)
+The preceding local production candidate (ELF `d1a8b530…`, DEB `41c31be1…`)
 passed the unchanged 4,096-entry installed journey: exact visible membership,
 Source DOM/focus/title/bytes/history, automatic original-membership recovery,
 negative permission/symlink controls, external updates and fresh-process reopen.
@@ -12,7 +65,7 @@ the pinned rfd dependency, preserving existing dialogs and native authorization.
 Actual accepted/cancelled async regressions fail with upstream Drop and pass with
 the correction. Dependency versions and security configuration are unchanged.
 
-The current candidate also passed an initial real chooser Cancel/reselect and
+That candidate also passed an initial real chooser Cancel/reselect and
 16-checkpoint editor/context journey, then ten Recovery checkpoints covering real
 save failure, interruption, read-only discovery/cancel, collision refusal, exact
 new-copy restoration and fresh-process reopen. All three passing journeys preserved
@@ -24,7 +77,8 @@ changing application code or deadlines. Final local checks passed 1,320 units, 3
 controls without skips, 176 browser cases, nine Pages and four storage cases; the
 separate injected-port product witness passed 13. All 2,143 frozen inputs remained
 unchanged through both runs. Only result documentation changed afterward and its
-formatting is checked separately. New-head CI remains to be observed. The preceding
+formatting is checked separately. Both required jobs for commit033cd20 passed
+CI46257278452. The preceding
 image's passes below are historical.
 
 [Candidate identities, actual observations and retained failures](security-evidence/2026-11-29-local-inventory-scale/README.md)
@@ -611,7 +665,7 @@ The combined local check passed1014 unit,159 Chromium,9 Pages and4 disposable
 local cloud cases plus static checks/build. Its185 tooling cases had183 passes
 and two scanner-dependent skips because the scanner path was omitted from that
 command. The final full tooling rerun with the pinned scanner and acceptance-state
-diagnostics and first-load schema2 passed191 tests, with zero failures or skips. Static checks also
+diagnostics and first-load schema2 passed 191 tests, with zero failures or skips. Static checks also
 passed. No skipped security control is counted passed.
 Actual installed recovery acceptance and full native React integration remain
 separate unresolved gates. The proposed installed recovery and native denial

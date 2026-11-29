@@ -17,7 +17,7 @@ it('carries opaque vault identity through inventory and selected relative-source
     sequence: 0,
     nextCursor: null,
     vaultId: 'origin-vault',
-    entries: [{ logicalPath: 'a.mdx', bytes: 12 }],
+    entries: [{ kind: 'file', logicalPath: 'a.mdx', bytes: 12 }],
   };
   invoke.mockResolvedValue(receipt);
   expect(

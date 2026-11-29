@@ -11,11 +11,10 @@ import type {
   PrepareExternalHistory,
 } from '../editor/sourceWitness';
 
-export interface ProductNavigationEntry {
-  readonly logicalPath: string;
-  readonly bytes: number;
-  readonly loadedSessionId: string | null;
-}
+export type ProductNavigationEntry =
+  import('../documents/inventoryProtocol').NativeInventoryEntry & {
+    readonly loadedSessionId: string | null;
+  };
 export interface LoadedProductDocument {
   readonly sessionId: string;
   readonly logicalPath: string;
@@ -86,7 +85,8 @@ export interface ProductSnapshot {
   readonly entries: readonly ProductNavigationEntry[];
   readonly loadedDocuments: readonly LoadedProductDocument[];
   readonly selectedSessionId: string | null;
-  readonly operation: 'choose' | 'index' | 'open' | 'create' | 'close' | null;
+  readonly operation:
+    'choose' | 'index' | 'open' | 'create' | 'createDirectory' | 'close' | null;
   readonly error: string | null;
   readonly unresolvedCleanup: number;
   readonly closing: boolean;
@@ -125,6 +125,10 @@ export interface ProductApplication {
   refreshInventory(): Promise<void>;
   open(logicalPath: string): Promise<void>;
   create(logicalPath: string, initialSource: string): Promise<void>;
+  /** Optional scoped platform capability; no filesystem fallback. */
+  createDirectory?(
+    path: string,
+  ): Promise<import('../documents/native').DirectoryCreationResult>;
   select(sessionId: string): void;
   retrySave(sessionId: string): Promise<void>;
   retainAttempt(sessionId: string, batch: SourceBatch): Promise<void>;

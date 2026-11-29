@@ -65,6 +65,8 @@ type NativeFixture = {
   browserStorageOpens: number;
   saves: { id: string; revision: string; source: string }[];
   files: Record<string, string>;
+  directories: string[];
+  directoryOutcome?: 'uncertain' | 'lost';
   opens: { id: string; path: string }[];
   closed: string[];
   holdRecoveryRead?: boolean;
@@ -97,6 +99,7 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
           },
           lastVaultHint: null,
         },
+        directories: ['math'],
         commands: [],
         browserStorageOpens: 0,
         saves: [],
@@ -171,7 +174,10 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
       const inventorySweeps = new Map<
         string,
         {
-          entries: { logicalPath: string; bytes: number }[];
+          entries: (
+            | { kind: 'file'; logicalPath: string; bytes: number }
+            | { kind: 'directory'; logicalPath: string }
+          )[];
           offset: number;
           sequence: number;
           cursor: string;
@@ -333,11 +339,19 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
               throw Error('Unexpected inventory action');
             const sweepId = nextInventoryToken();
             inventoryOwned.add(sweepId);
-            const entries = Object.entries(fixture.files).map(
-              ([logicalPath, text]) => ({
+            const entries: (
+              | { kind: 'file'; logicalPath: string; bytes: number }
+              | { kind: 'directory'; logicalPath: string }
+            )[] = Object.entries(fixture.files).map(([logicalPath, text]) => ({
+              kind: 'file' as const,
+              logicalPath,
+              bytes: new TextEncoder().encode(text).length,
+            }));
+            entries.push(
+              ...fixture.directories.map((logicalPath) => ({
+                kind: 'directory' as const,
                 logicalPath,
-                bytes: new TextEncoder().encode(text).length,
-              }),
+              })),
             );
             const nextCursor =
               entries.length > 256 ? nextInventoryToken() : null;
@@ -391,6 +405,72 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
                   durabilityWarning: false,
                 };
               }),
+            };
+          }
+          if (command === 'create_vault_directory') {
+            keys(args, ['input']);
+            const input = args.input as Record<string, unknown>;
+            keys(input, ['vaultId', 'operationId', 'path']);
+            if (
+              !authorized ||
+              input.vaultId !== vaultId ||
+              typeof input.operationId !== 'string' ||
+              !/^[a-f0-9]{32}$/.test(input.operationId) ||
+              typeof input.path !== 'string'
+            )
+              throw Error('Invalid directory authority');
+            const { operationId, path } = input;
+            const parts = path.split('/');
+            if (path in fixture.files || fixture.directories.includes(path))
+              return {
+                status: 'refused',
+                vaultId,
+                operationId,
+                path,
+                code: 'conflict',
+              };
+            if (
+              parts.length > 16 ||
+              new TextEncoder().encode(path).length > 4096 ||
+              path.includes('\\') ||
+              path.includes('\0') ||
+              parts.some(
+                (part) =>
+                  !part ||
+                  [
+                    '.',
+                    '..',
+                    '.git',
+                    'node_modules',
+                    '.programmable-notes',
+                  ].includes(part),
+              ) ||
+              parts
+                .slice(0, -1)
+                .some(
+                  (_, index) =>
+                    !fixture.directories.includes(
+                      parts.slice(0, index + 1).join('/'),
+                    ),
+                )
+            )
+              return {
+                status: 'refused',
+                vaultId,
+                operationId,
+                path,
+                code: 'rejected',
+              };
+            fixture.directories.push(path);
+            if (fixture.directoryOutcome === 'lost')
+              throw Error('Synthetic lost directory reply');
+            if (fixture.directoryOutcome === 'uncertain')
+              return { status: 'uncertain', vaultId, operationId, path };
+            return {
+              status: 'created',
+              vaultId,
+              operationId,
+              directory: { logicalPath: path, durabilityWarning: false },
             };
           }
           if (command === 'create_vault_source') {
@@ -713,6 +793,23 @@ async function saved(page: Page, source: string) {
   await expect(
     page.getByRole('status', { name: 'Document save status' }),
   ).toHaveText('Saved to file');
+}
+async function expectOperationDetails(page: Page, expected: string) {
+  const notice = page.locator('[data-notification-id="product-operation"]');
+  await expect(notice).toHaveAttribute('role', 'alert');
+  await expect(
+    notice.getByText('The operation could not finish.', { exact: true }),
+  ).toBeVisible();
+  await notice.getByRole('button', { name: 'Details', exact: true }).click();
+  const details = page.getByRole('dialog', {
+    name: 'Notification details',
+    exact: true,
+  });
+  await expect(details.locator('pre')).toHaveText(expected);
+  await details
+    .getByRole('button', { name: 'Close details', exact: true })
+    .click();
+  await expect(details).toBeHidden();
 }
 async function openSettings(page: Page) {
   await page.keyboard.press('Control+k');
@@ -2224,3 +2321,142 @@ test('shared Settings and confirmed note selection produce only display and pass
   expect((await fixture(restarted)).saves).toEqual([]);
   expect((await fixture(restarted)).browserStorageOpens).toBe(0);
 });
+
+test('creates an observed folder and a relative note without replacing the current Source owner or history', async ({
+  page,
+}) => {
+  await nativeEntry(page);
+  await openNote(page);
+  await dismissNavigation(page);
+  const source = page.getByRole('textbox', { name: 'MDX source' }),
+    handle = await source.elementHandle();
+  await source.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Before folder.');
+  await saved(page, original + 'Before folder.');
+  await navigation(page);
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(
+    (await fixture(page)).commands.filter(
+      (value) => value.command === 'create_vault_directory',
+    ),
+  ).toHaveLength(0);
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Folder path' }).fill('Projects');
+  await page
+    .getByRole('button', { name: 'Create folder', exact: true })
+    .click();
+  await expect(page.getByRole('dialog', { name: 'New folder' })).toBeHidden();
+  await expect(
+    page.getByLabel('Folder Projects', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Open Projects', exact: true }),
+  ).toHaveCount(0);
+  expect(
+    await source.evaluate((element, previous) => element === previous, handle),
+  ).toBe(true);
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Folder path' }).fill('Projects');
+  await page
+    .getByRole('button', { name: 'Create folder', exact: true })
+    .click();
+  await expectOperationDetails(
+    page,
+    'Folder creation refused (conflict). No directory was created.',
+  );
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dismissNavigation(page);
+  await source.click();
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await page.keyboard.press('Control+Shift+z');
+  await saved(page, original + 'Before folder.');
+  const before = await fixture(page);
+  expect(before.opens).toHaveLength(1);
+  expect(before.closed).toHaveLength(0);
+  expect(before.directories.filter((path) => path === 'Projects')).toHaveLength(
+    1,
+  );
+  const requests = before.commands
+    .filter((value) => value.command === 'create_vault_directory')
+    .map((value) => value.args.input as { operationId: string; path: string });
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.operationId).toMatch(/^[a-f0-9]{32}$/);
+  expect(requests[1]!.operationId).not.toBe(requests[0]!.operationId);
+  await navigation(page);
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Vault-relative filename' })
+    .fill('Projects/note.mdx');
+  await page
+    .getByRole('button', { name: 'Create document', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Document title' }),
+  ).toHaveText('note.mdx');
+  await expect(page.getByRole('textbox', { name: 'MDX source' })).toBeFocused();
+  const after = await fixture(page);
+  expect(after.files['Projects/note.mdx']).toBe('');
+  expect(after.files['math/note.mdx']).toBe(original + 'Before folder.');
+});
+for (const outcome of ['uncertain', 'lost'] as const)
+  test(`does not infer folder success or retry after ${outcome} mkdir while ordinary Source autosave and history continue`, async ({
+    page,
+  }) => {
+    await nativeEntry(page);
+    await openNote(page);
+    await page.evaluate((value) => {
+      (
+        window as unknown as { __nativeFixture: NativeFixture }
+      ).__nativeFixture.directoryOutcome = value;
+    }, outcome);
+    const source = page.getByRole('textbox', { name: 'MDX source' }),
+      handle = await source.elementHandle();
+    await navigation(page);
+    await page.getByRole('button', { name: 'New folder', exact: true }).click();
+    await page
+      .getByRole('textbox', { name: 'Folder path' })
+      .fill('Unconfirmed');
+    await page
+      .getByRole('button', { name: 'Create folder', exact: true })
+      .click();
+    await expectOperationDetails(
+      page,
+      'Folder creation is unconfirmed. Do not retry; native completion must be resolved. Existing document editing remains available.',
+    );
+    await expect(
+      page.getByRole('button', { name: 'Create folder', exact: true }),
+    ).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(
+      page.getByLabel('Folder Unconfirmed', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'New folder', exact: true }),
+    ).toBeDisabled();
+    expect(
+      await source.evaluate(
+        (element, previous) => element === previous,
+        handle,
+      ),
+    ).toBe(true);
+    await dismissNavigation(page);
+    await source.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('After uncertain folder.');
+    await saved(page, original + 'After uncertain folder.');
+    await page.keyboard.press('Control+z');
+    await saved(page, original);
+    await page.keyboard.press('Control+Shift+z');
+    await saved(page, original + 'After uncertain folder.');
+    const state = await fixture(page);
+    expect(
+      state.commands.filter(
+        (value) => value.command === 'create_vault_directory',
+      ),
+    ).toHaveLength(1);
+    expect(state.opens).toHaveLength(1);
+    expect(state.closed).toHaveLength(0);
+  });

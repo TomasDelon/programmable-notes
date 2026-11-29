@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "result": "failed",
+  "command": "npm run check",
+  "session": 3328,
+  "sourceInputs": 2179,
+  "changedInputs": 0,
+  "static": "passed",
+  "units": 1352,
+  "toolingPassed": 438,
+  "toolingSkipped": 0,
+  "browserPassed": 178,
+  "browserFailed": 1,
+  "failedCase": "plain prose competing-save composition, restart and explicit Recovery",
+  "failedBoundary": "Restore as new note remained busy before Recovered title acknowledgement",
+  "observation": {
+    "clickDelivered": true,
+    "restoreAndDiscardDisabled": true,
+    "settingsStillOpenAtFailure": true,
+    "originalTitleAndSourceRetained": true,
+    "alertObserved": false,
+    "cause": "unattributed"
+  },
+  "traceSha256": "6482b21c18852f7ec537c4e2af3eedc012711a00151779e6913df3bdefabc9b8",
+  "downstreamPagesAndStorage": "not_executed",
+  "diagnostic": {
+    "session": 56587,
+    "exitCode": 0,
+    "casesPassed": 2,
+    "unchangedSourceInputs": 2179,
+    "scope": "Same two cases/actions/assertions/deadlines; isolated single-worker diagnostic copy adds read-only projection only after an original assertion fails; failure did not reproduce; no correction or reliability established"
+  },
+  "scope": "Retained automated browser failure, separate from installed native Recovery failures; no timeout/retry/assertion change"
+}

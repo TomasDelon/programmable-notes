@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use native_documents::{Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES};
+use native_documents::{InventoryEntryKind, Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES};
 use std::{
     fs,
     os::unix::fs::symlink,
@@ -195,17 +195,23 @@ fn deepest_dense_directory_fixture_finishes_within_the_derived_page_cap() {
     let vault = Vault::select_authorized(&f.0).unwrap();
     let mut sweep = vault.begin_inventory().unwrap();
     let mut pages = 0;
+    let mut paths = std::collections::HashSet::new();
     loop {
         let page = sweep.advance().unwrap();
         pages += 1;
         assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
-        assert!(page.entries.is_empty());
+        assert!(page.entries.len() <= INVENTORY_PAGE_WORK);
+        for row in page.entries {
+            assert!(matches!(row.kind, InventoryEntryKind::Directory));
+            assert!(paths.insert(row.logical_path));
+        }
         assert!(pages <= MAX_INVENTORY_PAGES);
         if page.complete {
             assert_eq!(page.visited, 4096);
             break;
         }
     }
+    assert_eq!(paths.len(), 4096);
     assert!(
         pages >= 360,
         "Fixture must exercise the final-verification bound, got {pages}"
@@ -292,7 +298,7 @@ fn full_supported_entry_budget_completes_without_payload_reads_duplicates_or_fd_
     assert_eq!(rows.len(), 4096);
     assert!(rows
         .iter()
-        .all(|row| row.bytes == b"Source payload must not be read".len() as u64));
+        .all(|row| matches!(row.kind, InventoryEntryKind::File { bytes } if bytes == b"Source payload must not be read".len() as u64)));
     let actual: HashSet<_> = rows.into_iter().map(|row| row.logical_path).collect();
     assert_eq!(
         actual.len(),
@@ -322,7 +328,7 @@ fn permission_revocation_after_a_page_retires_the_sweep_and_restoration_allows_a
     assert!(first
         .entries
         .iter()
-        .all(|row| row.logical_path.starts_with("nested/")));
+        .all(|row| row.logical_path == "nested" || row.logical_path.starts_with("nested/")));
     let nested = f.0.join("nested");
     struct Restore(PathBuf, fs::Permissions);
     impl Drop for Restore {
@@ -363,7 +369,18 @@ fn permission_revocation_after_a_page_retires_the_sweep_and_restoration_allows_a
     drop(sweep);
     assert_eq!(descriptors(&f.0), baseline);
     drop(restore);
-    assert_eq!(vault.inventory().unwrap().len(), 700);
+    let restored = vault.inventory().unwrap();
+    assert_eq!(restored.len(), 701);
+    assert_eq!(
+        restored
+            .iter()
+            .filter(|row| matches!(row.kind, InventoryEntryKind::File { .. }))
+            .count(),
+        700
+    );
+    assert!(restored.iter().any(
+        |row| row.logical_path == "nested" && matches!(row.kind, InventoryEntryKind::Directory)
+    ));
     assert_eq!(descriptors(&f.0), baseline);
 }
 
@@ -391,7 +408,10 @@ fn directory_replacement_after_walking_is_rejected_by_final_path_verification() 
         pages += 1;
         assert!(pages < MAX_INVENTORY_PAGES);
         assert!(page.work > 0 && page.work <= INVENTORY_PAGE_WORK);
-        assert!(page.entries.is_empty());
+        assert!(page
+            .entries
+            .iter()
+            .all(|row| matches!(row.kind, InventoryEntryKind::Directory)));
         assert!(
             !page.complete,
             "Dense verification must still have work remaining"

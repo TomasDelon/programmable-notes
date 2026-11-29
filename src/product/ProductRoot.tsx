@@ -12,12 +12,14 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type SetStateAction,
 } from 'react';
 import {
   BookOpen,
   FilePlus2,
   FileText,
   FolderOpen,
+  FolderPlus,
   Settings2,
 } from 'lucide-react';
 import type { ProductApplication } from './productApplication';
@@ -109,12 +111,28 @@ export function ProductRoot({
     () => services.initialPreferences ?? { mode: 'source', theme: 'dark' },
   );
   const [leftOpen, setLeftOpen] = useState(false);
+  const navigationIntent = useRef(0);
+  const changeLeftOpen = useCallback((next: SetStateAction<boolean>) => {
+    navigationIntent.current++;
+    setLeftOpen(next);
+  }, []);
   const [rightOpen, setRightOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<'documents' | 'connections'>(
     'documents',
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
+  const [folderPath, setFolderPath] = useState('Untitled');
+  const [folderBusy, setFolderBusy] = useState(false);
+  const folderRequest = useRef(0);
+  const folderOwner = useRef<{
+    application: ProductApplication;
+    id: string | null;
+    mount: number;
+    mode: 'source' | 'preview';
+    vaultLabel: string | null;
+  } | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const creationRequest = useRef(0);
   const [filename, setFilename] = useState('Untitled.md');
@@ -145,16 +163,29 @@ export function ProductRoot({
   const documentScroll = useRef<HTMLDivElement>(null);
   const navigation = useRef<WorkspaceNavigationHandle | null>(null);
   const { notify, dismiss } = useNotifications();
-  const latest = useRef({ application, id, editorMount });
-  useLayoutEffect(() => {
-    latest.current = { application, id, editorMount };
-  });
   const selectedIsNote = !!metadata && isMdxSource(metadata.logicalPath);
   const mode = selectedIsNote ? preferences.mode : 'source';
+  const latest = useRef({ application, id, editorMount, mode });
+  useLayoutEffect(() => {
+    latest.current = { application, id, editorMount, mode };
+  });
   const source = document?.witness.source ?? '';
   const reactEnabled = corePluginEnabled(preferences.corePlugins, 'react');
   const updateInputExcluded = updateExcludesInput(snapshot.updates?.phase);
 
+  useEffect(() => {
+    const owner = folderOwner.current;
+    if (
+      folderOpen &&
+      owner &&
+      (owner.application !== application ||
+        owner.id !== id ||
+        owner.mount !== editorMount)
+    ) {
+      folderRequest.current++;
+      setFolderOpen(false);
+    }
+  }, [application, id, editorMount, folderOpen]);
   const report = useCallback(
     (reason: unknown) => {
       notify({
@@ -391,8 +422,9 @@ export function ProductRoot({
       return (
         current.loadedDocuments.find((entry) => entry.sessionId === key)
           ?.logicalPath ??
-        current.entries.find((entry) => entry.logicalPath === key)
-          ?.logicalPath ??
+        current.entries.find(
+          (entry) => entry.kind === 'file' && entry.logicalPath === key,
+        )?.logicalPath ??
         null
       );
     },
@@ -460,7 +492,7 @@ export function ProductRoot({
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
       // Recovery's modal controls own keyboard input, including native undo.
       // Do not dispatch background document commands or open another overlay.
-      if (recoveryOpen && snapshot.recovery) return;
+      if ((recoveryOpen && snapshot.recovery) || folderOpen) return;
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'k' &&
@@ -488,7 +520,8 @@ export function ProductRoot({
         event.key.toLowerCase() === 'z' &&
         !settingsOpen &&
         !commandOpen &&
-        !createOpen
+        !createOpen &&
+        !folderOpen
       ) {
         // Editor surfaces and forms own their own input history. Chrome focus
         // uses the same canonical editor commands, never the browser's last
@@ -524,8 +557,14 @@ export function ProductRoot({
   });
   const entries = [...snapshot.entries];
   for (const loaded of snapshot.loadedDocuments)
-    if (!entries.some((entry) => entry.logicalPath === loaded.logicalPath))
+    if (
+      !entries.some(
+        (entry) =>
+          entry.kind === 'file' && entry.logicalPath === loaded.logicalPath,
+      )
+    )
       entries.push({
+        kind: 'file',
         logicalPath: loaded.logicalPath,
         loadedSessionId: loaded.sessionId,
         bytes: 0,
@@ -534,17 +573,38 @@ export function ProductRoot({
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
     if (key === 'choose' && canLeave()) {
+      const intent = ++navigationIntent.current;
+      const previousVault = application.snapshot().vaultLabel;
       const restore = interaction.reserveDocumentOpen(preferences.mode);
       run(async () => {
         const choice = await application.chooseVault();
+        const current = application.snapshot();
         if (
-          latest.current.application === application &&
-          application.snapshot().vaultLabel
+          !mounted.current ||
+          latest.current.application !== application ||
+          navigationIntent.current !== intent ||
+          current.selectedSessionId !== null ||
+          !current.vaultLabel ||
+          (!choice && current.vaultLabel === previousVault)
         )
-          setLeftOpen(true);
+          return;
+        setLeftOpen(true);
         const path = choice?.restorePath();
         if (path) await restore(path);
       });
+    }
+    if (key === 'new-folder' && application.createDirectory && canLeave()) {
+      folderRequest.current++;
+      folderOwner.current = {
+        application,
+        id: application.snapshot().selectedSessionId,
+        mount: editorMount,
+        mode,
+        vaultLabel: application.snapshot().vaultLabel,
+      };
+      setFolderPath('Untitled');
+      setFolderBusy(false);
+      setFolderOpen(true);
     }
     if (key === 'new' && canLeave()) {
       creationRequest.current++;
@@ -556,12 +616,14 @@ export function ProductRoot({
   };
   const allCommands: DocumentCommand[] = [
     ...documentFormattingCommands(selectedIsNote, mode),
-    ...entries.map((entry) => ({
-      id: 'document:' + (entry.loadedSessionId ?? entry.logicalPath),
-      name: entry.logicalPath,
-      description: snapshot.vaultLabel ?? 'Local vault',
-      icon: FileText,
-    })),
+    ...entries
+      .filter((entry) => entry.kind === 'file')
+      .map((entry) => ({
+        id: 'document:' + (entry.loadedSessionId ?? entry.logicalPath),
+        name: entry.logicalPath,
+        description: snapshot.vaultLabel ?? 'Local vault',
+        icon: FileText,
+      })),
     {
       id: 'action:source',
       name: 'Edit source',
@@ -590,6 +652,17 @@ export function ProductRoot({
       icon: FilePlus2,
       enabled: !!snapshot.vaultLabel,
     },
+    ...(application.createDirectory
+      ? [
+          {
+            id: 'action:new-folder',
+            name: 'New folder',
+            description: 'Create a real folder in this vault',
+            icon: FolderPlus,
+            enabled: !!snapshot.vaultLabel && !snapshot.unresolvedCleanup,
+          },
+        ]
+      : []),
     {
       id: 'action:settings',
       name: 'Settings',
@@ -637,7 +710,7 @@ export function ProductRoot({
         switchMode={interaction.switchMode}
         leftOpen={leftOpen}
         rightOpen={rightOpen}
-        setLeftOpen={setLeftOpen}
+        setLeftOpen={changeLeftOpen}
         setRightOpen={setRightOpen}
         sidebarView={sidebarView}
         setSidebarView={setSidebarView}
@@ -692,6 +765,20 @@ export function ProductRoot({
               <FilePlus2 size={15} /> New document
             </button>
           )}
+          {snapshot.vaultLabel && application.createDirectory && (
+            <button
+              type="button"
+              className="web-button"
+              disabled={
+                !!snapshot.operation ||
+                snapshot.closing ||
+                !!snapshot.unresolvedCleanup
+              }
+              onClick={() => action('new-folder')}
+            >
+              <FolderPlus size={15} /> New folder
+            </button>
+          )}
         </div>
         {snapshot.recovery && (
           <button
@@ -724,17 +811,27 @@ export function ProductRoot({
                 .toLocaleLowerCase()
                 .includes(query.toLocaleLowerCase()),
             )
-            .map((entry) => (
-              <DocumentNavigationRow
-                key={entry.logicalPath}
-                title={entry.logicalPath}
-                selected={!!id && entry.loadedSessionId === id}
-                icon={FileText}
-                onOpen={() =>
-                  openEntry(entry.loadedSessionId ?? entry.logicalPath)
-                }
-              />
-            ))}
+            .map((entry) =>
+              entry.kind === 'directory' ? (
+                <p
+                  key={'directory:' + entry.logicalPath}
+                  className="web-detail-path"
+                  aria-label={'Folder ' + entry.logicalPath}
+                >
+                  <FolderOpen size={15} /> {entry.logicalPath}
+                </p>
+              ) : (
+                <DocumentNavigationRow
+                  key={'file:' + entry.logicalPath}
+                  title={entry.logicalPath}
+                  selected={!!id && entry.loadedSessionId === id}
+                  icon={FileText}
+                  onOpen={() =>
+                    openEntry(entry.loadedSessionId ?? entry.logicalPath)
+                  }
+                />
+              ),
+            )}
         </nav>
         {!snapshot.vaultLabel && (
           <p>Choose a local folder to open your notes.</p>
@@ -943,6 +1040,139 @@ export function ProductRoot({
           onClose={() => setRecoveryOpen(false)}
           report={report}
         />
+      )}
+      {folderOpen && application.createDirectory && (
+        <ProductDialog
+          title="New folder"
+          shouldRestoreFocus={() => {
+            const owner = folderOwner.current,
+              active = globalThis.document.activeElement;
+            return (
+              !!owner &&
+              mounted.current &&
+              latest.current.application === owner.application &&
+              latest.current.id === owner.id &&
+              latest.current.editorMount === owner.mount &&
+              owner.application.snapshot().selectedSessionId === owner.id &&
+              latest.current.mode === owner.mode &&
+              interaction.shouldRestoreDialogFocus() &&
+              (!active ||
+                active === globalThis.document.body ||
+                !!active.closest('[role="dialog"][aria-label="New folder"]'))
+            );
+          }}
+          onClose={() => {
+            folderRequest.current++;
+            setFolderOpen(false);
+          }}
+        >
+          <form
+            className="web-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const owner = folderOwner.current;
+              if (
+                folderBusy ||
+                !owner ||
+                owner.application !== application ||
+                owner.id !== application.snapshot().selectedSessionId ||
+                owner.mount !== editorMount ||
+                owner.vaultLabel !== application.snapshot().vaultLabel ||
+                !canLeave()
+              )
+                return;
+              const app = application,
+                before = app.snapshot(),
+                path = folderPath,
+                request = ++folderRequest.current,
+                mount = editorMount;
+              setFolderBusy(true);
+              run(async () => {
+                try {
+                  const result = await app.createDirectory!(path);
+                  const after = app.snapshot();
+                  // Completion feedback belongs to the admitted operation. Closing
+                  // its dialog does not cancel the native request or its warnings.
+                  if (
+                    !mounted.current ||
+                    latest.current.application !== app ||
+                    before.vaultLabel !== after.vaultLabel
+                  )
+                    return;
+                  notify({
+                    id: 'product-folder',
+                    message: result.observed
+                      ? result.durabilityWarning
+                        ? 'Folder created. Durability could not be confirmed.'
+                        : 'Folder created.'
+                      : result.durabilityWarning
+                        ? 'Folder created. Its listing and durability could not be confirmed.'
+                        : 'Folder created. Its listing is currently unavailable.',
+                    persistent: result.durabilityWarning || !result.observed,
+                  });
+                  if (
+                    latest.current.editorMount !== mount ||
+                    folderRequest.current !== request ||
+                    latest.current.id !== before.selectedSessionId ||
+                    latest.current.mode !== owner.mode ||
+                    after.closing
+                  )
+                    return;
+                  setFolderOpen(false);
+                } catch (reason) {
+                  if (
+                    mounted.current &&
+                    latest.current.application === app &&
+                    before.vaultLabel === app.snapshot().vaultLabel
+                  )
+                    report(reason);
+                } finally {
+                  if (
+                    mounted.current &&
+                    latest.current.application === app &&
+                    folderRequest.current === request
+                  )
+                    setFolderBusy(false);
+                }
+              });
+            }}
+          >
+            <label>
+              Folder path
+              <input
+                data-autofocus
+                disabled={folderBusy}
+                aria-label="Folder path"
+                value={folderPath}
+                onChange={(event) => setFolderPath(event.target.value)}
+              />
+            </label>
+            {folderBusy && (
+              <p role="status">
+                Creating folder. Closing this dialog does not cancel creation.
+              </p>
+            )}
+            <div className="web-form-actions">
+              <button
+                type="submit"
+                className="web-button"
+                disabled={folderBusy || !!snapshot.unresolvedCleanup}
+              >
+                Create folder
+              </button>
+              <button
+                type="button"
+                className="web-button"
+                onClick={() => {
+                  folderRequest.current++;
+                  setFolderOpen(false);
+                }}
+              >
+                {folderBusy ? 'Close' : 'Cancel'}
+              </button>
+            </div>
+          </form>
+        </ProductDialog>
       )}
       {createOpen && (
         <ProductDialog

@@ -9,7 +9,11 @@ type Request =
 const a = 'a'.repeat(32),
   b = 'b'.repeat(32),
   c = 'c'.repeat(32);
-const row = (logicalPath: string) => ({ logicalPath, bytes: 12 });
+const row = (logicalPath: string) => ({
+  kind: 'file' as const,
+  logicalPath,
+  bytes: 12,
+});
 const page = (
   entries = [row('old.mdx')],
   sequence = 0,

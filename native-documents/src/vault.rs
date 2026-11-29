@@ -2,8 +2,8 @@
 //! Skip only real directories named .git, node_modules, or .programmable-notes.
 //! Other regular non-source files are ignored; symlinks and special entries fail closed.
 use crate::{
-    linux::AuthorizedFile, CreatedDirectory, Error, InventoryEntry, MAX_DOCUMENTS,
-    MAX_SOURCE_BYTES, MAX_TOTAL_BYTES,
+    linux::AuthorizedFile, CreatedDirectory, Error, InventoryEntry, InventoryEntryKind,
+    MAX_DOCUMENTS, MAX_SOURCE_BYTES, MAX_TOTAL_BYTES,
 };
 use std::{
     collections::HashSet,
@@ -357,6 +357,19 @@ impl InventorySweep {
                         .read(true)
                         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
                         .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))?;
+                    let logical_path = relative
+                        .to_str()
+                        .ok_or(Error::Rejected("Folder directory paths must be UTF-8"))?;
+                    if !valid_relative_components(logical_path, MAX_DEPTH) {
+                        return Err(Error::Rejected("Unsupported vault directory path"));
+                    }
+                    // Directory metadata is emitted in this already-charged classification
+                    // step. No additional walk, deferred empty-directory test or restart
+                    // work is introduced; the existing 4096/256/370 bounds still apply.
+                    entries.push(InventoryEntry {
+                        logical_path: logical_path.to_owned(),
+                        kind: InventoryEntryKind::Directory,
+                    });
                     let child = InventoryFrame::new(child, relative, frame.depth + 1)?;
                     self.directories.push(VerifiedDirectory {
                         relative: child.relative.clone(),
@@ -377,7 +390,9 @@ impl InventorySweep {
                     validate_source_path(logical_path)?;
                     entries.push(InventoryEntry {
                         logical_path: logical_path.to_owned(),
-                        bytes: metadata.len(),
+                        kind: InventoryEntryKind::File {
+                            bytes: metadata.len(),
+                        },
                     });
                 } else {
                     return Err(Error::Rejected(

@@ -22,6 +22,7 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
     vaultInventory: vi.fn(async (vaultId) => ({
       vaultId,
       entries: [...disk].map(([logicalPath, source]) => ({
+        kind: 'file' as const,
         logicalPath,
         bytes: new TextEncoder().encode(source).length,
       })),
@@ -255,7 +256,9 @@ describe('native inventory observation ownership', () => {
       expect(retired).toBe(true);
       finish({
         vaultId: 'vault',
-        entries: [{ logicalPath: 'retired.mdx', bytes: 1 }],
+        entries: [
+          { kind: 'file' as const, logicalPath: 'retired.mdx', bytes: 1 },
+        ],
       });
       await pending;
       await tick();

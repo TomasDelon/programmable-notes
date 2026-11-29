@@ -1,122 +1,106 @@
 # Project state
 
-Updated 29 November 2026. Continue the approved plan; preserve retained artifacts,
-fixtures, recovery data and earlier failed observations. The operational ledger is
-`.superpowers/sdd/approved-plan/progress.md` (ignored).
+Updated 29 November 2026. Continue the approved plan in this local checkout.
+Preserve every artifact, synthetic fixture, Recovery store and failed observation.
+Operational ledger: `.superpowers/sdd/approved-plan/progress.md`.
 
-## Current local candidate
+## Current delivery scope
 
-The installed production ELF is
-`d1a8b530d384d73338ab96a38102e4cda058b3efbf5299a5ec3eeef72ee08756`.
-Its DEB is
-`41c31be1818d0dba77e10cb917e3cd86eb7d195723a719df6ea6099761d8beb0`.
-Readonly copies and full metadata are referenced by
-`.cache/local-acceptance/phase5-rfd-production-package-identity.json`.
-The candidate was built from the current chooser-lifetime changes based on the
-last checked checkpoint. All 509 captured source/build inputs stayed unchanged
-through the package build. Package inspection passed; maintainer scripts and
-AppArmor profile match the preceding package. Later observer changes are
-unbundled and separately hashed in their runtime manifests.
+The Phase6 creation-only packet extends the existing controller, native ports and
+shared Source/Preview UI. Empty folders are passive metadata, never Source/compiler
+grants. Editor-only mkdir echoes a correlation ID; it is not idempotency or
+filesystem authority. Unknown stays sticky without retry or inference from later
+existence; ordinary Source/autosave continues. Captured-parent descriptor semantics
+are explicit. Existing-entry moves, reference journals, Trash and concurrent
+original-file conflict publication remain gated.
 
-The pinned rfd fork releases the owned chooser reference after native destruction.
-Actual accepted/cancelled async regressions fail with upstream Drop and pass with
-the correction, using identical test bytes and fresh Xvfb/private HOME/XDG.
-The internal chooser is released once; accepted paths survive and cancel returns
-None. Both upstream legal texts remain unchanged. Eleven native-notice controls,
-actual notice generation, lint and cargo fmt passed. Independent source review
-found no material issue.
+A separately proved Root race let held vault choice reopen navigation over newer
+Source or an explicit panel close. Two genuine RED cases now pass;358 affected
+units and independent review passed. Its relation to native Recovery is unproved.
 
-The first installer stopped before unpacking because its restricted child PATH
-omitted sbin helpers; the old installed ELF was independently verified unchanged.
-That script/log remain retained. A reviewed v2 changed only dpkg's child PATH and
-installed/verified the new ELF. No installer is pending.
+The retained installed production ELF is
+`fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13`,
+DEB `43ad2749e019f2ab8875a1d18bc37fadfa5197a6a9c505f14d9066a53ffd34e0`.
+It was built from the dirty packet based on033cd20;510 captured inputs stayed
+unchanged. Inspection, reviewed FD-pinned installation and independent installed
+hash verification passed. Maintainer scripts/AppArmor match preceding13ab;
+security-test is absent. Normal public observer d610 matches the failed actual
+normal Recovery subject. Temporary capture instrumentation is retired; originals
+and the unapplied pointer draft remain archived privately.
 
-## Current installed evidence
+## Executed observations
 
-- Full-size external journey: session 76719 exit 0,
-  `/tmp/pn-local-collected-y2i8pP`, normal payload `rn3qHz`. All 16 checkpoints
-  passed, including exact 4,096-entry public navigation, Source DOM/focus/title/
-  bytes/history, retention of 4,094 generated files outside the vault, automatic
-  original membership recovery, denial/symlink controls and exact restart.
-  Default 56 Recovery entries preserved; app/infrastructure unforced cleanup.
-  Payload reads and native grant counts remain unobserved. Evidence consistency
-  record `phase5-rfd-installed-external-evidence.json` passed its checker.
-- Initial OS Cancel/reselect plus editor/context: session 90143 exit 0,
-  `/tmp/pn-local-collected-sIU0xZ`, payload `5sJANB`. All 16 checkpoints,
-  eight cancellation flags, readable keyboard Source/Preview at 800x600, exact
-  histories/autosave and all nine context flags passed. Default 56 preserved,
-  target 11 entries/10 valid, app/infrastructure unforced cleanup. The tested
-  editor helper is now byte-identical in the public source.
-- First new-candidate Recovery: session 53222 exit 1,
-  `/tmp/pn-local-collected-23NFMq`. Four checkpoints passed through real save
-  failure, unchanged original/retained text, valid snapshot and confirmed guarded
-  interruption. Restart discovery timed out; default 56 preserved. App cleanup
-  forced; infrastructure cleanup unforced/no residual processes. Do not assign
-  the earlier image's Recovery pass to this candidate.
-- Corrected Recovery: session 56208 exit 0,
-  `/tmp/pn-local-collected-LdHcq9`, payload `KAjyev`. All ten checkpoints passed,
-  including discovery/cancellation, invalid sibling, collision refusal, exact
-  private new-copy recovery, history and fresh-process reopen. Deliberate guarded
-  interruption was confirmed; default 56 preserved, target 11/10 valid, app and
-  infrastructure unforced cleanup/no residual processes. The observer correction
-  uses public navigation state and unchanged action/version waits/deadlines.
-  Combined three-gate native evidence `phase5-rfd-installed-native-evidence.json`
-  passed its checker. No native/build/browser job is running.
+Current fe6 editor86271 (`lj0fcQ`) passed19 folder/editor/context checkpoints;
+external98155 (`bOMNdE`) passed16 full4096/negative/history/restart checkpoints.
+Both preserved all56 default Recovery entries and ended unforced/no residuals.
+Normal Recovery6853 (`XhpJPi`) failed public navigation acknowledgement after four
+valid prefixes. OS-pointer33085 (`JP379c`) failed unique AX-target validation before
+motion/click; match count is unobserved. App cleanup was forced, infrastructure
+unforced/clean. No widening or unchanged native retry is planned. Historical13ab
+and instrumented08ea results are distinct subjects.
 
-The earlier original 4k failure, two diagnostic failures and the 90-entry control
-remain retained. A bounded profile found main-thread GLib/GTK model-sorting work.
-The standalone destroy/release comparison supports retained hidden chooser work;
-its first classifier incorrectly equated native weak notification with finalization.
-The failed classifier/source are retained, with a separately identified pure
-interpretation using the internal chooser notification. No runtime pass is
-assigned to that classifier. Details are in
-`docs/security-evidence/2026-11-29-local-inventory-scale/README.md`.
+Final full check v5 session10327 exited0: formatting/lint/strict TypeScript,
+1352units/111files,438tooling/0skips,179matchingChromium,9Pages,4localD1.
+Separate product86471 exited0 with13 injected OS-port/controller cases; memory CAS
+and DOM composition, not native files/OS close/physical IME. All2180 captured
+inputs stayed unchanged through both runs. Only result documentation changed
+subsequently, with actual formatting verification. Exact identities and retained
+failures: `docs/security-evidence/2026-11-29-local-folders/README.md`.
 
-## Next delivery gates
+Full v4 remains failed:178 browser passes/one plain-prose crash/Recovery case
+stayed busy after Restore. Trace proves delivered input and retained original
+Source/title, not completed wrong-copy selection. A separate unchanged-action,
+unchanged-deadline two-case diagnostic passed; later v5 passed, but delay is
+unattributed. Earlier formatting/policy expectation and installed witness failures
+also remain retained. No retry, timeout or assertion was weakened.
 
-Final local `npm run check` (session 57889 exit 0) passed formatting, lint,
-strict TypeScript, 1,320 units/109 files, 393 tooling controls/zero skips,
-176 matching-browser cases, nine Pages cases and four local storage cases.
-Separate product browser session 74046 exit 0 passed 13 injected-port/controller
-cases; it is not native filesystem, actual OS close or physical IME evidence.
-All 2,143 frozen repository inputs stayed unchanged through both commands. Only
-five result documents changed afterward and their formatting is checked separately.
-Final independent review found no material issue. No browser/native/build job is
-running. Complete secret scans, then checked commit/push and actual new-head CI;
-keep PR9 open/draft. The earlier checkpoint0b8's CI46246838135 passed both jobs and
-must not be assigned to the new head.
+Native-documents157passed/seven-existing-ignored; backend47passed. Both cargo fmt
+and scoped strict library Clippy passed; strict backend Clippy failed on the unchanged
+PageLoad guard while ordinary Clippy passed. Native source/permissions are still
+exact to the frozen manifest. Separate uninstalled diagnostic b468 actual IPC
+passed7editor/7preview denials and two closed sessions, preserving56 default entries.
+It is not fe6 production containment evidence.
 
-The earlier full browser run 96501 remains failed (four failures/two not run).
-Its timing diagnostic passed eight unchanged cases but did not prove a cause.
-Later clean local/CI runs remain separately attributed; do not describe them as
-waiving that earlier outcome or proving reliability.
+PR9 remains draft; follow delivery metadata and actual new-head CI in GitHub.
+No full Phase6/A01–A12, general native React, merge, release, feed or paid-service
+acceptance is implied. Verify noreply metadata and staged/history/archive privacy
+checks for delivery. Never upload raw audit reports.
 
-## Remaining product constraints
+## Next safe work and blockers
 
-Concurrent original-file publication is still gated: final-check/unconditional
-rename and late writable-descriptor races were reproduced. Merger/baseline and
-immutable schema-2 Recovery sets remain dormant; do not activate conflict
-resolution, existing-entry moves, Trash or reference journals over that boundary.
-The earlier optional question about a mandatory cooperative writer protocol is
-unanswered; ordinary external-editor compatibility remains the contract.
-No Phase 6 folder operation has been activated.
+Publication last-check/unconditional rename and late writable-FD races remain
+proved. Merger/baseline and schema2 Recovery sets stay dormant; the cooperative
+writer question is unanswered. Ordinary external-editor compatibility remains the
+contract. `phase4-retained-exchange-readonly.md` explains why retained exchange is
+not conditional CAS; no replacement protocol is activated.
 
-General native React remains disabled. The existing public share-free provisioner
-satisfies the recorded source prerequisites; this is a conditional gate, not an
-absolute guest ban. Fresh work still requires current source-bound schema-2
-negative controls and independent artifact/layout/credential review, then a fresh
-Debian OS-only admission with normal shutdown and actual mount/key facts, before
-namespace/cgroup/NoNewPrivs checks and payload execution. Do not reuse the private
-provisioner or repeat the failed Ubuntu isolation path. Functional screenshots
-are not containment evidence. No merge, release, signed updater or paid service
-activation is authorized.
+`phase7-index-first-packet.md` and `phase7-independent-index-brief.md` prepare the
+next dormant bounded reference index over supplied snapshots/catalog only. Reuse
+existing Markdown token listeners and CodeMirror JS/TS/TSX grammar; prove exact
+UTF16 spans, MDX ESM offsets and decoy/error/escape refusals. No index, move or
+publication is implemented yet. A later advisory planner must revalidate snapshots
+and prospective resolution without becoming an apply API.
 
-## Local execution
+`phase12-inactive-update-audit.md` identifies unbounded local dpkg tool lifetime/
+output. Next fixture-safe packet can bound fixed read-only inspection with owned
+cleanup while preserving post-dispatch unconfirmed outcomes. Feed/key/distribution
+activation is unauthorized and stays disabled.
 
-Reuse the locked UID/GID 1001 account and fixed launcher; never recreate it or
-modify owner/default profiles. Node/npm use `.cache/local-toolchain/shims` and
-`.cache/local-toolchain/node-v24.22.1-linux-x64/bin`; Rust is pinned by the repo.
-Use `.cache/ms-playwright`, unset the system-browser override, and cap Vitest and
-Playwright at two workers. The deliberate renderer-crash checks require only a
-process-local core limit (`prlimit --core=1 --`), not a system policy change.
-Keep port 4173 free for the runner. Parent owns all installed/native/build jobs.
+General native React stays disabled. Public share-free provisioner prerequisites
+and fresh8Node/267Python controls pass for their mocked scope; no new guest ran.
+Capacity admission is blocked: checkout and Docker share about4.66GiB free;
+/tmp about1.10GiB, /dev/shm RAM-backed7.49GiB. The6GiB disk plus Docker assembly and
+fixed8GiB QEMU memory has no safe existing placement. Pinned Debian image is absent.
+The capacity audit performed no prune/deletion/daemon move/guest/keygen. Earlier
+controls used fresh temporary synthetic key generation/preparation only. Reassess persistent capacity
+covering Docker and fixtures before reviewed Debian OS-only admission, negative
+pin/key controls, mounts/credentials/normal shutdown and effective containment.
+Never reuse the private provisioner, host shares or blocked Ubuntu isolation route.
+
+## Execution discipline
+
+Parent owns actual GUI/native/build jobs; none is running at this handoff. Reuse
+locked UID1001, private per-run XDG and fixed launcher; preserve default Recovery.
+Pinned Node24.22.1/shims, Rust, matching `.cache/ms-playwright`, no system-browser
+override; cap Vitest/Playwright/Cargo at2, umask077 and process-local corelimit1.
+Port4173 belongs to its runner. No owner profiles/keys/backups or unrelated edits.

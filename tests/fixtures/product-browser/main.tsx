@@ -115,6 +115,7 @@ const workspace = createNativeWorkspace(
     vaultInventory: async () => ({
       vaultId: 'synthetic-vault',
       entries: [...files].map(([logicalPath, file]) => ({
+        kind: 'file' as const,
         logicalPath,
         bytes: new TextEncoder().encode(file.source).length,
       })),

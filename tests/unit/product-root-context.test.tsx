@@ -89,7 +89,9 @@ function fixture() {
   );
   const inventory = vi.fn(async () => ({
     vaultId: 'vault',
-    entries: [{ logicalPath: 'note.md', bytes: source.length }],
+    entries: [
+      { kind: 'file' as const, logicalPath: 'note.md', bytes: source.length },
+    ],
   }));
   const open = vi.fn(async () => ({
     status: 'acquired' as const,
@@ -244,7 +246,7 @@ it('does not restore after newer navigation search focus while the completed inv
   const h = fixture(),
     held = deferred<{
       vaultId: string;
-      entries: { logicalPath: string; bytes: number }[];
+      entries: { kind: 'file'; logicalPath: string; bytes: number }[];
     }>();
   h.inventory.mockReturnValueOnce(held.promise);
   const session = await h.owner.start();
@@ -260,7 +262,9 @@ it('does not restore after newer navigation search focus while the completed inv
   await act(async () => {
     held.resolve({
       vaultId: 'vault',
-      entries: [{ logicalPath: 'note.md', bytes: source.length }],
+      entries: [
+        { kind: 'file' as const, logicalPath: 'note.md', bytes: source.length },
+      ],
     });
   });
   await waitFor(() =>
@@ -305,4 +309,116 @@ it('mounts safe defaults after a lost initial read but never treats that rejecti
   );
   expect(h.open).not.toHaveBeenCalled();
   expect(h.save).not.toHaveBeenCalled();
+});
+
+async function heldChoice({ empty = false, cancelled = false } = {}) {
+  const h = fixture();
+  const initial = defaultDesktopContext();
+  initial.status = 'ready';
+  initial.warning = null;
+  initial.writable = true;
+  initial.context.lastVaultHint = null;
+  h.read.mockResolvedValue(initial);
+  if (empty) h.inventory.mockResolvedValue({ vaultId: 'vault', entries: [] });
+  const session = await h.owner.start(),
+    held = deferred<void>();
+  const originalChoose = session.application.chooseVault.bind(
+    session.application,
+  );
+  if (cancelled) {
+    await originalChoose();
+    h.choose.mockResolvedValue(null);
+  }
+  vi.spyOn(session.application, 'chooseVault').mockImplementation(async () => {
+    const result = await originalChoose();
+    await held.promise;
+    return result;
+  });
+  render(<NativeProductEntry session={session} />);
+  if (cancelled)
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+  const trigger = screen.getByRole('button', { name: 'Choose local vault' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  await waitFor(() => expect(h.inventory).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(session.application.snapshot().operation).toBeNull(),
+  );
+  return {
+    h,
+    session,
+    release: async () => {
+      await act(async () => {
+        held.resolve();
+        await held.promise;
+      });
+    },
+  };
+}
+
+it('does not reopen navigation after a newer Source owner is selected and focused while choose completion is held', async () => {
+  const h = await heldChoice();
+  const navigation = screen.getByRole('button', { name: 'Open navigation' });
+  navigation.focus();
+  fireEvent.click(navigation);
+  const row = screen.getByRole('button', { name: 'Open note.md' });
+  row.focus();
+  fireEvent.click(row);
+  const editor = await screen.findByRole('textbox', { name: 'MDX source' });
+  await waitFor(() => expect(editor).toHaveFocus());
+  const id = h.session.application.snapshot().selectedSessionId!;
+  expect(
+    screen.getByRole('button', { name: 'Open navigation' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  await h.release();
+  expect(
+    screen.getByRole('button', { name: 'Open navigation' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(editor);
+  expect(editor).toHaveFocus();
+  expect(h.session.application.snapshot().selectedSessionId).toBe(id);
+  expect(h.session.application.session(id).witness.source).toBe(source);
+  expect(h.h.open).toHaveBeenCalledTimes(1);
+  expect(h.h.save).not.toHaveBeenCalled();
+});
+
+it('does not override a newer explicit navigation close when the empty choice completion arrives', async () => {
+  const h = await heldChoice({ empty: true });
+  const open = screen.getByRole('button', { name: 'Open navigation' });
+  open.focus();
+  fireEvent.click(open);
+  const close = screen.getByRole('button', { name: 'Close navigation' });
+  close.focus();
+  fireEvent.click(close);
+  await h.release();
+  expect(
+    screen.getByRole('button', { name: 'Open navigation' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(close).toHaveFocus();
+  expect(h.session.application.snapshot().selectedSessionId).toBeNull();
+  expect(h.h.open).not.toHaveBeenCalled();
+  expect(h.h.save).not.toHaveBeenCalled();
+});
+
+it('still opens ordinary empty-vault navigation when no newer intent supersedes choose', async () => {
+  const h = await heldChoice({ empty: true });
+  await h.release();
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  expect(h.session.application.snapshot().selectedSessionId).toBeNull();
+  expect(h.h.open).not.toHaveBeenCalled();
+});
+
+it('keeps the previous empty-vault navigation state when a later chooser is cancelled', async () => {
+  const h = await heldChoice({ empty: true, cancelled: true });
+  await h.release();
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  expect(h.session.application.snapshot().vaultLabel).toBe('/synthetic/Notes');
+  expect(h.session.application.snapshot().selectedSessionId).toBeNull();
+  expect(h.h.choose).toHaveBeenCalledTimes(2);
+  expect(h.h.open).not.toHaveBeenCalled();
+  expect(h.h.save).not.toHaveBeenCalled();
 });

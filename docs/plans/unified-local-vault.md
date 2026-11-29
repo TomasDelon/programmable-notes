@@ -6,7 +6,39 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
-## Current Phase5 checkpoint — full-size installed inventory
+## Current Phase6 checkpoint — creation observed, Recovery open
+
+Installed production fe6 / DEB 43ad passed 19 editor/folder/context checkpoints in
+86271 (`lj0fcQ`) and 16 external/full 4096-inventory/negative/history/restart
+checkpoints in 98155 (`bOMNdE`). Both preserved all 56 default Recovery entries and
+ended unforced without residual processes. These scoped results cover creation and
+passive directory metadata, not existing-entry moves, publication or Trash. General
+native React remains disabled.
+
+Normal Recovery 6853 (`XhpJPi`) failed at public navigation acknowledgement.
+OS-pointer diagnostic 33085 (`JP379c`) failed to establish the unique accessibility
+target before motion/click. Separate bounded read role 50944 exited 0, without a
+successful navigation/Recovery result. There is no widening, unchanged retry or
+actual role job running. The independent Root presentation correction has two RED
+cases and 358 affected passing units; no Recovery-cause claim is made.
+
+Full v3 passed 1352 units, 442 tooling controls without skips, 179 matching Chromium
+cases, nine Pages and four local D1 cases; product witness 13 passed separately.
+These results bind their exact 2168-source-input capture. Later public-harness
+cleanup to reviewed normal d610 observation fidelity is applied/frozen (three RED/23
+focused GREEN/static) and is not a Recovery fix. Final current-source checks passed as recorded below; privacy/new-head CI delivery remains separate. [Current artifact-specific
+evidence](../security-evidence/2026-11-29-local-folders/README.md).
+
+Full v4 remains failed: static checks,1352 units and438 tooling controls passed,
+then178 browser cases passed and one Restore remained busy. All2179 inputs stayed
+unchanged; Pages/storage were not reached. A separate unchanged-assertion two-case
+diagnostic passed; the delay remains unattributed. The subsequent final v5 passed
+formatting/lint/strict TypeScript,1352 units,438 tooling/zero skips,179 matching
+Chromium,9 Pages and4 local D1. Separate product witness13 passed; all2180 captured
+inputs stayed unchanged through both. Only result documentation changed afterward
+and was formatted separately. No timeout, retry or assertion changed.
+
+## Phase5 chooser-lifetime checkpoint — historical installed inventory
 
 The installed chooser-lifetime candidate (ELF `d1a8b530…`, DEB `41c31be1…`)
 passed three distinct journeys: 16 full-size/external checkpoints, 16 initial OS
@@ -691,3 +723,34 @@ and actual runtime observation remain pending. Historical v1 evidence cannot
 activate it. Full local checks:1006 unit,157 Chromium,9 Pages,4 local cloud;
 final helper tooling185/zero skips plus static checks. No new installer acceptance,
 merge, release or general native React activation follows.
+
+## Local Phase6 creation checkpoint — 29 November 2026
+
+The approved local plan has advanced the same shared workspace through real
+autosave, Recovery-copy and external inventory/context checkpoints. Exact earlier
+installed subjects and failures remain in the dated evidence; they are not
+automatic acceptance of a newer package.
+
+The current creation-only packet extends the existing native vault command port,
+bounded inventory walker and ProductRoot dialog/palette. File and directory rows
+are distinct; actual empty directories appear as passive labels and never acquire
+Source/compiler authority. New folder has no overwrite or implicit parent
+creation. Correlated confirmed/refused/uncertain replies preserve ambiguity;
+observing the same path does not turn an unknown operation into success or enable
+retry. Accepted Source edits/autosaves continue. New document can create a note
+inside an observed real folder.
+
+Focused native/backend, consumer, actual 7+7 registered command controls, real Store
+autosave and 26 matching-browser cases passed. The inspected production ELF `13ab1849…`
+is installed. Actual create/cancel/collision/nested-note/restart passed 19
+editor/context checkpoints; separate external/inventory coverage passed 16.
+Recovery restart and final delivery checks remain unresolved. See
+[the creation plan](vault-directory-creation.md).
+
+This does not activate existing-entry move/rename, reference journals or Trash.
+The last-check/unconditional-publication and late writable-descriptor races remain
+reproduced blockers for those operations and concurrent original-file conflict
+resolution. Ordinary external-editor compatibility remains the contract; a
+mandatory cooperative writer protocol has not been approved. General native
+React remains disabled pending fresh OS admission and its integrated functional
+and hostile-workload matrix. PR9 stays draft; no merge/release/update feed follows.

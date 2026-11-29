@@ -1576,3 +1576,377 @@ export async function prepareInstalledExternal({ fixture, original, profile }) {
     },
   };
 }
+
+/** Public-UI directory creation witness. All filesystem access here is observational. */
+export async function prepareInstalledDirectories({
+  fixture,
+  original,
+  ctx,
+  onEvidence = () => {},
+}) {
+  const { file } = await scopedFile(fixture);
+  const root = join(fixture, 'vault');
+  const folder = 'app-created-folder.mdx',
+    empty = 'app-created-empty',
+    cancelled = 'app-cancelled-folder';
+  const note = folder + '/folder-note.mdx';
+  const noteSource = '# App-created folder note Café 😀.';
+  async function absent(path) {
+    try {
+      await lstat(join(root, path));
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+    assert.fail('Directory witness destination already exists');
+  }
+  for (const name of [folder, empty, cancelled]) await absent(name);
+  assert.deepEqual(
+    (await readdir(root)).sort(),
+    ['primary.mdx'],
+    'Fresh directory witness fixture only',
+  );
+  const primary = await lstat(file, { bigint: true });
+  assert.deepEqual(await readFile(file), Buffer.from(original));
+  const editor = await ctx.sync(
+    `return document.querySelector('[aria-label="MDX source"]')`,
+  );
+  const evidence = {
+    schema: 1,
+    cancelled: false,
+    foldersCreated: false,
+    collisionGuards: false,
+    primaryPreserved: false,
+    passiveFolders: false,
+    noteWritten: false,
+    primaryReturned: false,
+    restartObserved: false,
+    retained: false,
+  };
+  const identities = new Map();
+  let noteIdentity;
+  const emit = () => onEvidence({ ...evidence });
+  const stage = (name) => {
+    ctx.setStage(name);
+    emit();
+  };
+  emit();
+  async function primaryUnchanged() {
+    const now = await lstat(file, { bigint: true });
+    for (const key of ['dev', 'ino', 'mtimeNs', 'mode', 'uid', 'nlink'])
+      assert.equal(
+        now[key],
+        primary[key],
+        'Primary filesystem identity retained',
+      );
+    assert.deepEqual(await readFile(file), Buffer.from(original));
+    const state = await ctx.sync(
+      `const field=document.querySelector('[aria-label="MDX source"]');return {sameSourceDom:field===arguments[0],sourceFocused:Boolean(field?.contains(document.activeElement)),sourcePreserved:field?[...field.querySelectorAll('.cm-line')].map(line=>line.textContent).join('\\n')===arguments[1]:false}`,
+      [editor, original.replaceAll('\r\n', '\n')],
+    );
+    assert.equal(
+      state?.sameSourceDom,
+      true,
+      'Folder-only action retains actual Source DOM',
+    );
+    assert.equal(
+      state?.sourceFocused,
+      true,
+      'Folder-only action returns existing Source focus',
+    );
+    assert.equal(
+      state?.sourcePreserved,
+      true,
+      'Folder-only action retains exact Source',
+    );
+  }
+  async function command(name) {
+    await ctx.chord('k');
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `const search=document.querySelector('[aria-label="Search commands and notes"]');return Boolean(search&&document.activeElement===search&&search.value==='')`,
+      ),
+    );
+    await ctx.type(name);
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `const search=document.querySelector('[aria-label="Search commands and notes"]');const rows=[...document.querySelectorAll('.web-command-dialog .cmd-result.keyboard-selected')];return Boolean(search&&document.activeElement===search&&search.value===arguments[0]&&rows.length===1&&!rows[0].disabled&&!rows[0].closest('[inert]')&&rows[0].getClientRects().length&&rows[0].querySelector('span')?.firstChild?.textContent.trim()===arguments[0])`,
+        [name],
+      ),
+    );
+    await ctx.keys([ctx.down('\uE007'), ctx.up('\uE007')]);
+  }
+  async function input(label, value) {
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `const field=document.querySelector('[aria-label="'+arguments[0]+'"]');return Boolean(field&&document.activeElement===field&&!field.disabled&&!field.closest('[inert]')&&field.getClientRects().length)`,
+        [label],
+      ),
+    );
+    await ctx.chord('a');
+    assert.equal(
+      await ctx.sync(
+        `const field=document.querySelector('[aria-label="'+arguments[0]+'"]');return Boolean(field&&document.activeElement===field&&!field.disabled)`,
+        [label],
+      ),
+      true,
+      'Focused public input retained before typing',
+    );
+    await ctx.type(value);
+    assert.equal(
+      await ctx.sync(
+        `const field=document.querySelector('[aria-label="'+arguments[0]+'"]');return Boolean(field&&document.activeElement===field&&field.value===arguments[1])`,
+        [label, value],
+      ),
+      true,
+      'Exact focused public input required',
+    );
+  }
+  async function folderDialog(path, action) {
+    await command('New folder');
+    await input('Folder path', path);
+    await ctx.clickButton(action);
+    if (
+      action === 'Create folder' &&
+      (path === file.split('/').at(-1) ||
+        (path === folder && identities.has(folder)))
+    ) {
+      // A persistent identical notice from the prior collision is not completion
+      // evidence for this submission. First observe this dialog's public readiness.
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `const dialog=document.querySelector('[role="dialog"][aria-label="New folder"]');const field=dialog?.querySelector('[aria-label="Folder path"]');const buttons=dialog?[...dialog.querySelectorAll('button')].filter(button=>button.textContent.trim()==='Create folder'):[];return Boolean(field?.value===arguments[0]&&buttons.length===1&&!buttons[0].disabled)`,
+          [path],
+        ),
+      );
+      let details;
+      await ctx.waitFor(async () => {
+        details = await ctx.sync(
+          `const alerts=[...document.querySelectorAll('[role="alert"]')].filter(alert=>alert.querySelector('p')?.textContent==='The operation could not finish.');if(alerts.length!==1)return null;const buttons=[...alerts[0].querySelectorAll('button')].filter(button=>button.textContent.trim()==='Details');if(buttons.length!==1)return null;const button=buttons[0];if(button.disabled||button.closest('[inert]'))return null;for(let element=button;element;element=element.parentElement){const style=getComputedStyle(element);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0)return null;}const r=button.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&(hit===button||button.contains(hit))?button:null`,
+        );
+        return details !== null;
+      });
+      await ctx.click(details);
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `const dialog=document.querySelector('dialog[aria-label="Notification details"][open]');const pre=dialog?.querySelector('pre');if(!dialog||dialog.closest('[inert]')||pre?.textContent!==arguments[0])return false;for(let element=pre;element;element=element.parentElement){const style=getComputedStyle(element);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0)return false;}const r=dialog.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&(hit===dialog||dialog.contains(hit))`,
+          ['Folder creation refused (conflict). No directory was created.'],
+        ),
+      );
+      await ctx.clickButton('Close details');
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `return !document.querySelector('dialog[aria-label="Notification details"][open]')`,
+        ),
+      );
+      await ctx.clickButton('Cancel');
+    }
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `return !document.querySelector('[role="dialog"][aria-label="New folder"]')`,
+      ),
+    );
+    // Dialog focus restoration is awaited, never repaired by clicking Source.
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `const field=document.querySelector('[aria-label="MDX source"]');return Boolean(field?.contains(document.activeElement))`,
+      ),
+    );
+    await primaryUnchanged();
+  }
+  async function directory(path, expected = identities.get(path)) {
+    const metadata = await lstat(join(root, path), { bigint: true });
+    assert(
+      metadata.isDirectory() &&
+        !metadata.isSymbolicLink() &&
+        metadata.uid === BigInt(process.getuid()),
+    );
+    assert.equal(
+      metadata.mode & 0o777n,
+      0o700n,
+      'App-created directory is private',
+    );
+    if (expected)
+      for (const key of ['dev', 'ino', 'uid', 'mode'])
+        assert.equal(metadata[key], expected[key], 'Created folder retained');
+    return metadata;
+  }
+  async function foldersVisible() {
+    const open = await ctx.sync(
+      `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
+    );
+    if (!open) await ctx.clickButton('Open navigation');
+    await ctx.waitFor(() =>
+      ctx.sync(
+        `return arguments[0].every(path=>{const label=document.querySelector('[aria-label="Folder '+path+'"]');if(!label||!label.textContent.includes(path)||label.matches('button,a,[role="button"]')||label.querySelector('button,a,[role="button"]')||label.closest('[inert]'))return false;const r=label.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&(hit===label||label.contains(hit))&&!document.querySelector('button[aria-label="Open '+path+'"]')})`,
+        [[folder, empty]],
+      ),
+    );
+  }
+  async function exactNote() {
+    const metadata = await lstat(join(root, note), { bigint: true });
+    assert(
+      metadata.isFile() &&
+        !metadata.isSymbolicLink() &&
+        metadata.nlink === 1n &&
+        metadata.uid === BigInt(process.getuid()),
+    );
+    assert.equal(metadata.mode & 0o777n, 0o600n);
+    assert.deepEqual(await readFile(join(root, note)), Buffer.from(noteSource));
+    if (noteIdentity)
+      for (const key of ['dev', 'ino', 'mtimeNs', 'mode'])
+        assert.equal(
+          metadata[key],
+          noteIdentity[key],
+          'Saved new note retained without rewrite',
+        );
+    return metadata;
+  }
+  return {
+    evidence,
+    async run() {
+      stage('directory_public_cancel');
+      await primaryUnchanged();
+      await folderDialog(cancelled, 'Cancel');
+      await absent(cancelled);
+      evidence.cancelled = true;
+      emit();
+      stage('directory_public_create');
+      await folderDialog(folder, 'Create folder');
+      identities.set(folder, await directory(folder));
+      await folderDialog(empty, 'Create folder');
+      identities.set(empty, await directory(empty));
+      assert.deepEqual(await readdir(join(root, folder)), []);
+      assert.deepEqual(await readdir(join(root, empty)), []);
+      evidence.foldersCreated = true;
+      emit();
+      stage('directory_public_collisions');
+      await folderDialog('primary.mdx', 'Create folder');
+      await folderDialog(folder, 'Create folder');
+      for (const path of [folder, empty]) {
+        const metadata = await directory(path);
+        assert.equal(
+          metadata.mtimeNs,
+          identities.get(path).mtimeNs,
+          'Collision must not modify directory membership',
+        );
+        assert.deepEqual(await readdir(join(root, path)), []);
+      }
+      await absent(cancelled);
+      evidence.collisionGuards = true;
+      evidence.primaryPreserved = true;
+      emit();
+      await ctx.checkpoint(
+        'actual-new-folder-cancel-private-create-collisions-primary-identity',
+      );
+      // A deliberate new-document navigation starts here, after all folder-only
+      // Source DOM/focus/filesystem invariants were independently checked.
+      stage('directory_public_note');
+      await foldersVisible();
+      evidence.passiveFolders = true;
+      emit();
+      await command('New document');
+      await input('Vault-relative filename', note);
+      await ctx.clickButton('Create document');
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `const field=document.querySelector('[aria-label="MDX source"]');return Boolean(!document.querySelector('[role="dialog"][aria-label="New document"]')&&document.querySelector('[aria-label="Document title"]')?.textContent==='folder-note.mdx'&&field?.contains(document.activeElement))`,
+        ),
+      );
+      await ctx.type(noteSource);
+      await ctx.sourceShows(noteSource);
+      await ctx.waitFor(async () => {
+        try {
+          return (await readFile(join(root, note))).equals(
+            Buffer.from(noteSource),
+          );
+        } catch (error) {
+          if (error.code === 'ENOENT') return false;
+          throw error;
+        }
+      });
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `return document.querySelector('[aria-label="Document save status"]')?.textContent==='Saved to file'`,
+        ),
+      );
+      noteIdentity = await exactNote();
+      evidence.noteWritten = true;
+      emit();
+      stage('directory_return_close');
+      await command('Close document');
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `return !document.querySelector('[aria-label="MDX source"]')||document.querySelector('[aria-label="Document title"]')?.textContent==='primary.mdx'`,
+        ),
+      );
+      const primaryOpen = await ctx.sync(
+        `return document.querySelector('[aria-label="Document title"]')?.textContent==='primary.mdx'`,
+      );
+      if (!primaryOpen) {
+        if (
+          !(await ctx.sync(
+            `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
+          ))
+        )
+          await ctx.clickButton('Open navigation');
+        await ctx.clickButton('Open primary.mdx');
+      }
+      stage('directory_return_source');
+      await ctx.sourceShows(original);
+      assert.deepEqual(await readFile(file), Buffer.from(original));
+      const now = await lstat(file, { bigint: true });
+      for (const key of ['dev', 'ino', 'mtimeNs', 'mode'])
+        assert.equal(now[key], primary[key]);
+      // Closing the intentional new-note navigation can select a surviving note
+      // without autofocus. This one unconditional pointer action starts the next
+      // editor case, after all folder-only focus guards and exact-source checks.
+      stage('directory_return_preflight');
+      let sourceTarget;
+      await ctx.waitFor(async () => {
+        sourceTarget = await ctx.sync(
+          `const field=document.querySelector('[aria-label="MDX source"]');if(!field||field.closest('[inert]'))return null;for(let element=field;element;element=element.parentElement){const style=getComputedStyle(element);if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0)return null;}const r=field.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>0&&r.height>0&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&(hit===field||field.contains(hit))?field:null`,
+        );
+        return sourceTarget !== null;
+      });
+      await ctx.click(sourceTarget);
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `const field=document.querySelector('[aria-label="MDX source"]');return Boolean(field?.contains(document.activeElement))`,
+        ),
+      );
+      evidence.primaryReturned = true;
+      emit();
+      await ctx.checkpoint(
+        'actual-new-folder-note-keyboard-autosave-return-primary',
+      );
+      return { ...evidence };
+    },
+    async restart() {
+      stage('directory_fresh_process_observation');
+      await directory(folder);
+      await directory(empty);
+      await exactNote();
+      await absent(cancelled);
+      await foldersVisible();
+      await ctx.waitFor(() =>
+        ctx.sync(
+          `return Boolean(document.querySelector('button[aria-label="Open app-created-folder.mdx/folder-note.mdx"]'))`,
+        ),
+      );
+      await ctx.clickButton('Close navigation');
+      evidence.restartObserved = true;
+      emit();
+      await ctx.checkpoint(
+        'actual-new-folder-note-retained-after-fresh-os-authorization',
+      );
+    },
+    async verify() {
+      for (const path of identities.keys()) await directory(path);
+      if (noteIdentity) await exactNote();
+      await absent(cancelled);
+      evidence.retained = true;
+      emit();
+    },
+  };
+}

@@ -87,6 +87,8 @@ let cleanupVerified = false;
 let binarySha256;
 let recoveryResult = null;
 let externalResult = null;
+let directoryWitness;
+let directoryResult = null;
 let external;
 let profile;
 let profileResult = null;
@@ -807,6 +809,7 @@ function recordPreservationFailure(failedStage, error) {
   assert(
     [
       'external_retained_store_preservation',
+      'directory_retained_store_preservation',
       'profile_retained_store_preservation',
     ].includes(failedStage),
   );
@@ -1116,6 +1119,35 @@ try {
   await chooseAndOpen();
   await sourceShows(original);
   await checkpoint('actual-vault-chooser-and-shared-source');
+  if (journey === 'editor') {
+    stage = 'directory_preflight';
+    const { prepareInstalledDirectories } =
+      await import('./native-shared-external.mjs');
+    directoryWitness = await prepareInstalledDirectories({
+      fixture,
+      original,
+      ctx: {
+        setStage: (value) => {
+          stage = value;
+        },
+        sync,
+        waitFor,
+        chord,
+        type,
+        keys,
+        down,
+        up,
+        clickButton,
+        click,
+        sourceShows,
+        checkpoint,
+      },
+      onEvidence: (value) => {
+        directoryResult = value;
+      },
+    });
+    directoryResult = await directoryWitness.run();
+  }
   if (external) {
     externalResult = await external.run({
       first,
@@ -1298,6 +1330,7 @@ try {
     else await chooseAndOpen();
     await sourceShows(visualSaved);
     await bytes(visualSaved);
+    await directoryWitness?.restart();
     await checkpoint('fresh-process-chooser-reopen-exact-file');
     stage = 'final_os_close';
     execFileSync(
@@ -1331,6 +1364,24 @@ try {
       },
       'Complete context evidence required',
     );
+  if (directoryResult) {
+    assert.deepEqual(
+      directoryResult,
+      {
+        schema: 1,
+        cancelled: true,
+        foldersCreated: true,
+        collisionGuards: true,
+        primaryPreserved: true,
+        passiveFolders: true,
+        noteWritten: true,
+        primaryReturned: true,
+        restartObserved: true,
+        retained: false,
+      },
+      'Complete directory evidence required before final retention',
+    );
+  }
   passed = true;
 } catch (error) {
   // Never expose arbitrary page source, framework replies, file contents or paths.
@@ -1345,6 +1396,11 @@ try {
     await teardown();
   } catch {
     process.exitCode = 1;
+  }
+  try {
+    await directoryWitness?.verify();
+  } catch (error) {
+    recordPreservationFailure('directory_retained_store_preservation', error);
   }
   try {
     await external?.verify();
@@ -1393,6 +1449,7 @@ try {
         interruptionState,
         recovery: recoveryResult,
         external: externalResult,
+        directory: directoryResult,
         profile: profileResult,
         readability: readabilityResult,
         ...(cancellationResult

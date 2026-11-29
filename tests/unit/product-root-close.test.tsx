@@ -99,7 +99,13 @@ async function fixture(
         })),
       vaultInventory: async () => ({
         vaultId: prefix,
-        entries: [{ logicalPath: 'note.mdx', bytes: original.length }],
+        entries: [
+          {
+            kind: 'file' as const,
+            logicalPath: 'note.mdx',
+            bytes: original.length,
+          },
+        ],
       }),
       openVaultSources: async () => ({
         status: 'acquired',
