@@ -1,6 +1,49 @@
 # Programmable Notes implementation status
 
-## Private display/context — checked source, installed gate pending
+## Installed context and inventory — scoped positive journeys, 29 November
+
+Production package from `8a469b6`, DEB `d64a642d…` and installed ELF `02f38351…`,
+passed an actual fifteen-checkpoint editor/context journey on this Linux machine.
+It verified keyboard opening and readable Source/Preview at 800×600; exact BOM,
+mixed line endings, JSX, autosave and both histories; document close/reopen;
+Settings Light/component-source preferences across normal close and a new process;
+empty startup before OS choice; focused/readable Preview after explicit fresh
+vault authorization; and Source focus before typing with exact Undo/Redo.
+All nine context evidence flags passed. A final ten-checkpoint external journey
+verified unopened create/rename/retained move-out, unchanged Source DOM/focus/
+title/bytes, independent no-save-echo checks, foreign source updates and history,
+and fresh-process OS reauthorization. Native grant counts were not observed.
+Two update-latency samples are observations, not a performance bound.
+
+All runs used the retained locked ordinary account with fresh private XDG roots.
+The fifteen-checkpoint run retained ten valid records in eleven target entries;
+the final external run retained five in six. Each passing run verified all 56 default Recovery entries were
+preserved. Application/infrastructure cleanup was verified without force.
+Earlier observer failures remain retained: assumptions about reopened navigation,
+full row actionability and a hidden Settings control were corrected without
+changing product code, timeouts, keyboard assertions or source/history checks.
+Primary failures now remain visible alongside secondary preservation failures.
+
+A separate test-feature empty-shell image passed six registered editor controls
+and six preview denials, adding closed context read and forged-scope context write
+to the existing observation cases. Its fixed private config target stayed absent;
+two sessions closed and the default Recovery store was preserved. The diagnostic
+image was never installed. This establishes those registered IPC controls only.
+It does not prove production namespace/seccomp isolation or authored React safety.
+
+[Scoped evidence and limits](security-evidence/2026-11-29-local-context/README.md)
+separate production GUI observations, test-feature IPC and prior failed runs.
+Large/deep installed inventory, permissions/interference/restart negatives, normal
+production containment, new Recovery-set injection and complete A01–A13 acceptance
+remain open. No release or general native React activation is authorized. The
+observer/docs packet passed full local checks: formatting, lint, strict TypeScript,
+1,320 units across 109 files, 352 tooling controls without skips, 176 browser cases,
+nine Pages and four storage cases. The separate product witness passed 13 checks.
+All 2,079 captured inputs stayed unchanged through both runs; only three result
+documents changed afterward and passed formatting separately. Required CI for the
+checked observer/evidence head remains pending.
+
+## Private display/context — source contract and earlier validation
 
 The shared Settings and document modes now use validated native display preferences.
 A separate fixed private schema1 record stores preferences and passive last-vault/
@@ -31,7 +74,8 @@ tests passed and review found no waiver. Required CI for this packet is pending.
 
 Ordinary atomic private-configuration replacement does not establish
 original-document CAS;
-installed restart, OS authorization and runtime command denial remain unproved.
+the scoped installed and test-feature observations above do not complete lifecycle
+or production containment acceptance.
 
 ## Bounded inventory paging — checked source, installed gate pending
 
@@ -110,7 +154,7 @@ remain pending. No key, feed or release is activated.
 [Inactive integration and distribution decisions](INACTIVE_DESKTOP_UPDATES.md)
 record the verified free hosting options and outstanding signing-key/feed choices.
 
-## Current installed inventory witness — prepared, not executed
+## Earlier automatic-inventory package preparation
 
 The optimized automatic-inventory application from `961fd0c` built and passed
 package inspection without security-test. Its 300 captured app inputs stayed

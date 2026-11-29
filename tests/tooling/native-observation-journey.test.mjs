@@ -21,6 +21,30 @@ function fixture(failPreview = false) {
           : { ok: false, error: 'not allowed on window preview' };
       if (command === 'host_probe')
         return { ok: true, value: 'editor-host-only' };
+      if (command === 'desktop_context_read')
+        return {
+          ok: true,
+          value: {
+            status: 'missing',
+            context: {
+              schema: 1,
+              display: {
+                mode: 'source',
+                theme: 'dark',
+                showComponentSource: false,
+                corePlugins: { math: true, react: true },
+              },
+              lastVaultHint: null,
+            },
+            warning: null,
+            writable: true,
+          },
+        };
+      if (command === 'desktop_context_write')
+        return {
+          ok: false,
+          error: 'Unknown or replaced vault session; select a vault again',
+        };
       if (command === 'observe_document')
         return {
           ok: true,
@@ -36,8 +60,8 @@ test('registration-only journey uses both real-shell arguments and exact command
   const f = fixture();
   const result = await runObservationRegistration(f.ports);
   assert.deepEqual(result, {
-    editorCommands: 4,
-    previewDenials: 4,
+    editorCommands: 6,
+    previewDenials: 6,
     sessionsClosed: 2,
   });
   assert.deepEqual(
@@ -48,6 +72,18 @@ test('registration-only journey uses both real-shell arguments and exact command
     ],
   );
   assert.equal(f.calls.filter((c) => c[0] === 'close').length, 2);
+  for (const name of [
+    'observe_document',
+    'watch_document',
+    'poll_document_watch',
+    'unwatch_document',
+    'desktop_context_read',
+    'desktop_context_write',
+  ])
+    assert.equal(
+      f.calls.filter((c) => c[0] === 'invoke' && c[1] === name).length,
+      2,
+    );
   const commands = f.calls.filter((c) => c[0] === 'invoke').map((c) => c[1]);
   assert(
     !commands.some((c) =>
@@ -66,4 +102,28 @@ test('registration-only journey refuses an authorized preview call and still clo
   const f = fixture(true);
   await assert.rejects(runObservationRegistration(f.ports));
   assert.equal(f.calls.filter((c) => c[0] === 'close').length, 2);
+});
+
+test('registration-only journey rejects a nonfresh context receipt before preview launch', async () => {
+  for (const status of ['ready', 'unavailable']) {
+    const f = fixture();
+    const invoke = f.ports.invoke;
+    f.ports.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command === 'desktop_context_read') {
+        result.value.status = status;
+        if (status === 'unavailable') {
+          result.value.warning =
+            'Saved workspace preferences could not be read safely. Existing state was retained.';
+          result.value.writable = false;
+        }
+      }
+      return result;
+    };
+    await assert.rejects(runObservationRegistration(f.ports), {
+      code: 'ERR_ASSERTION',
+    });
+    assert.equal(f.calls.filter((c) => c[0] === 'launch').length, 1);
+    assert.equal(f.calls.filter((c) => c[0] === 'close').length, 1);
+  }
 });

@@ -44,7 +44,7 @@ actual native handlers or complete navigation denial. The about:blank exception
 and all original hostile-workload/IPC/filesystem/network gates remain; general
 native React stays disabled. See [ADR043](decisions/ADR-043-inline-native-browser-guards.md).
 
-## Private workspace context — source candidate, installed validation pending
+## Private workspace context — scoped registered IPC and GUI observations
 
 The fixed editor-only context commands store only display preferences and passive
 vault/path hints under the application's private configuration directory. Command
@@ -63,9 +63,17 @@ this does not establish original-document filesystem CAS. New-file publication
 uses no-overwrite creation. Preference failures never acknowledge source saving.
 
 Physical context operations participate in native close/update exclusion. Client
-transport rejection is not physical completion. Headless and synthetic browser
-controls do not establish actual registered-command, OS authorization, installed
-restart or preview-denial acceptance. Those gates remain separate and pending.
+transport rejection is not physical completion. The installed8a469 production
+image passed the positive Settings/restart/OS-reauthorization journey. A separate
+uninstalled test-feature empty-shell image passed six editor controls and six
+preview denials, including context read and forged-scope write; its fixed config
+application directory stayed absent. The original observation-command cases remain.
+
+These registered-command and GUI observations are separate from production
+namespace/seccomp enforcement, authored JavaScript, resource limits, physical IME
+or full containment. General native React stays disabled. Exact source/image scope
+and earlier failed observers are recorded in the
+[29 November evidence summary](security-evidence/2026-11-29-local-context/README.md).
 
 ## New vault-service validation gate — 26 November 2026
 

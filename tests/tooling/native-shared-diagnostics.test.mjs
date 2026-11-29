@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -183,7 +184,7 @@ test('local profile admission and actual process checks precede product readines
   }
 });
 
-test('failure catch records a safe category and receipt exposes only derived fields', () => {
+test('failure catch records a safe category and receipt exposes only derived fields', async () => {
   const catchBody = source.match(
     /} catch \(error\) {\n {2}\/\/ Never expose[^\n]*\n([^]*?)\n} finally {/,
   );
@@ -192,11 +193,14 @@ test('failure catch records a safe category and receipt exposes only derived fie
     error: new Error('PRIVATE RAW DIAGNOSTIC'),
     failureKind: 'none',
     stage: 'installed_startup',
+    primaryFailure: null,
+    failureObservation: null,
+    captureFailureObservation: async () => ({ status: 'unavailable' }),
     console: { error: () => {} },
     process: {},
   };
-  runInNewContext(
-    `${declaration('classifyFailure')}\n${declaration('classifyAssertion')}\n${catchBody[1]}`,
+  await runInNewContext(
+    `(async()=>{${declaration('classifyFailure')}\n${declaration('classifyAssertion')}\n${catchBody[1]}})()`,
     context,
   );
   assert.equal(context.failureKind, 'other');
@@ -209,6 +213,9 @@ test('failure catch records a safe category and receipt exposes only derived fie
     startupPhase: 'driver_session',
     failureKind: context.failureKind,
     assertionKind: context.assertionKind,
+    primaryFailure: context.primaryFailure,
+    failureObservation: context.failureObservation,
+    preservationFailures: [],
     sourcePhase: 'not_started',
     fixtureId: 'pn-native-shared-TEST01',
     journey: 'editor',
@@ -243,6 +250,8 @@ test('assertion diagnostics never expose arbitrary error text', () => {
       'element_reference_missing',
     ],
     ['Original mode preserved\nPRIVATE actual', 'original_mode_mismatch'],
+    ['Actionable note row required\nPRIVATE actual', 'note_row_missing'],
+    ['Note row owns keyboard focus\nPRIVATE actual', 'note_row_focus_missing'],
     ['PRIVATE source/path', 'assertion_other'],
     ['Expected real WebDriver element PRIVATE', 'assertion_other'],
   ])
@@ -546,6 +555,8 @@ test('editor acquisition uses the actual row and Enter while other journeys reta
           assert.equal(Boolean(await observe()), true),
         actionableButton: () => {},
         sync: async (script, args) => {
+          if (script.includes('Document title'))
+            return { opened: false, navigable: true };
           if (script.includes('return (')) return row;
           if (script === 'arguments[0].focus()') {
             assert.equal(args[0], row);
@@ -601,3 +612,719 @@ test('editor acquisition uses the actual row and Enter while other journeys reta
     'Observe keyboard focus before typing',
   );
 });
+
+test('OS reauthorization accepts only the exact already restored note without reopening a row', async () => {
+  for (const kind of ['restored', 'wrong-title', 'missing-source']) {
+    const actions = [];
+    let authorized = false;
+    const row = {
+      getAttribute: () => 'Open primary.mdx',
+      closest: () => ({}),
+      getClientRects: () => [1],
+    };
+    const document = {
+      querySelector(selector) {
+        if (!authorized) return null;
+        if (selector === '[aria-label="Document title"]')
+          return {
+            textContent: kind === 'wrong-title' ? 'other.mdx' : 'primary.mdx',
+          };
+        if (selector === '[aria-label="MDX source"]')
+          return kind === 'missing-source' ? null : {};
+        return null;
+      },
+      querySelectorAll: () => [row],
+    };
+    const acquire = runInNewContext(
+      `${declaration('chooseAndOpen')}\nchooseAndOpen`,
+      {
+        journey: 'external',
+        assert,
+        vault: '/synthetic/vault',
+        rootPid: async () => 123,
+        dialog: (...args) => {
+          actions.push(['dialog', ...args]);
+          authorized = true;
+        },
+        clickButton: async (name) => actions.push(['click', name]),
+        waitFor: async (observe) => {
+          if (!(await observe()))
+            throw Error('controlled observation deadline');
+        },
+        sync: async (script, args = []) =>
+          runInNewContext(`(function(){${script}}).apply(null,inputArgs)`, {
+            document,
+            inputArgs: args,
+          }),
+      },
+    );
+    if (kind === 'restored') await acquire();
+    else await assert.rejects(acquire(), /controlled observation deadline/);
+    assert.deepEqual(actions, [
+      ['click', 'Choose local vault'],
+      [
+        'dialog',
+        123,
+        'choose-folder',
+        'Choose local vault',
+        '/synthetic/vault',
+      ],
+    ]);
+  }
+});
+
+function contextRestartHarness(kind = 'valid') {
+  const base = '\uFEFF# Shared editor\r\n\r\nExact synthetic.\r\n';
+  const actions = [];
+  const state = {
+    phase: 'first',
+    theme: 'dark',
+    showSource: false,
+    mode: 'source',
+    selected: true,
+    settings: false,
+    focus: 'source',
+    disk: base,
+    history: [base],
+    cursor: 0,
+    palette: false,
+    query: '',
+  };
+  const searchField = {
+    get value() {
+      return state.query;
+    },
+  };
+  const selectedCommand = {
+    disabled: false,
+    getClientRects: () => [1],
+    closest: () => null,
+    querySelector: () => ({
+      firstChild: {
+        textContent:
+          kind === 'palette-wrong-selection' ? 'Close document' : 'Settings',
+      },
+    }),
+  };
+  const sourceField = { contains: () => state.focus === 'source' };
+  const preview = { contains: () => state.focus === 'preview' };
+  const option = {
+    get checked() {
+      return state.showSource;
+    },
+  };
+  const settings = {
+    getClientRects: () => [1],
+    closest: () => null,
+    querySelectorAll: () => [
+      {
+        textContent: 'Show component source in Preview',
+        querySelector: () => option,
+      },
+    ],
+  };
+  const document = {
+    documentElement: {
+      get dataset() {
+        return { theme: state.theme };
+      },
+    },
+    get activeElement() {
+      return state.focus === 'search'
+        ? searchField
+        : state.focus === 'preview'
+          ? preview
+          : state.focus === 'source'
+            ? sourceField
+            : {};
+    },
+    querySelector(selector) {
+      if (selector === '[aria-label="Search commands and notes"]')
+        return state.palette ? searchField : null;
+      if (selector === '[aria-label="Command palette"]')
+        return state.palette ? {} : null;
+      if (
+        selector === '[aria-label="Settings"]' ||
+        selector === '[role="dialog"][aria-label="Settings"]'
+      )
+        return state.settings ? settings : null;
+      if (selector === '[data-editor-mode]')
+        return { dataset: { editorMode: state.mode } };
+      if (selector === '[aria-label="Document title"]')
+        return state.selected ||
+          (kind === 'startup-title' && state.phase === 'fresh')
+          ? {
+              textContent:
+                kind === 'wrong-note' && state.phase === 'reauthorized'
+                  ? 'other.mdx'
+                  : 'primary.mdx',
+            }
+          : null;
+      if (selector === '[aria-label="MDX source"]')
+        return state.selected ||
+          (kind === 'startup-source' && state.phase === 'fresh')
+          ? sourceField
+          : null;
+      if (selector === '[aria-label="Editable document"]')
+        return (state.selected ||
+          (kind === 'startup-preview' && state.phase === 'fresh')) &&
+          state.mode === 'preview' &&
+          !(kind === 'missing-preview' && state.phase === 'reauthorized')
+          ? preview
+          : null;
+      return null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '.web-command-dialog .cmd-result.keyboard-selected')
+        return state.palette ? [selectedCommand] : [];
+      return selector === '[aria-label="Settings"] label' && state.settings
+        ? settings.querySelectorAll()
+        : [];
+    },
+  };
+  const context = {
+    assert,
+    Buffer,
+    createHash,
+    vault: '/synthetic/vault',
+    profile: {},
+    contextResult: null,
+    first: 123,
+    stage: 'before_restart',
+    visualSaved: base,
+    file: '/synthetic/primary.mdx',
+    owned: new Map(),
+    checkpoints: [],
+    capture: async () => {},
+    rootPid: async () => 456,
+    identity: async () => null,
+    closeSession: async () => {},
+    liveOwned: async () => [],
+    editorViewport: async () => {},
+    execFileSync: () => {
+      actions.push('normal-close');
+      state.phase = 'closed';
+    },
+    readFile: async () => Buffer.from(state.disk),
+    start: async () => {
+      actions.push('fresh-process');
+      state.phase = 'fresh';
+      state.selected = false;
+      state.focus = 'body';
+      if (kind === 'wrong-theme') state.theme = 'dark';
+      if (kind === 'wrong-checkbox') state.showSource = false;
+      return 456;
+    },
+    chooseAndOpen: async () => {
+      actions.push('forbidden-row-fallback');
+      state.selected = true;
+      state.mode = 'source';
+      state.focus = 'source';
+    },
+    checkpoint: async (name) => actions.push(name),
+    clickButton: async (name) => {
+      actions.push(name);
+      if (name === 'Open settings') {
+        if (kind === 'hidden-quick-access')
+          throw Error('controlled hidden quick access');
+        state.settings = true;
+      }
+      if (name === 'Close Settings') state.settings = false;
+      if (name === 'Light') state.theme = 'light';
+    },
+    dialog: () => {
+      actions.push('real-os-authorization');
+      state.phase = 'reauthorized';
+      state.selected = true;
+      state.mode = 'preview';
+      state.focus = kind === 'no-preview-focus' ? 'body' : 'preview';
+    },
+    click: async (reference) => {
+      assert.equal(reference, option);
+      state.showSource = !state.showSource;
+    },
+    mode: async (name) => {
+      actions.push(`mode-${name}`);
+      state.mode = name.toLowerCase();
+      state.focus =
+        kind === 'no-source-focus' && state.phase === 'reauthorized'
+          ? 'body'
+          : state.mode;
+    },
+    waitFor: async (observe) => {
+      if (!(await observe()))
+        throw Error('controlled context observation refused');
+    },
+    sync: async (script, args = []) =>
+      runInNewContext(`(function(){${script}}).apply(null,inputArgs)`, {
+        document,
+        inputArgs: args,
+        __readable: kind !== 'unreadable-preview',
+      }),
+    readableText: function readableText() {
+      return globalThis.__readable;
+    },
+    sourceShows: async (expected) => assert.equal(state.disk, expected),
+    bytes: async (expected) => {
+      assert.equal(state.disk, expected);
+      actions.push('exact-0640-bytes');
+    },
+    keys: async (values) => {
+      actions.push('palette-Enter');
+      assert.equal(state.focus, 'search');
+      assert.equal(values[0].value, '\uE007');
+      state.palette = false;
+      state.settings = true;
+      state.focus = 'body';
+    },
+    down: (value) => ({ type: 'keyDown', value }),
+    up: (value) => ({ type: 'keyUp', value }),
+    chord: async (key, shift) => {
+      if (key === 'k') {
+        actions.push('palette-CtrlK');
+        if (kind !== 'palette-unavailable') {
+          state.palette = true;
+          state.query = '';
+          state.focus = 'search';
+        }
+      }
+      if (key === 'z') {
+        state.cursor += shift ? 1 : -1;
+        state.disk = state.history[state.cursor];
+      }
+    },
+    type: async (text) => {
+      actions.push(`typed-${state.focus}`);
+      if (state.focus === 'search') {
+        state.query += text;
+        return;
+      }
+      state.disk += text;
+      state.history = [...state.history.slice(0, state.cursor + 1), state.disk];
+      state.cursor++;
+    },
+  };
+  const start = source.indexOf(
+    "    await checkpoint('document-close-reopen-exact-disk');",
+  );
+  const end = source.indexOf("    stage = 'final_os_close';", start);
+  assert(start > 0 && end > start);
+  const definitions = [
+    'observeContext',
+    'openContextSettings',
+    'prepareContextRestart',
+    'verifyContextRestart',
+  ]
+    .map(
+      (name) =>
+        source.match(
+          new RegExp(`(?:async )?function ${name}\\([^]*?^}`, 'm'),
+        )?.[0] ?? '',
+    )
+    .join('\n');
+  const run = runInNewContext(
+    `(async()=>{${definitions}\n${source.slice(start, end)}})()`,
+    context,
+  );
+  return { run, context, state, actions };
+}
+
+test('installed editor context requires Settings and a fresh empty process followed only by real authorization', async () => {
+  const h = contextRestartHarness();
+  await h.run;
+  assert(!h.actions.includes('forbidden-row-fallback'));
+  assert(h.actions.indexOf('Light') < h.actions.indexOf('normal-close'));
+  assert(
+    h.actions.indexOf('fresh-process') <
+      h.actions.indexOf('real-os-authorization'),
+  );
+  assert.equal(
+    h.state.disk,
+    '\uFEFF# Shared editor\r\n\r\nExact synthetic.\r\n',
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(h.context.contextResult)), {
+    settingsChanged: true,
+    displayRestored: true,
+    startupEmpty: true,
+    explicitReauthorization: true,
+    previewRestored: true,
+    previewReadable: true,
+    previewFocused: true,
+    sourceFocused: true,
+    exactHistory: true,
+    sourceSha256: createHash('sha256')
+      .update(Buffer.from(h.state.disk))
+      .digest('hex'),
+  });
+});
+for (const kind of [
+  'startup-source',
+  'startup-title',
+  'startup-preview',
+  'wrong-theme',
+  'wrong-checkbox',
+  'wrong-note',
+  'missing-preview',
+  'unreadable-preview',
+  'no-preview-focus',
+  'no-source-focus',
+])
+  test(`installed editor context rejects ${kind}`, async () => {
+    const h = contextRestartHarness(kind);
+    await assert.rejects(
+      h.run,
+      /controlled context observation refused|context/i,
+    );
+  });
+
+test('optional context progress merges after the ordinary retained-profile guard without replacing its evidence', async () => {
+  const block = source.match(
+    /if \(profile\) {\n\s+const target = await profile\.assertPreserved\(\);[^]*?\n\s+profileResult = {[^]*?\n\s+};\n\s+assert\([^]*?\n\s+\);\n\s+}/,
+  );
+  assert(block);
+  for (const progress of [
+    null,
+    { settingsChanged: true, displayRestored: false, sourceSha256: null },
+  ]) {
+    let checked = false;
+    const sandbox = {
+      assert,
+      profile: {
+        defaultRetainedEntries: 56,
+        assertPreserved: async (options) => {
+          assert.equal(options, undefined);
+          checked = true;
+          return { targetEntries: 6, targetValidRecords: 5 };
+        },
+      },
+      contextResult: progress,
+      profileResult: null,
+    };
+    await runInNewContext(`(async()=>{${block[0]}})()`, sandbox);
+    assert(checked);
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.profileResult)), {
+      kind: 'run-private-xdg-v1',
+      defaultRetainedEntries: 56,
+      defaultPreserved: true,
+      targetEntries: 6,
+      targetValidRecords: 5,
+      ...(progress ? { context: progress } : {}),
+    });
+  }
+});
+
+function primaryDiagnosticHarness({
+  primary = true,
+  preservation = 'empty',
+  snapshot = 'valid',
+} = {}) {
+  const mainCatch = source.match(
+    /} catch \(error\) {\n {2}\/\/ Never expose[^\n]*\n([^]*?)\n} finally {/,
+  )[1];
+  const begin = source.indexOf(
+    '  try {\n    if (profile) {',
+    source.indexOf('// Never expose'),
+  );
+  const end = source.indexOf('  clearTimeout(deadline);', begin);
+  assert(begin > 0 && end > begin);
+  const events = [];
+  const sandbox = {
+    assert,
+    passed: !primary,
+    stage: 'authorized_vault_chooser',
+    failureKind: 'none',
+    assertionKind: 'none',
+    primaryFailure: null,
+    failureObservation: null,
+    preservationFailures: [],
+    profileResult: null,
+    contextResult: null,
+    error: Error('PRIVATE PRIMARY RAW'),
+    process: {},
+    console: { error() {} },
+    sync: async () => {
+      events.push('primary-dom-before-preservation');
+      if (snapshot === 'reject') throw Error('PRIVATE TRANSPORT RAW');
+      return snapshot === 'malformed'
+        ? { source: 'PRIVATE SOURCE RAW' }
+        : {
+            noteOpened: false,
+            titlePresent: false,
+            sourcePresent: false,
+            navExpanded: true,
+            requestedRowActive: true,
+            requestedRowSelected: false,
+            documentFocused: false,
+            activeRole: 'button',
+            activeLabel: 'Open primary.mdx',
+          };
+    },
+    profile: {
+      defaultRetainedEntries: 56,
+      async assertPreserved(options = {}) {
+        events.push('preservation-guard');
+        if (preservation === 'guard')
+          throw Object.assign(Error('PRIVATE PRESERVATION RAW'), {
+            code: 'EACCES',
+          });
+        if (options.requireRecords)
+          assert(
+            false,
+            'Application-generated recovery exists in the admitted profile',
+          );
+        return { targetEntries: 0, targetValidRecords: 0 };
+      },
+    },
+  };
+  const optional = [
+    'observeFailureDOM',
+    'captureFailureObservation',
+    'recordPreservationFailure',
+  ]
+    .map(
+      (name) =>
+        source.match(
+          new RegExp(`(?:async )?function ${name}\\([^]*?^}`, 'm'),
+        )?.[0] ?? '',
+    )
+    .join('\n');
+  const run = runInNewContext(
+    `(async()=>{${declaration('classifyFailure')}\n${declaration('classifyAssertion')}\n${optional}\n${primary ? mainCatch : ''}\n${source.slice(begin, end)}})()`,
+    sandbox,
+  );
+  return { run, sandbox, events };
+}
+
+test('a later empty-Recovery postcondition cannot erase the primary failure or completed preservation proof', async () => {
+  const h = primaryDiagnosticHarness();
+  await h.run;
+  assert.equal(h.sandbox.stage, 'authorized_vault_chooser');
+  assert.deepEqual(JSON.parse(JSON.stringify(h.sandbox.primaryFailure)), {
+    stage: 'authorized_vault_chooser',
+    failureKind: 'other',
+    assertionKind: 'none',
+  });
+  assert.equal(h.sandbox.profileResult.defaultPreserved, true);
+  assert.equal(h.sandbox.profileResult.defaultRetainedEntries, 56);
+  assert.equal(h.sandbox.profileResult.targetEntries, 0);
+  assert.equal(h.sandbox.profileResult.targetValidRecords, 0);
+  assert.equal(h.sandbox.preservationFailures.length, 1);
+  assert.equal(
+    h.sandbox.preservationFailures[0].stage,
+    'profile_retained_store_preservation',
+  );
+  assert.equal(h.sandbox.passed, false);
+  assert.equal(h.sandbox.process.exitCode, 1);
+  assert.deepEqual(h.events, [
+    'primary-dom-before-preservation',
+    'preservation-guard',
+  ]);
+  assert.equal(h.sandbox.failureObservation.activeLabel, 'Open primary.mdx');
+  assert.equal(h.sandbox.failureObservation.documentFocused, false);
+  assert(
+    !JSON.stringify({
+      primary: h.sandbox.primaryFailure,
+      dom: h.sandbox.failureObservation,
+      profile: h.sandbox.profileResult,
+      preservation: h.sandbox.preservationFailures,
+    }).includes('PRIVATE'),
+  );
+});
+for (const primary of [true, false])
+  test(`preservation guard refusal still fails with primary=${primary}`, async () => {
+    const h = primaryDiagnosticHarness({ primary, preservation: 'guard' });
+    await h.run;
+    assert.equal(h.sandbox.passed, false);
+    assert.equal(h.sandbox.process.exitCode, 1);
+    assert.equal(h.sandbox.preservationFailures[0].failureKind, 'os_eacces');
+    assert.equal(h.sandbox.profileResult, null);
+    if (primary) assert.equal(h.sandbox.stage, 'authorized_vault_chooser');
+    else assert.equal(h.sandbox.stage, 'profile_retained_store_preservation');
+  });
+for (const snapshot of ['reject', 'malformed'])
+  test(`primary diagnostic ${snapshot} returns only unavailable fixed fields`, async () => {
+    const h = primaryDiagnosticHarness({ snapshot });
+    await h.run;
+    assert.equal(h.sandbox.failureObservation.status, 'unavailable');
+    assert.equal(h.sandbox.stage, 'authorized_vault_chooser');
+    assert(!JSON.stringify(h.sandbox.failureObservation).includes('PRIVATE'));
+  });
+
+test('primary DOM observation returns only fixed booleans and allowlisted role/label values', () => {
+  const active = {
+    tagName: 'BUTTON',
+    textContent: 'PRIVATE SOURCE/PATH',
+    getAttribute: () => 'PRIVATE FRAMEWORK VALUE',
+    closest: () => null,
+  };
+  const document = {
+    activeElement: active,
+    body: {},
+    hasFocus: () => false,
+    querySelector(selector) {
+      if (selector === '[aria-label="Document title"]')
+        return { textContent: 'primary.mdx' };
+      if (selector === '[aria-label="MDX source"]') return {};
+      if (selector === '[aria-label="Open primary.mdx"]')
+        return { getAttribute: () => 'page' };
+      return null;
+    },
+  };
+  const observe = runInNewContext(
+    `${declaration('observeFailureDOM')}\nobserveFailureDOM`,
+    { document },
+  );
+  const result = JSON.parse(JSON.stringify(observe()));
+  assert.deepEqual(result, {
+    noteOpened: true,
+    titlePresent: true,
+    sourcePresent: true,
+    navExpanded: false,
+    requestedRowActive: false,
+    requestedRowSelected: true,
+    documentFocused: false,
+    activeRole: 'other',
+    activeLabel: 'other',
+  });
+  assert(!JSON.stringify(result).includes('PRIVATE'));
+});
+
+test('failure observation distinguishes an active unselected row from actual document selection and native focus', () => {
+  const row = {
+    tagName: 'BUTTON',
+    getAttribute(name) {
+      return name === 'aria-label' ? 'Open primary.mdx' : null;
+    },
+    closest: () => null,
+  };
+  const document = {
+    activeElement: row,
+    body: {},
+    hasFocus: () => false,
+    querySelector(selector) {
+      return selector === '[aria-label="Open primary.mdx"]' ? row : null;
+    },
+  };
+  const observe = runInNewContext(
+    `${declaration('observeFailureDOM')}\nobserveFailureDOM`,
+    { document },
+  );
+  const result = JSON.parse(JSON.stringify(observe()));
+  assert.equal(result.requestedRowActive, true);
+  assert.equal(result.requestedRowSelected, false);
+  assert.equal(result.titlePresent, false);
+  assert.equal(result.sourcePresent, false);
+  assert.equal(result.documentFocused, false);
+  assert.equal(result.activeLabel, 'Open primary.mdx');
+  document.activeElement = null;
+  document.querySelector = () => null;
+  assert.equal(observe().requestedRowActive, false);
+});
+
+test('editor waits for the same full actionable row predicate before focus and Enter, and refuses persistent cover', async () => {
+  for (const persistent of [false, true]) {
+    const actions = [];
+    let queries = 0,
+      focused = false,
+      opened = false;
+    const row = { opaqueElement: 'same-requested-row' };
+    const acquire = runInNewContext(
+      `${declaration('chooseAndOpen')}\nchooseAndOpen`,
+      {
+        journey: 'editor',
+        assert,
+        vault: '/synthetic/vault',
+        rootPid: async () => 123,
+        dialog: () => actions.push('real-os-choose'),
+        clickButton: async (name) => actions.push(name),
+        actionableButton: function actionableButton() {},
+        waitFor: async (observe) => {
+          for (let attempt = 0; attempt < 3; attempt++)
+            if (await observe()) return;
+          throw Error('controlled actionable observation deadline');
+        },
+        sync: async (script, args) => {
+          if (script.includes('Document title'))
+            return { opened: false, navigable: true };
+          if (script.includes('return (')) {
+            queries++;
+            actions.push(`full-predicate-${queries}`);
+            return persistent || queries === 1 ? null : row;
+          }
+          if (script === 'arguments[0].focus()') {
+            assert.equal(args[0], row);
+            assert(queries >= 2);
+            focused = true;
+            actions.push('row-focus');
+            return;
+          }
+          if (script === 'return document.activeElement === arguments[0]')
+            return focused && args[0] === row;
+          if (script.includes('Boolean(document.querySelector')) return opened;
+          throw Error('Unexpected observation');
+        },
+        down: (value) => ({ type: 'keyDown', value }),
+        up: (value) => ({ type: 'keyUp', value }),
+        keys: async (values) => {
+          assert(focused);
+          assert.equal(values[0].value, '\uE007');
+          actions.push('Enter');
+          opened = true;
+        },
+      },
+    );
+    if (persistent) {
+      await assert.rejects(
+        acquire(),
+        /controlled actionable observation deadline/,
+      );
+      assert(!actions.includes('Enter'));
+      assert(!actions.includes('row-focus'));
+    } else {
+      await acquire();
+      assert.deepEqual(actions, [
+        'Choose local vault',
+        'real-os-choose',
+        'full-predicate-1',
+        'full-predicate-2',
+        'row-focus',
+        'Enter',
+      ]);
+    }
+  }
+});
+
+test('installed context Settings uses the public focused palette when edge quick access is hidden', async () => {
+  const h = contextRestartHarness('hidden-quick-access');
+  await h.run;
+  assert(!h.actions.includes('Open settings'));
+  assert.equal(
+    h.actions.filter((action) => action === 'palette-CtrlK').length,
+    2,
+  );
+  assert.equal(
+    h.actions.filter((action) => action === 'palette-Enter').length,
+    2,
+  );
+  assert.equal(
+    h.state.disk,
+    '\uFEFF# Shared editor\r\n\r\nExact synthetic.\r\n',
+  );
+});
+for (const kind of ['palette-unavailable', 'palette-wrong-selection'])
+  test(`context palette refuses ${kind} before unsafe text or Enter`, async () => {
+    const h = contextRestartHarness(kind);
+    await assert.rejects(h.run, /controlled context observation refused/);
+    assert.equal(
+      h.state.disk,
+      '\uFEFF# Shared editor\r\n\r\nExact synthetic.\r\n',
+    );
+    assert(!h.actions.includes('palette-Enter'));
+    if (kind === 'palette-unavailable')
+      assert(!h.actions.some((action) => action.startsWith('typed-')));
+    else
+      assert.deepEqual(
+        h.actions.filter((action) => action.startsWith('typed-')),
+        ['typed-search'],
+      );
+  });

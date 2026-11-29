@@ -6,6 +6,29 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Phase5 installed observations — bounded scope, 29 November
+
+The installed8a469 production image passed fifteen editor/context checkpoints:
+800×600 keyboard/readability, exact Source/Preview editing/history, normal close,
+Settings across a fresh process, empty startup before OS choice and automatic
+Preview restoration only after reauthorization. A final external journey passed
+ten checkpoints including unopened create/rename/retained move-out with unchanged
+Source and no-save-echo, background history and restart. All56default Recovery
+entries were preserved; passing application/infrastructure cleanup needed no force.
+A separate uninstalled test-feature image passed six editor/six preview registered
+IPC controls with no context config creation. These are separate evidence kinds.
+
+Observer corrections use the public palette, full actionability before Enter and
+primary-failure preservation; no product code, timeout or source assertion changed.
+See [the evidence scope](../security-evidence/2026-11-29-local-context/README.md).
+Final observer local checks passed: formatting, lint, strictTS,1320units/109files,
+352tooling/0skips,176browser,9Pages,4D1 and13separate synthetic controls. All2079
+captured inputs stayed unchanged through both runs; only result documents changed
+afterward. Required CI for the observer/evidence head is pending.
+Phase5/full acceptance remains incomplete:
+large/permission/interference installed cases and wider lifecycle/containment gates
+are not satisfied by a small positive journey or empty-shell command denial.
+
 ## Phase5 display preferences and context — checked source, installed gate pending
 
 The shared Settings and document modes now use validated native display preferences.

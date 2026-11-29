@@ -77,6 +77,9 @@ let stage = 'preflight';
 let startupPhase = 'not_started';
 let failureKind = 'none';
 let assertionKind = 'none';
+let primaryFailure = null;
+let failureObservation = null;
+const preservationFailures = [];
 let sourcePhase = 'not_started';
 let passed = false;
 let forcedCleanup = false;
@@ -87,6 +90,7 @@ let externalResult = null;
 let external;
 let profile;
 let profileResult = null;
+let contextResult = null;
 let readabilityResult = null;
 let interruptionState = 'not_started';
 const absence = (error) => error.code === 'ENOENT' || error.code === 'ESRCH';
@@ -97,6 +101,8 @@ function classifyAssertion(error) {
   if (label === 'Expected real WebDriver element')
     return 'element_reference_missing';
   if (label === 'Original mode preserved') return 'original_mode_mismatch';
+  if (label === 'Actionable note row required') return 'note_row_missing';
+  if (label === 'Note row owns keyboard focus') return 'note_row_focus_missing';
   return 'assertion_other';
 }
 function classifyFailure(error) {
@@ -513,33 +519,362 @@ async function screenshot(name) {
 async function chooseAndOpen(name = 'primary.mdx') {
   await clickButton('Choose local vault');
   dialog(await rootPid(), 'choose-folder', 'Choose local vault', vault);
-  // Successful vault acquisition opens navigation. Wait for that acknowledgement
-  // rather than racing its async completion with a second toggle.
-  await waitFor(() =>
-    sync(
-      `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded') === 'true' && [...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === 'Open ' + arguments[0] && !button.closest('[inert]') && button.getClientRects().length > 0)`,
+  // Fresh authorization may restore the exact saved note and dismiss navigation.
+  // Otherwise retain the ordinary row activation; never acquire the same note twice.
+  let opened = false;
+  await waitFor(async () => {
+    const state = await sync(
+      `return { opened: document.querySelector('[aria-label="Document title"]')?.textContent === arguments[0].split('/').at(-1) && Boolean(document.querySelector('[aria-label="MDX source"]')), navigable: document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded') === 'true' && [...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === 'Open ' + arguments[0] && !button.closest('[inert]') && button.getClientRects().length > 0) }`,
       [name],
-    ),
-  );
-  if (journey === 'editor') {
-    const row = await sync(
-      `return (${actionableButton.toString()})(arguments[0])`,
-      ['Open ' + name],
     );
-    assert(row, 'Actionable note row required');
-    await sync('arguments[0].focus()', [row]);
-    assert.equal(
-      await sync('return document.activeElement === arguments[0]', [row]),
-      true,
-      'Note row owns keyboard focus',
-    );
-    await keys([down('\uE007'), up('\uE007')]);
-  } else {
-    await clickButton('Open ' + name);
+    opened = state.opened === true;
+    return opened || state.navigable === true;
+  });
+  if (!opened) {
+    if (journey === 'editor') {
+      let row;
+      await waitFor(async () => {
+        row = await sync(
+          `return (${actionableButton.toString()})(arguments[0])`,
+          ['Open ' + name],
+        );
+        return row !== null;
+      });
+      assert(row, 'Actionable note row required');
+      await sync('arguments[0].focus()', [row]);
+      assert.equal(
+        await sync('return document.activeElement === arguments[0]', [row]),
+        true,
+        'Note row owns keyboard focus',
+      );
+      await keys([down('\uE007'), up('\uE007')]);
+    } else {
+      await clickButton('Open ' + name);
+    }
   }
   await waitFor(() =>
     sync(`return Boolean(document.querySelector('[aria-label="MDX source"]'))`),
   );
+}
+// Fixed diagnostic projection only; never source text, paths, or arbitrary DOM labels.
+function observeFailureDOM() {
+  const { document } = globalThis;
+  const active = document.activeElement;
+  const roles = [
+    'button',
+    'textbox',
+    'combobox',
+    'dialog',
+    'document',
+    'none',
+    'other',
+  ];
+  const labels = [
+    'Choose local vault',
+    'Open primary.mdx',
+    'MDX source',
+    'Editable document',
+    'Search documents',
+    'Search commands and notes',
+    'Open navigation',
+    'Close navigation',
+    'Open settings',
+    'Source',
+    'Preview',
+    'none',
+    'other',
+  ];
+  const role = !active
+    ? 'none'
+    : active === document.body
+      ? 'document'
+      : (active.getAttribute('role') ??
+        (active.tagName === 'BUTTON'
+          ? 'button'
+          : active.tagName === 'INPUT'
+            ? 'textbox'
+            : 'other'));
+  const label = !active
+    ? 'none'
+    : (active.getAttribute('aria-label') ??
+      active
+        .closest('[aria-label="MDX source"], [aria-label="Editable document"]')
+        ?.getAttribute('aria-label') ??
+      (active === document.body ? 'none' : active.textContent?.trim()));
+  return {
+    noteOpened:
+      document.querySelector('[aria-label="Document title"]')?.textContent ===
+      'primary.mdx',
+    titlePresent: Boolean(
+      document.querySelector('[aria-label="Document title"]'),
+    ),
+    sourcePresent: Boolean(document.querySelector('[aria-label="MDX source"]')),
+    navExpanded:
+      document
+        .querySelector('[aria-label="Close navigation"]')
+        ?.getAttribute('aria-expanded') === 'true',
+    requestedRowActive: Boolean(
+      active &&
+      active === document.querySelector('[aria-label="Open primary.mdx"]'),
+    ),
+    requestedRowSelected:
+      document
+        .querySelector('[aria-label="Open primary.mdx"]')
+        ?.getAttribute('aria-current') === 'page',
+    documentFocused: document.hasFocus(),
+    activeRole: roles.includes(role) ? role : 'other',
+    activeLabel: labels.includes(label) ? label : 'other',
+  };
+}
+async function captureFailureObservation() {
+  const unavailable = (reason) => ({
+    status: 'unavailable',
+    unavailableReason: reason,
+    noteOpened: null,
+    titlePresent: null,
+    sourcePresent: null,
+    navExpanded: null,
+    requestedRowActive: null,
+    requestedRowSelected: null,
+    documentFocused: null,
+    activeRole: 'not_observed',
+    activeLabel: 'not_observed',
+  });
+  let observed;
+  try {
+    observed = await sync(`return (${observeFailureDOM.toString()})()`);
+  } catch {
+    return unavailable('transport');
+  }
+  const booleans = [
+    'noteOpened',
+    'titlePresent',
+    'sourcePresent',
+    'navExpanded',
+    'requestedRowActive',
+    'requestedRowSelected',
+    'documentFocused',
+  ];
+  const roles = [
+    'button',
+    'textbox',
+    'combobox',
+    'dialog',
+    'document',
+    'none',
+    'other',
+  ];
+  const labels = [
+    'Choose local vault',
+    'Open primary.mdx',
+    'MDX source',
+    'Editable document',
+    'Search documents',
+    'Search commands and notes',
+    'Open navigation',
+    'Close navigation',
+    'Open settings',
+    'Source',
+    'Preview',
+    'none',
+    'other',
+  ];
+  if (
+    !observed ||
+    typeof observed !== 'object' ||
+    Object.keys(observed).length !== 9 ||
+    !booleans.every((key) => typeof observed[key] === 'boolean') ||
+    !roles.includes(observed.activeRole) ||
+    !labels.includes(observed.activeLabel)
+  )
+    return unavailable('invalid_response');
+  return {
+    status: 'observed',
+    unavailableReason: 'none',
+    noteOpened: observed.noteOpened,
+    titlePresent: observed.titlePresent,
+    sourcePresent: observed.sourcePresent,
+    navExpanded: observed.navExpanded,
+    requestedRowActive: observed.requestedRowActive,
+    requestedRowSelected: observed.requestedRowSelected,
+    documentFocused: observed.documentFocused,
+    activeRole: observed.activeRole,
+    activeLabel: observed.activeLabel,
+  };
+}
+function recordPreservationFailure(failedStage, error) {
+  assert(
+    [
+      'external_retained_store_preservation',
+      'profile_retained_store_preservation',
+    ].includes(failedStage),
+  );
+  assert(preservationFailures.length < 2, 'Preservation diagnostics bounded');
+  passed = false;
+  process.exitCode = 1;
+  const failure = {
+    stage: failedStage,
+    failureKind: classifyFailure(error),
+    assertionKind: classifyAssertion(error),
+  };
+  preservationFailures.push(failure);
+  if (!primaryFailure && preservationFailures.length === 1) {
+    stage = failure.stage;
+    failureKind = failure.failureKind;
+    assertionKind = failure.assertionKind;
+  }
+}
+// Fixed read-only UI observations; no native invocation or preference-store access.
+function observeContext() {
+  const { document } = globalThis;
+  const settings = document.querySelector('[aria-label="Settings"]');
+  const labels = [...(settings?.querySelectorAll('label') ?? [])].filter(
+    (label) => label.textContent.includes('Show component source in Preview'),
+  );
+  const source = document.querySelector('[aria-label="MDX source"]');
+  const preview = document.querySelector('[aria-label="Editable document"]');
+  return {
+    light: document.documentElement.dataset.theme === 'light',
+    showSource:
+      labels.length === 1 &&
+      labels[0].querySelector('input[type="checkbox"]')?.checked === true,
+    title:
+      document.querySelector('[aria-label="Document title"]')?.textContent ===
+      'primary.mdx',
+    titlePresent: Boolean(
+      document.querySelector('[aria-label="Document title"]'),
+    ),
+    sourcePresent: Boolean(source),
+    previewPresent: Boolean(preview),
+    previewMode:
+      document.querySelector('[data-editor-mode]')?.dataset.editorMode ===
+      'preview',
+    previewFocused: Boolean(preview?.contains(document.activeElement)),
+    sourceFocused: Boolean(source?.contains(document.activeElement)),
+  };
+}
+async function openContextSettings() {
+  const before = stage;
+  stage = before + '_palette_search';
+  await chord('k');
+  await waitFor(() =>
+    sync(
+      `const search = document.querySelector('[aria-label="Search commands and notes"]'); return Boolean(document.querySelector('[aria-label="Command palette"]') && search && document.activeElement === search && search.value === '')`,
+    ),
+  );
+  // Only the focused command search may receive text; never type into Source.
+  await type('Settings');
+  stage = before + '_palette_selection';
+  await waitFor(() =>
+    sync(
+      `const search = document.querySelector('[aria-label="Search commands and notes"]'); const selected = [...document.querySelectorAll('.web-command-dialog .cmd-result.keyboard-selected')]; return Boolean(search && document.activeElement === search && search.value === 'Settings' && selected.length === 1 && !selected[0].disabled && !selected[0].closest('[inert]') && selected[0].getClientRects().length > 0 && selected[0].querySelector('span')?.firstChild?.textContent.trim() === 'Settings')`,
+    ),
+  );
+  await keys([down('\uE007'), up('\uE007')]);
+  stage = before + '_palette_dialog';
+  await waitFor(() =>
+    sync(
+      `const settings = document.querySelector('[role="dialog"][aria-label="Settings"]'); return Boolean(settings && settings.getClientRects().length > 0 && !settings.closest('[inert]'))`,
+    ),
+  );
+  stage = before;
+}
+async function prepareContextRestart() {
+  contextResult = {
+    settingsChanged: false,
+    displayRestored: false,
+    startupEmpty: false,
+    explicitReauthorization: false,
+    previewRestored: false,
+    previewReadable: false,
+    previewFocused: false,
+    sourceFocused: false,
+    exactHistory: false,
+    sourceSha256: null,
+  };
+  stage = 'context_settings_before_restart';
+  await openContextSettings();
+  await clickButton('Light');
+  const option = await sync(
+    `return [...document.querySelectorAll('[aria-label="Settings"] label')].find(label => label.textContent.includes('Show component source in Preview'))?.querySelector('input[type="checkbox"]') ?? null`,
+  );
+  assert(option, 'Context preference checkbox required');
+  if (!(await sync('return arguments[0].checked === true', [option])))
+    await click(option);
+  await waitFor(async () => {
+    const view = await sync(`return (${observeContext.toString()})()`);
+    return view.light && view.showSource;
+  });
+  await clickButton('Close Settings');
+  await mode('Preview');
+  await bytes(visualSaved);
+  contextResult.settingsChanged = true;
+  await checkpoint('actual-context-settings-before-normal-close');
+}
+async function verifyContextRestart() {
+  stage = 'context_fresh_process_preferences';
+  await openContextSettings();
+  await waitFor(async () => {
+    const view = await sync(`return (${observeContext.toString()})()`);
+    return (
+      view.light &&
+      view.showSource &&
+      !view.titlePresent &&
+      !view.sourcePresent &&
+      !view.previewPresent
+    );
+  });
+  contextResult.displayRestored = true;
+  contextResult.startupEmpty = true;
+  await clickButton('Close Settings');
+  stage = 'context_explicit_os_reauthorization';
+  await clickButton('Choose local vault');
+  dialog(await rootPid(), 'choose-folder', 'Choose local vault', vault);
+  contextResult.explicitReauthorization = true;
+  // No ordinary row fallback: a missing hint must fail this restoration witness.
+  await waitFor(async () => {
+    const view = await sync(`return (${observeContext.toString()})()`);
+    return view.title && view.previewMode && view.previewPresent;
+  });
+  contextResult.previewRestored = true;
+  await waitFor(() =>
+    sync(`return (${readableText.toString()})(arguments[0],arguments[1])`, [
+      '[aria-label="Editable document"] h1',
+      'Shared editor',
+    ]),
+  );
+  contextResult.previewReadable = true;
+  await waitFor(
+    async () =>
+      (await sync(`return (${observeContext.toString()})()`)).previewFocused,
+  );
+  contextResult.previewFocused = true;
+  await checkpoint('actual-context-preview-restored-after-os-authorization');
+  stage = 'context_restored_source_history';
+  await mode('Source');
+  await waitFor(async () => {
+    const view = await sync(`return (${observeContext.toString()})()`);
+    return view.sourcePresent && view.sourceFocused;
+  });
+  contextResult.sourceFocused = true;
+  await sourceShows(visualSaved);
+  await bytes(visualSaved);
+  await chord('\uE010');
+  const appendedContext = visualSaved + ' Context restart.';
+  await type(' Context restart.');
+  await bytes(appendedContext);
+  await chord('z');
+  await bytes(visualSaved);
+  await chord('z', true);
+  await bytes(appendedContext);
+  await chord('z');
+  await bytes(visualSaved);
+  await sourceShows(visualSaved);
+  contextResult.exactHistory = true;
+  contextResult.sourceSha256 = createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
+  await checkpoint('actual-context-source-focus-exact-keyboard-history');
 }
 async function start() {
   if (profile) {
@@ -833,6 +1168,7 @@ try {
     await sourceShows(visualSaved);
     await bytes(visualSaved);
     await checkpoint('document-close-reopen-exact-disk');
+    if (profile) await prepareContextRestart();
     stage = 'os_close';
     await capture(first);
     execFileSync(
@@ -852,7 +1188,8 @@ try {
     const second = await start();
     assert.notEqual(second, first);
     await editorViewport();
-    await chooseAndOpen();
+    if (profile) await verifyContextRestart();
+    else await chooseAndOpen();
     await sourceShows(visualSaved);
     await bytes(visualSaved);
     await checkpoint('fresh-process-chooser-reopen-exact-file');
@@ -869,11 +1206,32 @@ try {
     await closeSession();
     await waitFor(async () => (await liveOwned()).length === 0);
   }
+  if (contextResult)
+    assert.deepEqual(
+      contextResult,
+      {
+        settingsChanged: true,
+        displayRestored: true,
+        startupEmpty: true,
+        explicitReauthorization: true,
+        previewRestored: true,
+        previewReadable: true,
+        previewFocused: true,
+        sourceFocused: true,
+        exactHistory: true,
+        sourceSha256: createHash('sha256')
+          .update(Buffer.from(visualSaved))
+          .digest('hex'),
+      },
+      'Complete context evidence required',
+    );
   passed = true;
 } catch (error) {
   // Never expose arbitrary page source, framework replies, file contents or paths.
   failureKind = classifyFailure(error);
   assertionKind = classifyAssertion(error);
+  primaryFailure = { stage, failureKind, assertionKind };
+  failureObservation = await captureFailureObservation();
   console.error(`NATIVE_SHARED_EDITOR_FAILED stage=${stage}`);
   process.exitCode = 1;
 } finally {
@@ -885,28 +1243,25 @@ try {
   try {
     await external?.verify();
   } catch (error) {
-    passed = false;
-    process.exitCode = 1;
-    stage = 'external_retained_store_preservation';
-    failureKind = classifyFailure(error);
-    assertionKind = classifyAssertion(error);
+    recordPreservationFailure('external_retained_store_preservation', error);
   }
   try {
     if (profile) {
-      const target = await profile.assertPreserved({ requireRecords: true });
+      const target = await profile.assertPreserved();
       profileResult = {
         kind: 'run-private-xdg-v1',
         defaultRetainedEntries: profile.defaultRetainedEntries,
         defaultPreserved: true,
         ...target,
+        ...(contextResult ? { context: contextResult } : {}),
       };
+      assert(
+        target.targetValidRecords > 0,
+        'Application-generated recovery exists in the admitted profile',
+      );
     }
   } catch (error) {
-    passed = false;
-    process.exitCode = 1;
-    stage = 'profile_retained_store_preservation';
-    failureKind = classifyFailure(error);
-    assertionKind = classifyAssertion(error);
+    recordPreservationFailure('profile_retained_store_preservation', error);
   }
   clearTimeout(deadline);
   if (forcedCleanup || !cleanupVerified) {
@@ -924,6 +1279,8 @@ try {
         startupPhase,
         failureKind,
         assertionKind,
+        ...(primaryFailure ? { primaryFailure, failureObservation } : {}),
+        ...(preservationFailures.length ? { preservationFailures } : {}),
         sourcePhase,
         fixtureId,
         journey,

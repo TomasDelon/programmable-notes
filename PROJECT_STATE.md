@@ -1,75 +1,80 @@
 # Current implementation state
 
-Implement the approved twelve-phase plan in this existing checkout. PR9 stays
-open/draft; no merge, release, paid service, guest or global-policy changes.
-General native React remains disabled. Phases1–3 are delivered; later product
-gates remain incomplete. Durable private ledger: .superpowers/sdd/approved-plan/progress.md.
+Continue the approved twelve-phase plan in this checkout. PR9 stays draft;
+no release, merge, paid service, new guest or global-policy changes. General native
+React remains disabled. Private ledger: .superpowers/sdd/approved-plan/progress.md.
 
-## Current context candidate
+## Installed application and current work
 
-Phase5.8–5.9 now uses the shared Settings, modes and ordinary document interaction
-with a fixed private native preferences/passive-hint record. No source/history,
-vault/grant/session IDs or reusable authority is persisted. Bootstrap negotiates
-close before loading preferences and presents one Root afterward. Auxiliary writes
-coalesce under existing application admission and physical close/update draining;
-transport uncertainty does not acknowledge completion or a document save.
+Owner authentication completed the old UI-only installation. The current checked
+8a469b6 package was then installed successfully: DEBd64a642d… /installed packaged
+ELF02f38351… . Exact identity: .cache/local-acceptance/phase5-context-installed-identity.json.
+All retained earlier packages, payloads, accounts and Recovery data stay protected.
+There is no longer a pending older installer; do not reuse its retained build tree.
 
-Restoration requires explicit fresh OS authorization, complete current metadata
-and guarded ordinary opening. Newer focus/navigation/application choices defeat
-stale work. Same-vault missing/moved hints remain passive until a confirmed choice
-replaces them. Different vault/note choices update the current in-memory hint.
-Unsafe/corrupt context is retained without repair. Private configuration uses
-ordinary atomic replacement; same-UID substitution after the final check remains
-outside that auxiliary guarantee, distinct from original-document publication.
+The actual installed external Source/inventory journey passed ten checkpoints
+on this package under the retained UID1001 account and fresh private XDG profile.
+It covered unopened create/rename/retained move-out, unchanged Source DOM/focus/
+title/bytes, three independent no-save-echo observations, foreign direct/rename
+updates, keyboard Undo/Redo, background history and fresh-process OS reauthorization.
+Grant counts were not observed; two latency samples are not a performance bound.
+All56default Recovery entries were preserved. Application/infrastructure cleanup
+was verified without force. Receipt: /tmp/pn-local-collected-8yEnhT.
 
-Final independent review is clean after the
-retained-hint correction. Parent Rust57710 passed149document tests/7existing
-reportedignored and43backend tests/0skips. Scoped14context tests,8registration
-controls,355affected frontend tests/18files and17hint probes passed. StrictTS44512
-and build12921 passed;2078captured inputs stayed unchanged. Four actual main-entry
-browser cases18756 passed: fresh authorization, persisted Preview/Source/history,
-newer search, missing hint and Settings round-trip across fresh synthetic entry.
-The light rendered Source result was inspected. Fullcheck73039 exited0: formatting,
-lint, strictTS,1320units/109files,319tooling/0skips,176browser,9Pages and4D1.
-Product77249 passed13syntheticchecks. All2078capturedinputs stayed unchanged
-through both runs; only three result documents changed afterward. Firstfull83292
-failed two outdated startup/capability fixtures, retained and corrected with exact
-context-read/defaults and capability expectations; focused8tests and review passed.
-No production change, retry waiver or weaker isolation followed that failure.
+The preceding run failed at restart reauthorization and remains retained at
+/tmp/pn-local-collected-TH0Qyf. Its helper assumed open navigation after choosing
+an authorized vault; current restoration may already select the note and close it.
+A controlled regression justified the narrow helper correction. No failure DOM
+snapshot exists, so do not attribute every prior timeout to this condition.
 
-These are headless/synthetic evidence, not installed context persistence, native
-registered-command ACL, real OS authorization or A05/A06 acceptance.
+The current installed editor/context journey passed15checkpoints under a fresh
+private XDG profile: real keyboard opening/readability at800x600, Source/Preview
+exact-byte editing and history, document close/reopen, Settings persistence across
+normal close and a distinct process, empty startup before OS choice, automatic
+focused/readable Preview after fresh reauthorization, and exact Source Undo/Redo.
+All9context flags passed. Default56Recovery entries were preserved; target11entries/
+10valid records stayed inside the unchanged quota. No forced cleanup. Receipt:
+/tmp/pn-local-collected-Kd8aRh. A final external journey with the same frozen helper
+passed10checkpoints at /tmp/pn-local-collected-P3Ei3F, default56preserved and clean.
 
-## Last checked checkpoint
+Separate test-feature empty-shell registered IPC passed6editor controls and6preview
+denials, including the fixed context commands. Config stayed absent; both sessions
+closed cleanly and default56Recovery entries were preserved. Receipt:
+/tmp/pn-local-collected-uRrEmS. The diagnosticb5f44264… image was never installed;
+467app inputs match8a469. This is a narrow registered-command proof, not production
+namespace/seccomp, authored React, hostile-workload or full containment acceptance.
 
-Paging b09943e passed local full55451 and product92549 with2069unchanged inputs:
-1290units/106files,315tooling/0skips,172browser,9Pages,4D1 and13synthetic product
-checks. Required CI46222062690 passed check/native-check, including six existing
-native failure injections. New Recovery-set crash/fsync injection is unexecuted.
-The preceding updater CI46217466854 remains a strict flaky-gate failure; its input-
-admission test correction passed in b09943e without production timing or retry
-changes. Not every historical isolated Ctrl+K observation is attributed.
+Observer-only corrections are frozen. They wait for an actually actionable row
+before the unchanged focus/Enter sequence, accept the exact already-restored note,
+use the public palette to reach Settings, and preserve primary failures separately
+from later preservation failures. Earlier failed runs remain retained. No product
+TS/Rust/config, source authority, runtime transport or profile launcher changed.
+Focused controls and independent review passed. Fullcheck71991 exited0: formatting,
+lint, strictTS,1320units/109files,352tooling/0skips,176browser,9Pages and4D1.
+Product79053 passed13synthetic controls; all2079capturedinputs stayed unchanged
+through both runs. Only three result documents changed afterward.
 
-## Installed and protected scopes
+## Checked source and remaining gates
 
-Installed evidence remains historical f8c88fd, packaged ELF827ce097… . No current
-paging/context/updater installed acceptance is claimed. The older UI-only installer
-is still waiting for an OS-authentication outcome (pkexec1301999/session91322).
-Its original phase3-native-target bundle path MUST remain DEB82fed179… unchanged;
-do not build into that target. No owner response to the pending dialog question.
-The retained updater package22459797… /packaged ELF927b571f… belongs to e15672e,
-not paging/context. Earlier retained packages, test account, all56default Recovery
-entries and immutable payload/evidence copies remain protected.
+8a469 passed required CI46224522555 check/native-check. Local checks passed1320units,
+319tooling with0skips,176browser,9Pages,4D1 and13synthetic product controls with2078
+unchanged inputs. Rust149passed/7existingreportedignored and backend43passed0ignored;
+six existing native failure injections ran in CI. New Recovery-set injection is
+unexecuted. Observer changes passed their final local checks; their checked commit/CI is next.
 
-## Unresolved product gates and next action
+Paging and preferences/context use existing canonical sessions and scoped native
+services. Only complete/current metadata publishes. Preferences/hints contain no
+source/history or reusable vault/grant/session authority; restoration still needs
+fresh OS authorization and current membership. Private config atomic replacement
+is not original-document filesystem CAS. No browser database or parallel UI.
 
-The original-file final-check/publication race and late foreign writable-FD race
-remain unresolved. Do not activate merge/resolution publication. The pending owner
-choice about mandatory cooperative writers has no reply; preserve the ordinary-
-editor contract. Lifecycle/reference journals/Trash, integrated inline native React
-containment and complete A01–A13 acceptance remain incomplete.
+The original final-check/publication and late writable-FD races remain unresolved.
+The owner has not accepted mandatory cooperative writers; preserve ordinary-editor
+requirements. Keep merge/resolution writes disconnected. Existing-entry rename,
+move, Trash, integrated inline React containment and full A01–A13 acceptance remain
+incomplete. Folder creation would need observed empty-directory metadata and honest
+uncertainty handling before shared UI activation. No Phase5/full-product completion
+or containment claim follows from the passing small installed journey.
 
-Next: result documentation, secret/noreply checks, checked commit/push and actual
-required CI. Any new package needs its own source identity and packaged-ELF hash.
-Actual installed work still
-requires resolving the existing OS-authentication handoff; no silent reinstall.
+Next: checked observer/evidence commit, push and actual required CI. Preserve all
+native receipts and keep the draft PR separate from full-product acceptance.

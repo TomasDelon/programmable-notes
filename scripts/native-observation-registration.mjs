@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   verifyEditorObservationCommands,
+  verifyEditorContextCommands,
+  verifyPreviewContextCommands,
   verifyPreviewObservationCommands,
 } from './native-observation-controls.mjs';
 import { admitInstalledProfile } from './native-shared-profile.mjs';
@@ -24,16 +26,23 @@ export async function runObservationRegistration(ports) {
           /not allowed|not permitted|denied|no host capabilities/i,
         );
         await verifyPreviewObservationCommands(ports.invoke);
+        await verifyPreviewContextCommands(ports.invoke);
       } else {
         assert.deepEqual(role, { ok: true, value: 'editor-host-only' });
         await verifyEditorObservationCommands(ports.invoke);
+        const context = await verifyEditorContextCommands(ports.invoke);
+        assert.equal(
+          context.status,
+          'missing',
+          'Fresh admitted context must remain absent',
+        );
       }
     } finally {
       await ports.close();
       sessionsClosed++;
     }
   }
-  return { editorCommands: 4, previewDenials: 4, sessionsClosed };
+  return { editorCommands: 6, previewDenials: 6, sessionsClosed };
 }
 
 async function main() {
@@ -64,6 +73,14 @@ async function main() {
   );
   const profile = await admitInstalledProfile();
   const retained = profile.retained;
+  // The admitted profile fixes this XDG root. Never inspect the account's default
+  // config. The empty shell has no product bootstrap/late close negotiation;
+  // these calls may reserve native authority without racing guard negotiation.
+  const contextDirectory = join(
+    process.env.XDG_CONFIG_HOME,
+    'dev.programmablenotes.app',
+  );
+  await assert.rejects(lstat(contextDirectory), { code: 'ENOENT' });
   const wrapper = join(dirname(output), 'registration-driver');
   const pidFile = join(dirname(output), 'registration.pid');
   await writeFile(
@@ -85,6 +102,7 @@ async function main() {
     retainedPreserved: false,
     defaultRetainedEntries: profile.defaultRetainedEntries,
     defaultRetainedPreserved: false,
+    contextConfigAbsent: false,
     scope:
       'Test-feature empty-shell registered editor/preview IPC; no authored code, process isolation or production runtime acceptance',
   };
@@ -127,6 +145,8 @@ async function main() {
     }
     try {
       await profile.assertPreserved();
+      await assert.rejects(lstat(contextDirectory), { code: 'ENOENT' });
+      result.contextConfigAbsent = true;
       result.retainedPreserved = true;
       result.defaultRetainedPreserved = true;
     } catch {
