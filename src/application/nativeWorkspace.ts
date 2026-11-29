@@ -68,6 +68,7 @@ function validPath(path: string): boolean {
   const reserved = ['.git', 'node_modules', '.programmable-notes'];
   return (
     typeof path === 'string' &&
+    path.length <= 4096 &&
     isSupportedSource(path) &&
     !path.startsWith('/') &&
     !/[\\\0]/.test(path) &&
@@ -81,6 +82,46 @@ function validPath(path: string): boolean {
       )
   );
 }
+function inventorySnapshot(
+  input: unknown,
+  vaultId: string,
+): NativeVaultInventory {
+  const invalid = () => Error('Invalid native inventory response.');
+  if (
+    !exactWireRecord(input, ['vaultId', 'entries']) ||
+    input.vaultId !== vaultId
+  )
+    throw invalid();
+  const rows = input.entries;
+  if (
+    !Array.isArray(rows) ||
+    Object.getPrototypeOf(rows) !== Array.prototype ||
+    rows.length > 4096 ||
+    Reflect.ownKeys(rows).length !== rows.length + 1
+  )
+    throw invalid();
+  const entries: NativeVaultInventory['entries'] = [];
+  const paths = new Set<string>();
+  for (let index = 0; index < rows.length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(rows, String(index));
+    if (!descriptor || !('value' in descriptor)) throw invalid();
+    const entry: unknown = descriptor.value;
+    if (
+      !exactWireRecord(entry, ['logicalPath', 'bytes']) ||
+      typeof entry.logicalPath !== 'string' ||
+      !validPath(entry.logicalPath) ||
+      typeof entry.bytes !== 'number' ||
+      !Number.isSafeInteger(entry.bytes) ||
+      entry.bytes < 0 ||
+      paths.has(entry.logicalPath)
+    )
+      throw invalid();
+    paths.add(entry.logicalPath);
+    entries.push({ logicalPath: entry.logicalPath, bytes: entry.bytes });
+  }
+  return { vaultId, entries };
+}
+
 function documentSnapshot(input: NativeDocument): NativeDocument {
   const {
     id,
@@ -278,23 +319,9 @@ export function createNativeWorkspace(
   }
   async function index(vaultId: string) {
     const result = await vaultInventory(vaultId);
-    const entries = result.entries.map(({ logicalPath, bytes }) => ({
-      logicalPath,
-      bytes,
-    }));
-    if (
-      result.vaultId !== vaultId ||
-      vault?.vaultId !== vaultId ||
-      entries.some(
-        (entry) =>
-          !validPath(entry.logicalPath) ||
-          !Number.isSafeInteger(entry.bytes) ||
-          entry.bytes < 0,
-      ) ||
-      new Set(entries.map((entry) => entry.logicalPath)).size !== entries.length
-    )
+    if (vault?.vaultId !== vaultId)
       throw Error('Invalid native inventory response.');
-    inventory = { vaultId, entries };
+    inventory = inventorySnapshot(result, vaultId);
     notify();
   }
   async function attach(
@@ -486,7 +513,6 @@ export function createNativeWorkspace(
     refreshInventory: () =>
       run('index', async () => {
         const vaultId = requireVault();
-        inventory = null;
         await index(vaultId);
       }),
     open: (path: string) =>

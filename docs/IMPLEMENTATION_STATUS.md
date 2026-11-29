@@ -1,5 +1,23 @@
 # Programmable Notes implementation status
 
+## Manual inventory refresh — bounded foundation
+
+The existing native workspace now retains last-good metadata during a held or
+failed manual refresh. Closed response decoding validates current vault identity,
+dense data-only arrays of at most 4,096 entries, exact fields, unique supported
+paths and safe byte counts before publication. Inventory remains independent of
+loaded-source budgets. Foreground serialization and replacement-vault authority
+are unchanged; no source session or history owner was added.
+
+Thirty focused cases exercised the correction: 29 initially failed, while the
+4,096-entry positive already passed. All 147 affected units, strict types, lint and
+formatting passed; independent review found no material issues. The full check also passed 1,173 units, 305 tooling controls, 168 browser cases,
+nine Pages and four storage cases. A fresh full run after the separate
+product-browser witness correction passed these same gates, and the standalone
+product-browser witness passed all 13 checks with responsive captures. Automatic observation, paging, inventory status UI and installed A05/A06
+membership acceptance are subsequent Phase 5 work. The earlier UI package does
+not contain this foundation.
+
 ## Shared navigation readability and keyboard focus — validation in progress
 
 Confirmed note opens now dismiss the existing navigation overlay at every window
@@ -25,6 +43,14 @@ nine Pages cases and four local-storage cases. The production package passed
 inspection without security-test; installed acceptance is waiting for the owner’s
 OS authentication dialog. This is a checked source candidate, not completed
 native visual acceptance. This packet completes neither Phase 9 nor the twelve-phase milestone.
+
+For checked UI commit `c6ac443`, native CI passed, including six existing
+crash/sync/ENOSPC controls. The required check job passed its complete npm check
+then failed the separate product-browser script, which also assumed navigation
+remained open. The same failure was reproduced locally. Four explicit reopen
+actions plus desktop-capture geometry readiness retain all original assertions;
+the complete 13-check witness passed. The original failed CI remains recorded;
+new required CI is still needed before readiness is claimed.
 
 ## External observation core — installed background acceptance passed
 

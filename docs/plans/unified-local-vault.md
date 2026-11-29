@@ -6,6 +6,18 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Manual inventory foundation — not automatic observation
+
+The existing workspace retains last-good manual inventory during pending/failed
+refresh and validates closed bounded metadata before publication. Source sessions,
+foreground serialization and vault replacement authority stay intact. Focused
+RED→GREEN and147affected units/static checks passed with independent review;
+full checks passed1,173units,305tooling/zero skips,168browser,ninePages andfour
+storage cases, plusformat/lint/strict types. The separate product-browser witness
+was corrected after a reproduced CI setup failure and passed13checks. No scheduler,
+paging, new native operation or installed membership acceptance is included, and
+Phase5 remains incomplete.
+
 ## Approved local execution — 28 November 2026
 
 The owner approved the detailed twelve-phase local development and acceptance

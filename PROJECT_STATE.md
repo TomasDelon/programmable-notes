@@ -25,11 +25,15 @@ do not claim it fixed by repetition. Fresh fullcheck50309 passed format/lint/str
 Checked source candidate only: installed acceptance and Phase9 remain incomplete.
 
 Optimized custom-protocol package built/inspected without security-test. All299
-captured app inputs stayed unchanged; production source is frozen. DEB
+captured app inputs stayed unchanged; that artifact belongs to c6ac443; newer inventory source is not included. DEB
 82fed1797ea39df29c7bb191ef39287159eaf329c7c86d0a1e8cf5bb33358469;
 ELF5f8e0c40dcc68f4ea96a01aae4d1cec0e5ed7da8c0abe31ec0bab9ea6ffb1348.
-Identity: .cache/local-acceptance/phase9-ui-package-identity.json. Release cache is
-.cache/local-acceptance/phase3-native-target; reuse it, do not rebuild dependencies.
+Identity: .cache/local-acceptance/phase9-ui-package-identity.json. The retained exact package/packaged ELF are in phase9-ui-package-identity.json.
+Do not native-build into .cache/local-acceptance/phase3-native-target while install
+91322 is pending: dpkg names its bundle path, which must stay byte-fixed82fed.
+Use another existing release cache for any necessary newer build; no build is
+currently required. The raw release ELF differs from packaged5f; use the package
+inspection/retained packaged ELF as the authoritative installation identity.
 
 Install session91322 is waiting for the owner's OS authentication dialog. Its only
 action is dpkg installation of that exact package. Installed ELF remains827ce097…
@@ -59,10 +63,22 @@ source-bound receipts are in docs/IMPLEMENTATION_STATUS.md and the private ledge
 
 ## Independent next work
 
-After the checked UI candidate, Phase5's smallest foundation retains last-good
-manual inventory through held/failed refresh and validates closed bounded metadata
-before publication, retaining existing foreground serialization. No scheduler or
-new native command. Brief: phase5-inventory-design-next.md and ui_unit review.
+UI source candidate c6ac443 is committed/pushed; required CI46205612671 native-check passed including six existing injections,
+but check failed AFTER npmcheck passed: separate product-browser script addressed
+closed navigation. Original failedCI preserved. Local same RED→four normal reopen
+calls plus desktop-open geometry wait GREEN13/13; original assertions unchanged.
+Its merge tree exactly matches the checked tree b8247500…; PR9 remains OPEN/DRAFT.
+Uncommitted Phase5 foundation now retains last-good manual inventory through held/
+failed refresh and validates closed bounded metadata before publication. Existing
+foreground serialization and choose-vault authority clearing remain unchanged.
+Genuine RED29/30 (4,096-entry positive already passed),80native-workspace and147
+related units plus strictTS/directlint/format pass. Initial witness-reference test
+assumption was corrected to value+isCurrent while preserving session identity;
+its failure remains recorded. Independent review is clean. Full19978 passed1173units,305tooling/0skips,168browser,9Pages and4D1. Final fullcheck48568 after the product-browser correction also passed1173units,
+305tooling/0skips,168browser,9Pages,4D1 plusformat/lint/strictTS, exit0 captured;
+all2058inputs stayedfrozen. Product-browser13/13 plusresponsivecaptures passed.
+No scheduler/new IPC/paging/installed membership acceptance. Do not transfer the UI
+5f package's evidence to this newer source. Brief: phase5-inventory-foundation-brief.md.
 
 Phase12.1 read-only audit found updater Settings only in legacy App, not ProductRoot.
 Native backend is inactive without a key and already owns verification/PackageKit.

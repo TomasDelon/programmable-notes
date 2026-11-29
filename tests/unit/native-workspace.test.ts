@@ -501,9 +501,10 @@ it('keeps inventory independent of loaded source budgets and refuses stale or du
   expect(w.state().inventory!.entries).toHaveLength(100);
   expect(w.state().sessions).toHaveLength(0);
   expect(ports.openVaultSources).not.toHaveBeenCalled();
+  const lastGood = w.state().inventory;
   ports.vaultInventory.mockResolvedValueOnce({ vaultId: 'stale', entries: [] });
   await expect(w.refreshInventory()).rejects.toThrow();
-  expect(w.state().inventory).toBeNull();
+  expect(w.state().inventory).toEqual(lastGood);
   expect(w.state().vault!.vaultId).toBe('vault-a');
   ports.vaultInventory.mockResolvedValueOnce({
     vaultId: 'vault-a',
@@ -513,7 +514,225 @@ it('keeps inventory independent of loaded source budgets and refuses stale or du
     ],
   });
   await expect(w.refreshInventory()).rejects.toThrow();
-  expect(w.state().inventory).toBeNull();
+  expect(w.state().inventory).toEqual(lastGood);
+});
+
+describe('bounded manual inventory refresh', () => {
+  const entry = { logicalPath: 'b.mdx', bytes: 800_000 };
+  const inventory = (entries: unknown = [entry]) => ({
+    vaultId: 'vault-a',
+    entries,
+  });
+  type Inventory = Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>;
+
+  it('retains last-good navigation while a refresh is held and after permission refusal', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const id = await w.open('a.mdx');
+    const session = w.session(id);
+    session.publish({
+      expected: session.witness,
+      source: '\uFEFF# Exact\r\nUnchanged.\n',
+    });
+    await w.controller.flush();
+    const witness = session.witness;
+    const before = w.state();
+    const controller = w.controller.state(id);
+    const pending = deferred<Inventory>();
+    ports.vaultInventory.mockReturnValueOnce(pending.promise);
+    const refreshing = w.refreshInventory();
+    expect(w.state()).toMatchObject({
+      inventory: before.inventory,
+      selectedSessionId: id,
+      operation: 'index',
+    });
+    await expect(w.refreshInventory()).rejects.toThrow(/operation/i);
+    await expect(w.open('b.mdx')).rejects.toThrow(/operation/i);
+    pending.reject(Error('Permission denied'));
+    await expect(refreshing).rejects.toThrow('Permission denied');
+    expect(w.state()).toMatchObject({
+      inventory: before.inventory,
+      selectedSessionId: id,
+      operation: null,
+      unresolvedCleanup: 0,
+    });
+    expect(w.state().error).toMatch(/index failed/);
+    expect(w.session(id)).toBe(session);
+    expect(session.witness).toEqual(witness);
+    expect(session.isCurrent(witness)).toBe(true);
+    expect(w.controller.state(id)).toEqual(controller);
+    expect(ports.vaultInventory).toHaveBeenCalledTimes(2);
+    expect(ports.openVaultSources).toHaveBeenCalledTimes(1);
+    expect(ports.createVaultSource).not.toHaveBeenCalled();
+    expect(ports.save).toHaveBeenCalledTimes(1);
+    expect(ports.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['null response', () => null],
+    ['wrong vault', () => ({ ...inventory(), vaultId: 'other-vault' })],
+    [
+      'extra response field',
+      () => ({ ...inventory(), source: 'not metadata' }),
+    ],
+    ['missing entries', () => ({ vaultId: 'vault-a' })],
+    ['non-array entries', () => inventory({ 0: entry, length: 1 })],
+    ['sparse entries', () => inventory(Array(1))],
+    [
+      'extra array field',
+      () => inventory(Object.assign([entry], { source: 'hidden' })),
+    ],
+    ['null entry', () => inventory([null])],
+    ['extra entry field', () => inventory([{ ...entry, grant: 'foreign' }])],
+    ['missing bytes', () => inventory([{ logicalPath: 'b.mdx' }])],
+    ['non-string path', () => inventory([{ ...entry, logicalPath: 12 }])],
+    [
+      'reserved path',
+      () => inventory([{ ...entry, logicalPath: '.git/b.mdx' }]),
+    ],
+    [
+      'traversal path',
+      () => inventory([{ ...entry, logicalPath: '../b.mdx' }]),
+    ],
+    [
+      'unsupported source',
+      () => inventory([{ ...entry, logicalPath: 'b.txt' }]),
+    ],
+    ['negative bytes', () => inventory([{ ...entry, bytes: -1 }])],
+    ['fractional bytes', () => inventory([{ ...entry, bytes: 0.5 }])],
+    [
+      'unsafe bytes',
+      () => inventory([{ ...entry, bytes: Number.MAX_SAFE_INTEGER + 1 }]),
+    ],
+    ['infinite bytes', () => inventory([{ ...entry, bytes: Infinity }])],
+    ['string bytes', () => inventory([{ ...entry, bytes: '12' }])],
+    ['duplicate paths', () => inventory([entry, { ...entry, bytes: 1 }])],
+    [
+      'over budget',
+      () =>
+        inventory(
+          Array.from({ length: 4097 }, (_, i) => ({
+            logicalPath: `${i}.mdx`,
+            bytes: 0,
+          })),
+        ),
+    ],
+  ])(
+    'refuses %s without replacing last-good metadata or touching selected source',
+    async (_label, response) => {
+      const { ports, workspace: w } = setup();
+      await w.choose();
+      const id = await w.open('a.mdx');
+      const session = w.session(id);
+      const witness = session.witness;
+      const before = w.state();
+      const controller = w.controller.state(id);
+      ports.vaultInventory.mockResolvedValueOnce(response() as Inventory);
+      await expect(w.refreshInventory()).rejects.toThrow();
+      expect(w.state()).toMatchObject({
+        inventory: before.inventory,
+        vault: before.vault,
+        selectedSessionId: id,
+        operation: null,
+        unresolvedCleanup: 0,
+      });
+      expect(w.session(id)).toBe(session);
+      expect(session.witness).toEqual(witness);
+      expect(session.isCurrent(witness)).toBe(true);
+      expect(w.controller.state(id)).toEqual(controller);
+      expect(ports.openVaultSources).toHaveBeenCalledTimes(1);
+      expect(ports.createVaultSource).not.toHaveBeenCalled();
+      expect(ports.save).not.toHaveBeenCalled();
+      expect(ports.close).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'response',
+    'entry',
+    'array index',
+    'array map',
+    'oversized array',
+  ] as const)(
+    'rejects an invalid %s before invoking its accessor',
+    async (kind) => {
+      const { ports, workspace: w } = setup();
+      await w.choose();
+      const before = w.state().inventory;
+      const read = vi.fn(() => entry);
+      let response: unknown;
+      if (kind === 'response')
+        response = Object.defineProperty({ vaultId: 'vault-a' }, 'entries', {
+          enumerable: true,
+          get: read,
+        });
+      else if (kind === 'entry')
+        response = inventory([
+          Object.defineProperty({ bytes: 1 }, 'logicalPath', {
+            enumerable: true,
+            get: read,
+          }),
+        ]);
+      else {
+        const entries =
+          kind === 'oversized array'
+            ? Array.from({ length: 4097 }, (_, i) => ({
+                logicalPath: `${i}.mdx`,
+                bytes: 0,
+              }))
+            : [entry];
+        Object.defineProperty(entries, kind === 'array map' ? 'map' : '0', {
+          enumerable: true,
+          get: read,
+        });
+        response = inventory(entries);
+      }
+      ports.vaultInventory.mockResolvedValueOnce(response as Inventory);
+      await expect(w.refreshInventory()).rejects.toThrow();
+      expect(read).not.toHaveBeenCalled();
+      expect(w.state().inventory).toEqual(before);
+      expect(ports.openVaultSources).not.toHaveBeenCalled();
+      expect(ports.save).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects overlong paths before UTF-8 encoding', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const before = w.state().inventory;
+    ports.vaultInventory.mockResolvedValueOnce(
+      inventory([
+        { logicalPath: 'a'.repeat(4097) + '.mdx', bytes: 1 },
+      ]) as Inventory,
+    );
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+    try {
+      await expect(w.refreshInventory()).rejects.toThrow();
+      expect(encode).not.toHaveBeenCalled();
+      expect(w.state().inventory).toEqual(before);
+    } finally {
+      encode.mockRestore();
+    }
+  });
+
+  it('publishes 4096 detached metadata rows independently of source-loading budgets', async () => {
+    const { ports, workspace: w } = setup();
+    await w.choose();
+    const entries = Array.from({ length: 4096 }, (_, i) => ({
+      logicalPath: `${i}.MdX`,
+      bytes: 800_000,
+    }));
+    ports.vaultInventory.mockResolvedValueOnce(inventory(entries) as Inventory);
+    await w.refreshInventory();
+    expect(w.state().inventory?.entries).toEqual(entries);
+    entries[0]!.logicalPath = 'mutated.mdx';
+    expect(w.state().inventory?.entries[0]?.logicalPath).toBe('0.MdX');
+    expect(w.state().sessions).toHaveLength(0);
+    expect(ports.openVaultSources).not.toHaveBeenCalled();
+    expect(ports.createVaultSource).not.toHaveBeenCalled();
+    expect(ports.save).not.toHaveBeenCalled();
+    expect(ports.close).not.toHaveBeenCalled();
+  });
 });
 
 it('captures a baseline before later response mutation and never retargets private saving', async () => {

@@ -93,6 +93,9 @@ try {
   );
   const firstSession = (await read()).sessionId;
   await page
+    .getByRole('button', { name: 'Open navigation', exact: true })
+    .click();
+  await page
     .getByRole('button', { name: 'Open mixed.mdx', exact: true })
     .click();
   await mode('Source');
@@ -104,6 +107,9 @@ try {
     () => globalThis.productBrowserFixture.originalMixed,
   );
   await disk(mixed + '\r\nAppended.', 'mixed.mdx');
+  await page
+    .getByRole('button', { name: 'Open navigation', exact: true })
+    .click();
   await page
     .getByRole('button', { name: 'Open primary.md', exact: true })
     .click();
@@ -121,6 +127,9 @@ try {
   await page.getByRole('button', { name: /Close document/ }).click();
   await expect.poll(async () => (await read()).sessionId).toBeNull();
   await page
+    .getByRole('button', { name: 'Open navigation', exact: true })
+    .click();
+  await page
     .getByRole('button', { name: 'Open primary.md', exact: true })
     .click();
   assert.notEqual((await read()).sessionId, firstSession);
@@ -134,6 +143,16 @@ try {
       'Screenshot must remain in ignored .cache',
     );
     await mkdir(dirname(resolve(screenshot)), { recursive: true });
+    await page
+      .getByRole('button', { name: 'Open navigation', exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        page
+          .locator('#notes-navigation')
+          .evaluate((node) => node.getBoundingClientRect().left),
+      )
+      .toBeGreaterThanOrEqual(0);
     await page.screenshot({ path: resolve(screenshot), fullPage: true });
     await page
       .getByRole('button', { name: 'Close navigation', exact: true })
