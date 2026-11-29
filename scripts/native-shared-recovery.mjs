@@ -199,10 +199,10 @@ export async function prepareInstalledRecovery({
         }
       }
       async function recoveryDialog() {
-        const visible = await sync(
-          `return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Recover a copy' && !b.closest('[inert]') && b.getClientRects().length)`,
+        const open = await sync(
+          `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded')==='true'`,
         );
-        if (!visible) await clickButton('Open navigation');
+        if (!open) await clickButton('Open navigation');
         await clickButton('Recover a copy');
         await waitFor(() =>
           sync(
@@ -358,7 +358,9 @@ export async function prepareInstalledRecovery({
         const second = await start();
         assert.notEqual(second, first, 'Fresh installed process');
         await chooseAndOpen();
+        await stage('recovery_restart_source');
         await sourceShows(original);
+        await stage('recovery_restart_dialog');
         await recoveryDialog();
         await exactInventory(retained);
         await selectVersion();

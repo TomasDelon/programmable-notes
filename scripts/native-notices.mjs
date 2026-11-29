@@ -384,6 +384,80 @@ function withoutText(entry) {
   return result;
 }
 
+export async function vendoredNotice(pkg, { root, provenance }) {
+  const known = {
+    'src-tauri/vendor/wry': { name: 'wry', version: '0.57.2' },
+    'src-tauri/vendor/rfd': { name: 'rfd', version: '0.17.2' },
+  };
+  const path = relative(root, await realpath(dirname(pkg.manifest_path)))
+    .split('\\')
+    .join('/');
+  const identity = Object.hasOwn(known, path) ? known[path] : undefined;
+  const rule = identity && provenance[identity.name];
+  if (
+    pkg.source !== null ||
+    !identity ||
+    pkg.name !== identity.name ||
+    pkg.version !== identity.version ||
+    rule?.version !== identity.version
+  )
+    throw Error('Unknown path dependency; review native licensing');
+  declaration(pkg.license);
+  if (
+    rule.archive !==
+      `https://static.crates.io/crates/${pkg.name}/${pkg.name}-${pkg.version}.crate` ||
+    !HASH.test(rule.archiveSha256 || '')
+  )
+    throw Error('Invalid vendored archive provenance');
+  const manifest = await regular(root, pkg.manifest_path);
+  const declared = packageFields(manifest.toString('utf8'));
+  if (
+    sha(manifest) !== rule.manifestSha256 ||
+    declared.name !== pkg.name ||
+    declared.version !== pkg.version ||
+    declared.license !== pkg.license
+  )
+    throw Error('Vendored manifest changed; review native notices');
+  if (!Array.isArray(rule.texts) || !rule.texts.length)
+    throw Error('Missing vendored license text');
+  const texts = [];
+  const names = new Set();
+  for (const entry of rule.texts) {
+    const name = safeName(entry.name);
+    if (names.has(name)) throw Error('Duplicate vendored license text');
+    names.add(name);
+    const bytes = await regular(root, resolve(root, path, name));
+    if (
+      !bytes.length ||
+      bytes.length > 1024 * 1024 ||
+      sha(bytes) !== entry.sha256
+    )
+      throw Error('Vendored license changed');
+    texts.push({
+      ...entry,
+      bytes: bytes.length,
+      text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+    });
+  }
+  if (
+    pkg.name === 'rfd' &&
+    (names.size !== 2 ||
+      !names.has('LICENSE') ||
+      !names.has('src/backend/xdg_desktop_portal/window_identifier/LICENSE'))
+  )
+    throw Error('Missing exact rfd legal inventory');
+  return {
+    name: pkg.name,
+    version: pkg.version,
+    source: 'declared vendored fork',
+    license: pkg.license,
+    upstreamArchive: rule.archive,
+    upstreamArchiveSha256: rule.archiveSha256,
+    manifestSha256: sha(manifest),
+    texts,
+  };
+}
+
 export async function generateNativeNotices(
   root = process.cwd(),
   options = {},
@@ -470,40 +544,7 @@ export async function generateNativeNotices(
         owned.push({ name: pkg.name, version: pkg.version, path });
         continue;
       }
-      if (
-        path !== 'src-tauri/vendor/wry' ||
-        pkg.name !== 'wry' ||
-        pkg.version !== provenance.wry.version
-      )
-        throw Error('Unknown path dependency; review native licensing');
-      declaration(pkg.license);
-      const texts = [];
-      for (const entry of provenance.wry.texts) {
-        const bytes = await regular(
-          root,
-          resolve(root, path, safeName(entry.name)),
-        );
-        if (sha(bytes) !== entry.sha256)
-          throw Error('Vendored Wry license changed');
-        texts.push({
-          ...entry,
-          bytes: bytes.length,
-          text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
-        });
-      }
-      const wryManifest = await regular(root, pkg.manifest_path);
-      if (sha(wryManifest) !== provenance.wry.manifestSha256)
-        throw Error('Vendored Wry manifest changed; review native notices');
-      packages.push({
-        name: pkg.name,
-        version: pkg.version,
-        source: 'declared vendored fork',
-        license: pkg.license,
-        upstreamArchive: provenance.wry.archive,
-        upstreamArchiveSha256: provenance.wry.archiveSha256,
-        manifestSha256: sha(wryManifest),
-        texts,
-      });
+      packages.push(await vendoredNotice(pkg, { root, provenance }));
     } else {
       const expected = lock.filter(
         (entry) =>
@@ -531,7 +572,7 @@ export async function generateNativeNotices(
     'Dynamically linked system GTK/WebKit libraries are supplied by the OS, not redistributed here.',
     'Registry archives and their license bytes are checked against Cargo.lock; full original texts follow.',
     'MPL source-form availability: exact original crate archives are linked with checksums below.',
-    'The modified Wry source and patch description are in this repository under src-tauri/vendor/wry.',
+    'Modified vendored sources and patch descriptions are in this repository under src-tauri/vendor.',
     '',
   ];
   for (const pkg of packages) {

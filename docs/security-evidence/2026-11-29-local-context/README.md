@@ -4,6 +4,9 @@
 product/security acceptance. Raw receipts, screenshots, manifests and session
 logs remain private and retained; only this scope summary is public.
 
+This records the preceding 8a469/ELF02f checkpoint. The newer installed chooser-
+lifetime candidate and full-size journeys are [recorded separately](../2026-11-29-local-inventory-scale/README.md).
+
 ## Subjects
 
 - Production application source: `8a469b68b6fa1e9f0ce488f8863eed793a577935`,
@@ -138,6 +141,31 @@ observations passed with unchanged assertions/deadlines and zero retries; they
 neither reproduce nor explain the original delay. The failed run remains retained,
 with its51 artifacts. Consult implementation status for subsequent candidate gates;
 this diagnostic is no waiver or reliability/containment acceptance.
+
+## Current production Recovery journey
+
+The unchanged production8a469/ELF02f image passed ten Recovery checkpoints in
+`/tmp/pn-local-collected-eSAglf`, using the same admitted13-file xeM7tk payload.
+All11 observer-script hashes matched committed0b8e6a0; only the allowed journey
+argument changed to recovery. This is current candidate evidence, separate from
+historicalf8 Recovery observations and from the external/inventory journey.
+
+An actual save failure retained visible edited text and original bytes. An
+integrity-valid application snapshot existed before an intentional identity-checked
+interruption; owned descendants exited. A fresh process provided read-only discovery
+and cancellation, an invalid-sibling warning while retaining the valid version and
+store, exclusive collision refusal, exact new-copy recovery with BOM/mixed endings/
+JSX and private permissions, keyboard Undo/Redo/autosave and normal close/restart/
+OS reauthorization with exact reopen. The interruption was deliberate and confirmed,
+not an unexplained crash or a new Recovery-set injection.
+
+All56 existing default Recovery entries were preserved; the private target had
+11entries/10valid records within the unchanged quota. Application and infrastructure
+cleanup completed without force or residual processes. The valid pending-source
+SHA256 was `872f93428d74ad8e3a81fb23ab4ae95b57611a3b0810a1838b69eb935d767af0`;
+original bytes remained independently protected. This proves the exercised legacy
+Recovery path, not normal-production namespace/seccomp, physical IME, hostile code,
+new immutable Recovery-set crash/fsync behavior or complete product acceptance.
 
 ## Remaining gates
 

@@ -273,5 +273,23 @@
         "installed": "share/doc/rust/licenses/GPL-2.0-only.txt"
       }
     ]
+  },
+  "rfd": {
+    "version": "0.17.2",
+    "archive": "https://static.crates.io/crates/rfd/rfd-0.17.2.crate",
+    "archiveSha256": "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220",
+    "manifestSha256": "b98351241be56428b9e422eab911906b68ec80b77d0e41f0ed1a633b9b12312d",
+    "texts": [
+      {
+        "name": "LICENSE",
+        "sha256": "65fc947f4bac882a2cd104ef73c246b1b037059df9f2b3a58b7f77f0b9e56071",
+        "source": "https://crates.io/api/v1/crates/rfd/0.17.2/download"
+      },
+      {
+        "name": "src/backend/xdg_desktop_portal/window_identifier/LICENSE",
+        "sha256": "ae26bc7b1bc91fb8648f6a298decbb1a77090a56c9d04e2c23b8365e5f54acb5",
+        "source": "https://crates.io/api/v1/crates/rfd/0.17.2/download"
+      }
+    ]
   }
 }

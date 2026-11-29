@@ -1,10 +1,35 @@
 # Living plan: coherent local-vault application
 
-Updated: 27 November 2026. Scope: setup and subsequent architecture-led migration.
+Updated: 29 November 2026. Scope: setup and subsequent architecture-led migration.
 Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries:
 [ARCHITECTURE_TARGET](../ARCHITECTURE_TARGET.md); exit gates:
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
+
+## Current Phase5 checkpoint — full-size installed inventory
+
+The installed chooser-lifetime candidate (ELF `d1a8b530…`, DEB `41c31be1…`)
+passed three distinct journeys: 16 full-size/external checkpoints, 16 initial OS
+Cancel/reselect and editor/context checkpoints, and ten Recovery checkpoints. The
+flat 4,096-entry case preserved Source DOM/focus/title/bytes/history, retained all
+4,094 generated files and recovered original membership automatically. The same
+candidate passed refusal/recovery and fresh-process reopen. Each passing journey
+preserved all 56 default Recovery entries and completed unforced cleanup.
+
+The pinned rfd ownership correction has actual accepted/cancelled async RED/GREEN
+regressions. The first current Recovery attempt remains failed; an independently
+reproduced observer visibility defect was corrected using public navigation state,
+with the same action/result requirements and deadlines. Current local checks pass
+1,320 units, 393 tooling controls, 176 browser cases, nine Pages and four storage
+cases, plus the separate 13-case injected-port product witness. New-head CI must
+still be observed; these are scoped outcomes, not complete Phase5 or A01–A13
+acceptance. Deep inventory, concurrent original-file publication and native React
+containment remain separate open gates.
+
+[Current identities, witnesses and retained failures](../security-evidence/2026-11-29-local-inventory-scale/README.md).
+The checkpoint sections below retain their earlier artifact-specific history;
+their pending statements do not supersede this current summary. No new filesystem
+operation or general native React is activated by these observations.
 
 ## Phase5.10 refusal and recovery — bounded installed checkpoint
 

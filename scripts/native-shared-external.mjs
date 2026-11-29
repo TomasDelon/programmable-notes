@@ -8,6 +8,7 @@ import {
   mkdir,
   open,
   readFile,
+  readdir,
   realpath,
   rename,
   readlink,
@@ -330,6 +331,479 @@ export async function verifyInventoryObservation({
   result.noteRetained = true;
   onProgress(result);
   await ctx.screenshot('screenshot-source.png');
+  return result;
+}
+
+// Test-observer DOM projection only: never return the4096 labels over WebDriver.
+function largeInventoryState(editor, expectedSource, phase) {
+  const { document, innerWidth, innerHeight, getComputedStyle } = globalThis;
+  const navigation = document.querySelector('#notes-navigation');
+  const field = document.querySelector('[aria-label="MDX source"]');
+  const labels = [
+    ...(document
+      .querySelector('#notes-navigation')
+      ?.querySelectorAll('nav button') ?? []),
+  ].map((button) => button.getAttribute('aria-label'));
+  const names = new Set(labels);
+  const expected = phase === 'full' ? 4096 : 2;
+  let exact =
+    labels.length === expected &&
+    names.size === expected &&
+    names.has('Open primary.mdx') &&
+    names.has('Open other.mdx');
+  if (phase === 'full')
+    for (let index = 0; index < 4094; index++)
+      if (
+        !names.has(
+          'Open inventory-scale-' + String(index).padStart(4, '0') + '.mdx',
+        )
+      )
+        exact = false;
+  function painted(element) {
+    if (!element || element.closest('[inert]')) return false;
+    for (let current = element; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (
+        style.display === 'none' ||
+        style.visibility !== 'visible' ||
+        Number(style.opacity) === 0
+      )
+        return false;
+    }
+    const box = element.getBoundingClientRect();
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      box.left < innerWidth &&
+      box.top < innerHeight &&
+      box.left + box.width > 0 &&
+      box.top + box.height > 0
+    );
+  }
+  const box = field?.getBoundingClientRect(),
+    x = box ? box.left + box.width / 2 : -1,
+    y = box ? box.top + box.height / 2 : -1,
+    hit =
+      x >= 0 && y >= 0 && x < innerWidth && y < innerHeight
+        ? document.elementFromPoint(x, y)
+        : null;
+  return {
+    navigationVisible: Boolean(
+      navigation?.getAttribute('aria-hidden') === 'false' &&
+      painted(navigation),
+    ),
+    sourceActionable: Boolean(
+      painted(field) && hit && (hit === field || field.contains(hit)),
+    ),
+    count: Math.min(labels.length, 4097),
+    uniqueNames: names.size === labels.length,
+    exactNames: exact,
+    sameSourceDom: field === editor,
+    sourceFocused: Boolean(field?.contains(document.activeElement)),
+    titlePreserved:
+      document.querySelector('[aria-label="Document title"]')?.textContent ===
+      'primary.mdx',
+    sourcePreserved: Boolean(
+      field &&
+      [...field.querySelectorAll('.cm-line')]
+        .map((line) => line.textContent)
+        .join('\n') === expectedSource,
+    ),
+    sourceSaved:
+      document.querySelector('[aria-label="Document save status"]')
+        ?.textContent === 'Saved to file',
+    stale: Boolean(
+      document.querySelector('[aria-label="Navigation freshness"]'),
+    ),
+  };
+}
+
+/** Fixed max-budget private fixture only; not a product scanner or atomic move protocol. */
+export async function verifyLargeInventoryObservation({
+  fixture,
+  expectedSource,
+  previousSource,
+  ctx,
+  onProgress = () => {},
+}) {
+  assert.equal(
+    typeof previousSource,
+    'string',
+    'Existing exact prior history required',
+  );
+  assert.notEqual(previousSource, expectedSource);
+  let phase;
+  function setStage(value) {
+    phase = value;
+    ctx.setStage(value);
+  }
+  setStage('external_inventory_scale_preflight');
+  const { file } = await scopedFile(fixture),
+    vault = join(fixture, 'vault'),
+    retained = join(fixture, 'inventory-scale-retained');
+  const vaultIdentity = await lstat(vault, { bigint: true });
+  assert.deepEqual(
+    (await readdir(vault)).sort(),
+    ['other.mdx', 'primary.mdx'],
+    'Exactly two existing flat notes required',
+  );
+  for (const name of ['primary.mdx', 'other.mdx']) {
+    const value = await lstat(join(vault, name), { bigint: true });
+    assert(
+      value.isFile() &&
+        !value.isSymbolicLink() &&
+        value.nlink === 1n &&
+        value.uid === BigInt(process.getuid()),
+      'Owned regular baseline notes required',
+    );
+    assert.equal(Number(value.mode & 0o777n), 0o640);
+  }
+  async function vacant(path) {
+    try {
+      await lstat(path);
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+    assert.fail('Scale witness destination already exists');
+  }
+  await vacant(retained);
+  const names = Array.from(
+    { length: 4094 },
+    (_, index) => 'inventory-scale-' + String(index).padStart(4, '0') + '.mdx',
+  );
+  const payload = Buffer.from('# Unopened scale metadata\n');
+  const result = {
+    schema: 1,
+    expectedCount: 4096,
+    createdCount: 0,
+    writtenCount: 0,
+    retainedCount: 0,
+    writerFdLimit: 4,
+    writerPeakFds: 0,
+    unidentifiedCreations: 0,
+    navigationVisible: false,
+    fullObserved: false,
+    originalMembershipRestored: false,
+    uniqueNames: false,
+    exactNames: false,
+    sameSourceDom: false,
+    sourceFocused: false,
+    titlePreserved: false,
+    sourcePreserved: false,
+    historyPreserved: false,
+    primaryNoEchoChecks: 0,
+    retainedModesPreserved: false,
+    cleanupComplete: false,
+    sourceSha256: hash(Buffer.from(expectedSource)),
+    expectedNamesSha256: hash(
+      Buffer.from([...names, 'primary.mdx', 'other.mdx'].sort().join('\n')),
+    ),
+    expectedPayloadSha256: hash(payload),
+    payloadReads: 'not_observed',
+    nativeGrantCounts: 'not_observed',
+  };
+  let liveFds = 0;
+  async function ownedOpen(path, flags, mode) {
+    const handle = await open(path, flags, mode);
+    liveFds++;
+    result.writerPeakFds = Math.max(result.writerPeakFds, liveFds);
+    assert(liveFds <= 4, 'Writer descriptor bound');
+    return handle;
+  }
+  async function ownedClose(handle) {
+    await handle.close();
+    liveFds--;
+  }
+  const primary = await ownedOpen(
+    file,
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  let primaryIdentity;
+  try {
+    const value = await primary.stat({ bigint: true });
+    assert.deepEqual(await primary.readFile(), Buffer.from(expectedSource));
+    primaryIdentity = {
+      dev: String(value.dev),
+      ino: String(value.ino),
+      mtimeNs: String(value.mtimeNs),
+    };
+  } finally {
+    await ownedClose(primary);
+  }
+  if (
+    !(await ctx.sync(
+      `return document.querySelector('#notes-navigation')?.getAttribute('aria-hidden') === 'false'`,
+    ))
+  )
+    await ctx.clickButton('Open navigation');
+  const editor = await ctx.sync(
+    `return document.querySelector('[aria-label="MDX source"]')`,
+  );
+  assert(editor, 'Existing Source required');
+  const observe = (phase) =>
+    ctx.sync(`return (${largeInventoryState.toString()})(...arguments)`, [
+      editor,
+      expectedSource.replaceAll('\r\n', '\n'),
+      phase,
+    ]);
+  const accepts = (view) =>
+    view.navigationVisible &&
+    view.sameSourceDom &&
+    view.sourceFocused &&
+    view.titlePreserved &&
+    view.sourcePreserved &&
+    view.sourceSaved &&
+    !view.stale &&
+    view.uniqueNames &&
+    view.exactNames;
+  await ctx.waitFor(async () => {
+    const view = await observe('original');
+    return (
+      view.navigationVisible &&
+      view.sourceActionable &&
+      view.sameSourceDom &&
+      view.titlePreserved &&
+      view.sourcePreserved &&
+      view.sourceSaved &&
+      view.exactNames &&
+      !view.stale
+    );
+  });
+  await ctx.source();
+  await ctx.waitFor(async () => accepts(await observe('original')));
+  onProgress(result);
+  await mkdir(retained, { mode: 0o700 });
+  const retainedIdentity = await lstat(retained, { bigint: true });
+  const journal = [];
+  let next = 0,
+    stopping = false,
+    primaryError,
+    primaryFailurePhase;
+  async function scope() {
+    await scopedFile(fixture);
+    for (const [path, before] of [
+      [vault, vaultIdentity],
+      [retained, retainedIdentity],
+    ]) {
+      const value = await lstat(path, { bigint: true });
+      assert(
+        value.isDirectory() &&
+          !value.isSymbolicLink() &&
+          value.uid === BigInt(process.getuid()) &&
+          value.dev === before.dev &&
+          value.ino === before.ino,
+        'Scale directory identity required',
+      );
+      assert.equal(Number(value.mode & 0o777n), 0o700);
+    }
+  }
+  function generated(value, record) {
+    assert(
+      value.isFile() &&
+        !value.isSymbolicLink() &&
+        value.uid === BigInt(process.getuid()) &&
+        value.nlink === 1n &&
+        String(value.dev) === record.dev &&
+        String(value.ino) === record.ino,
+      'Journaled scale inode required',
+    );
+    assert.equal(Number(value.mode & 0o777n), 0);
+    assert(value.size <= BigInt(payload.length), 'Generated payload bound');
+  }
+  async function worker() {
+    while (!stopping && next < 4094) {
+      const name = names[next++];
+      let handle, record, failure;
+      try {
+        await scope();
+        handle = await ownedOpen(
+          join(vault, name),
+          constants.O_WRONLY |
+            constants.O_CREAT |
+            constants.O_EXCL |
+            constants.O_NOFOLLOW,
+          0,
+        );
+        const value = await handle.stat({ bigint: true });
+        record = {
+          name,
+          dev: String(value.dev),
+          ino: String(value.ino),
+          written: false,
+          retained: false,
+        };
+        journal.push(record);
+        generated(value, record);
+        result.createdCount = journal.length;
+        onProgress(result);
+        await handle.writeFile(payload);
+        await handle.sync();
+        const final = await handle.stat({ bigint: true });
+        generated(final, record);
+        assert.equal(Number(final.size), payload.length);
+        record.written = true;
+        result.writtenCount++;
+        onProgress(result);
+      } catch (error) {
+        stopping = true;
+        if (handle && !record) result.unidentifiedCreations++;
+        failure = error;
+      }
+      if (handle) {
+        try {
+          await ownedClose(handle);
+        } catch (error) {
+          stopping = true;
+          failure ??= error;
+        }
+      }
+      if (failure) throw failure;
+    }
+  }
+  try {
+    setStage('external_inventory_scale_create');
+    const work = await Promise.allSettled(
+      Array.from({ length: 4 }, () => worker()),
+    );
+    const failed = work.find((value) => value.status === 'rejected');
+    if (failed) throw failed.reason;
+    assert.equal(liveFds, 0);
+    assert.equal(result.createdCount, 4094);
+    assert.equal(result.writtenCount, 4094);
+    setStage('external_inventory_scale_complete');
+    let view;
+    await ctx.waitFor(async () => {
+      view = await observe('full');
+      return accepts(view) && view.count === 4096;
+    });
+    await assertExternalPublication(fixture, expectedSource, {
+      publicationIdentity: primaryIdentity,
+    });
+    result.primaryNoEchoChecks++;
+    result.fullObserved = true;
+    for (const key of [
+      'navigationVisible',
+      'uniqueNames',
+      'exactNames',
+      'sameSourceDom',
+      'sourceFocused',
+      'titlePreserved',
+      'sourcePreserved',
+    ])
+      result[key] = view[key];
+    onProgress(result);
+    await ctx.checkpoint('external-inventory-scale-exact4096');
+  } catch (error) {
+    primaryError = error;
+    primaryFailurePhase = phase;
+  }
+  // Drain every writer before cleanup. Retain only recorded exact inodes; never
+  // remove files or infer ownership from a matching filename prefix.
+  try {
+    assert.equal(liveFds, 0);
+    setStage('external_inventory_scale_retain');
+    await scope();
+    for (const record of journal) {
+      const source = join(vault, record.name),
+        destination = join(retained, record.name);
+      const before = await lstat(source, { bigint: true });
+      generated(before, record);
+      if (record.written) assert.equal(Number(before.size), payload.length);
+      await vacant(destination);
+      await rename(source, destination);
+      record.retained = true;
+      const after = await lstat(destination, { bigint: true });
+      generated(after, record);
+      assert.equal(after.size, before.size);
+      assert.equal(after.mtimeNs, before.mtimeNs);
+      result.retainedCount++;
+      onProgress(result);
+    }
+    assert.equal(
+      result.unidentifiedCreations,
+      0,
+      'Unidentified creations remain retained in the failed fixture',
+    );
+    assert.deepEqual((await readdir(vault)).sort(), [
+      'other.mdx',
+      'primary.mdx',
+    ]);
+    assert.equal((await readdir(retained)).length, journal.length);
+    for (const record of journal) {
+      assert(record.retained);
+      generated(
+        await lstat(join(retained, record.name), { bigint: true }),
+        record,
+      );
+    }
+    result.retainedModesPreserved = true;
+    result.cleanupComplete = result.retainedCount === result.createdCount;
+    setStage('external_inventory_scale_original_membership');
+    await ctx.waitFor(async () => {
+      const view = await observe('original');
+      return accepts(view) && view.count === 2;
+    });
+    result.originalMembershipRestored = true;
+    if (!primaryError) {
+      await assertExternalPublication(fixture, expectedSource, {
+        publicationIdentity: primaryIdentity,
+      });
+      result.primaryNoEchoChecks++;
+      await ctx.checkpoint('external-inventory-scale-original-two-restored');
+    }
+  } catch (error) {
+    if (!primaryError) {
+      primaryError = error;
+      primaryFailurePhase = phase;
+    }
+  }
+  try {
+    onProgress(result);
+  } catch (error) {
+    if (!primaryError) {
+      primaryError = error;
+      primaryFailurePhase = phase;
+    }
+  }
+  if (primaryError) {
+    setStage(primaryFailurePhase);
+    throw primaryError;
+  }
+  // Intentional autosaves use the already established two→three chain. Never
+  // compare their new source inode with the earlier idle no-echo baseline.
+  setStage('external_inventory_scale_existing_history');
+  await ctx.chord('z');
+  await ctx.bytes(previousSource);
+  await ctx.chord('z', true);
+  await ctx.bytes(expectedSource);
+  const final = await observe('original');
+  assert(
+    accepts(final) && final.count === 2,
+    'Existing Source/history owner required',
+  );
+  result.historyPreserved = true;
+  for (const key of [
+    'navigationVisible',
+    'fullObserved',
+    'originalMembershipRestored',
+    'uniqueNames',
+    'exactNames',
+    'sameSourceDom',
+    'sourceFocused',
+    'titlePreserved',
+    'sourcePreserved',
+    'historyPreserved',
+    'retainedModesPreserved',
+    'cleanupComplete',
+  ])
+    assert.equal(result[key], true, 'Complete scale evidence required');
+  assert.equal(result.primaryNoEchoChecks, 2);
+  assert.equal(result.createdCount, 4094);
+  assert.equal(result.writtenCount, 4094);
+  assert.equal(result.retainedCount, 4094);
+  assert(result.writerPeakFds <= 4);
+  onProgress(result);
   return result;
 }
 
@@ -1067,6 +1541,16 @@ export async function prepareInstalledExternal({ fixture, original, profile }) {
       result.backgroundObservations = background.observations;
       result.idleEchoChecks += background.noEchoChecks;
       onEvidence(result);
+      result.inventoryScale = await verifyLargeInventoryObservation({
+        fixture,
+        expectedSource: background.source,
+        previousSource: background.previousSource,
+        ctx,
+        onProgress: (value) => {
+          result.inventoryScale = value;
+          onEvidence(result);
+        },
+      });
       result.inventoryNegative = await verifyNegativeInventoryObservation({
         fixture,
         expectedSource: background.source,

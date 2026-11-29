@@ -223,6 +223,7 @@ test('failure catch records a safe category and receipt exposes only derived fie
     externalResult: null,
     profileResult: null,
     readabilityResult: null,
+    cancellationResult: null,
     interruptionState: 'not_started',
     binarySha256: 'a'.repeat(64),
     checkpoints: [],
@@ -237,6 +238,7 @@ test('failure catch records a safe category and receipt exposes only derived fie
   assert.equal(record.fixtureId, 'pn-native-shared-TEST01');
   assert.equal(record.interruptionState, 'not_started');
   assert.equal(record.recovery, null);
+  assert.equal(record.initialChooserCancellation, undefined);
   assert.ok(!JSON.stringify(record).includes('PRIVATE'));
 });
 
@@ -1328,3 +1330,151 @@ for (const kind of ['palette-unavailable', 'palette-wrong-selection'])
         ['typed-search'],
       );
   });
+
+test('scale progress projection excludes arbitrary data and bounds every admitted count', () => {
+  const project = runInNewContext(
+    `${declaration('projectScaleProgress')}\nprojectScaleProgress`,
+  );
+  const value = project('external_inventory_scale_create', {
+    createdCount: 4094,
+    writtenCount: 4097,
+    retainedCount: -1,
+    writerPeakFds: 5,
+    expectedCount: 4096,
+    fullObserved: true,
+    sourceFocused: 'PRIVATE',
+    source: 'PRIVATE',
+    path: 'PRIVATE',
+    error: 'PRIVATE',
+    nativeGrantCounts: 'PRIVATE',
+    profile: { private: true },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(value)), {
+    phase: 'external_inventory_scale_create',
+    expectedCount: 4096,
+    createdCount: 4094,
+    fullObserved: true,
+  });
+  assert.equal(project('PRIVATE', {}), null);
+  assert.equal(project('constructor', {}), null);
+  for (const bad of [NaN, Infinity, 1.5, -1, 4097, '4094', null])
+    assert.equal(
+      'createdCount' in
+        project('external_inventory_scale_create', { createdCount: bad }),
+      false,
+    );
+});
+
+test('scale progress emits only phase and 512-count transitions with one forced deadline snapshot', () => {
+  const lines = [];
+  const create = runInNewContext(
+    `${declaration('projectScaleProgress')}\n${declaration('createScaleProgress')}\ncreateScaleProgress`,
+  );
+  const emit = create((line) => lines.push(line));
+  emit('PRIVATE', { source: 'PRIVATE' });
+  for (let i = 0; i <= 4094; i++)
+    emit('external_inventory_scale_create', {
+      createdCount: i,
+      writtenCount: i,
+      retainedCount: 0,
+    });
+  assert.equal(lines.length, 8);
+  emit('external_inventory_scale_complete', {
+    createdCount: 4094,
+    writtenCount: 4094,
+    retainedCount: 0,
+    fullObserved: true,
+  });
+  assert.equal(lines.length, 9);
+  for (let i = 0; i < 500; i++)
+    emit('external_inventory_scale_retain', { createdCount: i % 2 ? 4094 : 0 });
+  assert.equal(lines.length, 49);
+  emit('external_inventory_scale_retain', { createdCount: 4094 }, true);
+  emit('external_inventory_scale_retain', { createdCount: 4094 }, true);
+  assert.equal(lines.length, 50);
+  for (const line of lines) {
+    assert(line.startsWith('NATIVE_SHARED_SCALE_PROGRESS '));
+    assert(!line.includes('PRIVATE'));
+    const value = JSON.parse(
+      line.slice('NATIVE_SHARED_SCALE_PROGRESS '.length),
+    );
+    assert(
+      Object.values(value).every(
+        (v) =>
+          typeof v !== 'number' || (Number.isInteger(v) && v >= 0 && v <= 4096),
+      ),
+    );
+  }
+});
+
+test('actual external callbacks and unchanged deadline publish bounded scale snapshots before killing', async () => {
+  const events = [];
+  const sandbox = {
+    stage: 'preflight',
+    externalResult: null,
+    first: 1,
+    console: { error: (line) => events.push(line) },
+  };
+  const emit = runInNewContext(
+    `${declaration('projectScaleProgress')}\n${declaration('createScaleProgress')}\ncreateScaleProgress`,
+    sandbox,
+  );
+  sandbox.emitScaleProgress = emit((line) => events.push(line));
+  for (const name of [
+    'source',
+    'sourceShows',
+    'observeSource',
+    'sync',
+    'waitFor',
+    'readableText',
+    'chord',
+    'type',
+    'bytes',
+    'pause',
+    'clickButton',
+    'start',
+    'chooseAndOpen',
+    'normalClose',
+    'checkpoint',
+    'screenshot',
+  ])
+    sandbox[name] = () => assert.fail('No UI calls in diagnostic control');
+  sandbox.external = {
+    run: async (ctx) => {
+      ctx.setStage('external_inventory_scale_create');
+      ctx.onEvidence({
+        inventoryScale: { createdCount: 513, source: 'PRIVATE' },
+      });
+      return sandbox.externalResult;
+    },
+  };
+  const start = source.indexOf('    externalResult = await external.run({');
+  const end = source.indexOf('\n  } else if (recovery)', start);
+  assert(start > 0 && end > start);
+  await runInNewContext(`(async()=>{${source.slice(start, end)}})()`, sandbox);
+  assert.equal(events.length, 2);
+  assert.equal(
+    JSON.parse(events.at(-1).split('NATIVE_SHARED_SCALE_PROGRESS ')[1])
+      .createdCount,
+    513,
+  );
+  sandbox.owned = new Map([[123, 'owned-start']]);
+  sandbox.execFileSync = () =>
+    ') ' + [...Array(19).fill('x'), 'owned-start'].join(' ');
+  sandbox.process = {
+    kill: () => events.push('kill'),
+    exit: (code) => events.push('exit' + code),
+  };
+  sandbox.setTimeout = (callback, millis) => {
+    assert.equal(millis, 180000);
+    callback();
+  };
+  const deadlineStart = source.indexOf('const deadline = setTimeout(');
+  const deadlineEnd = source.indexOf('\nasync function sync(', deadlineStart);
+  runInNewContext(source.slice(deadlineStart, deadlineEnd), sandbox);
+  const kill = events.indexOf('kill');
+  assert(kill > 0);
+  assert(events[kill - 1].startsWith('NATIVE_SHARED_SCALE_PROGRESS '));
+  assert.equal(events.at(-2), 'NATIVE_SHARED_EDITOR_FAILED stage=deadline');
+  assert.equal(events.at(-1), 'exit1');
+});

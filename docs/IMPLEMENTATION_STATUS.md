@@ -1,5 +1,36 @@
 # Programmable Notes implementation status
 
+## GTK chooser lifetime — installed full-size inventory
+
+The current local production candidate (ELF `d1a8b530…`, DEB `41c31be1…`)
+passed the unchanged 4,096-entry installed journey: exact visible membership,
+Source DOM/focus/title/bytes/history, automatic original-membership recovery,
+negative permission/symlink controls, external updates and fresh-process reopen.
+All 56 default Recovery entries were preserved; application and infrastructure
+cleanup were unforced. The fix releases an owned GTK native chooser reference in
+the pinned rfd dependency, preserving existing dialogs and native authorization.
+Actual accepted/cancelled async regressions fail with upstream Drop and pass with
+the correction. Dependency versions and security configuration are unchanged.
+
+The current candidate also passed an initial real chooser Cancel/reselect and
+16-checkpoint editor/context journey, then ten Recovery checkpoints covering real
+save failure, interruption, read-only discovery/cancel, collision refusal, exact
+new-copy restoration and fresh-process reopen. All three passing journeys preserved
+56 default Recovery entries and ended with unforced application/infrastructure
+cleanup. The first Recovery attempt remains failed at restart discovery; a focused
+observer regression exposed an offscreen-navigation visibility assumption. The
+corrected public-navigation predicate passed the current Recovery journey without
+changing application code or deadlines. Final local checks passed 1,320 units, 393 tooling
+controls without skips, 176 browser cases, nine Pages and four storage cases; the
+separate injected-port product witness passed 13. All 2,143 frozen inputs remained
+unchanged through both runs. Only result documentation changed afterward and its
+formatting is checked separately. New-head CI remains to be observed. The preceding
+image's passes below are historical.
+
+[Candidate identities, actual observations and retained failures](security-evidence/2026-11-29-local-inventory-scale/README.md)
+keep this scope separate from concurrent publication, full product acceptance and
+native React containment. General native React remains disabled; PR #9 stays draft.
+
 ## Inventory refusal and recovery — scoped installed checkpoint
 
 The unchanged production 8a469 / ELF 02f image passed a separate 14-checkpoint external
@@ -72,7 +103,7 @@ It does not prove production namespace/seccomp isolation or authored React safet
 
 [Scoped evidence and limits](security-evidence/2026-11-29-local-context/README.md)
 separate production GUI observations, test-feature IPC and prior failed runs.
-Large/deep installed inventory, additional interference/restart negatives, normal
+Deep installed inventory, additional interference/restart negatives, normal
 production containment, new Recovery-set injection and complete A01–A13 acceptance
 remain open. No release or general native React activation is authorized. The
 observer/docs packet passed full local checks: formatting, lint, strict TypeScript,
@@ -80,7 +111,8 @@ observer/docs packet passed full local checks: formatting, lint, strict TypeScri
 nine Pages and four storage cases. The separate product witness passed 13 checks.
 All 2,079 captured inputs stayed unchanged through both runs; only three result
 documents changed afterward and passed formatting separately. Required CI46242473857 for observer/evidence head3c406e6 passed both jobs;
-the later inventory-negative packet has its own pending candidate gates.
+the later inventory-negative head `0b8e6a0` passed both required jobs in CI46246838135.
+The current chooser-lifetime packet has separate pending candidate gates.
 
 ## Private display/context — source contract and earlier validation
 

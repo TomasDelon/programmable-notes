@@ -697,3 +697,448 @@ test('negative inventory replaces the directory itself and retains a link to an 
     true,
   );
 });
+
+test('large installed inventory export is present before filesystem work', () => {
+  assert.equal(
+    typeof externalWriter.verifyLargeInventoryObservation,
+    'function',
+  );
+});
+
+async function largeContext(f, fault) {
+  let current = f.original,
+    fullPolls = 0,
+    maxReply = 0,
+    sourceClicks = 0,
+    navigationOpen = false,
+    stage;
+  const counts = [],
+    editor = { contains: (element) => element === editor };
+  return {
+    counts,
+    get stage() {
+      return stage;
+    },
+    get sourceClicks() {
+      return sourceClicks;
+    },
+    get fullPolls() {
+      return fullPolls;
+    },
+    get maxReply() {
+      return maxReply;
+    },
+    ctx: {
+      clickButton: async (label) => {
+        assert.equal(label, 'Open navigation');
+        navigationOpen = true;
+      },
+      source: async () => {
+        sourceClicks++;
+      },
+      setStage(value) {
+        stage = value;
+      },
+      checkpoint: async () => {},
+      waitFor: async (observe) => {
+        for (let i = 0; i < 3; i++) if (await observe()) return;
+        throw Error('Scale UI observation deadline');
+      },
+      sync: async (script, args = []) => {
+        if (
+          script ===
+          "return document.querySelector('#notes-navigation')?.getAttribute('aria-hidden') === 'false'"
+        )
+          return navigationOpen;
+        if (
+          script ===
+          'return document.querySelector(\'[aria-label="MDX source"]\')'
+        )
+          return editor;
+        let names = (await readdir(join(f.root, 'vault'))).map(
+          (name) => 'Open ' + name,
+        );
+        if (args[2] === 'full' && fullPolls++ === 0)
+          names = names.slice(0, 2000);
+        const document = {
+          activeElement: editor,
+          querySelector(selector) {
+            if (selector === '[aria-label="MDX source"]') return editor;
+            if (selector === '[aria-label="Document title"]')
+              return { textContent: 'primary.mdx' };
+            if (selector === '[aria-label="Document save status"]')
+              return { textContent: 'Saved to file' };
+            if (selector === '#notes-navigation')
+              return {
+                getAttribute: () =>
+                  navigationOpen && fault !== 'hidden-nav' ? 'false' : 'true',
+                closest: () => null,
+                getBoundingClientRect: () => ({
+                  left: 0,
+                  top: 0,
+                  width: 300,
+                  height: 600,
+                }),
+                querySelectorAll: () =>
+                  names.map((label) => ({ getAttribute: () => label })),
+              };
+            return null;
+          },
+        };
+        editor.closest = () => null;
+        editor.getBoundingClientRect = () => ({
+          left: 300,
+          top: 0,
+          width: 500,
+          height: 600,
+        });
+        document.elementFromPoint = () =>
+          fault === 'covered-source' ? {} : editor;
+        editor.querySelectorAll = () =>
+          current
+            .replaceAll('\r\n', '\n')
+            .split('\n')
+            .map((textContent) => ({ textContent }));
+        const value = runInNewContext(
+          `(function(){${script}}).apply(null,args)`,
+          {
+            document,
+            args,
+            innerWidth: 800,
+            innerHeight: 600,
+            getComputedStyle: () => ({
+              display: 'block',
+              visibility: 'visible',
+              opacity: '1',
+            }),
+          },
+        );
+        maxReply = Math.max(maxReply, JSON.stringify(value).length);
+        if (value?.count !== undefined) counts.push(value.count);
+        return value;
+      },
+      chord: async (key, redo) => {
+        assert.equal(key, 'z');
+        current = redo ? f.original : '\uFEFF# Previous scale history\r\n';
+        await writeFile(f.file, current);
+      },
+      bytes: async (expected) =>
+        assert.deepEqual(await readFile(f.file), Buffer.from(expected)),
+    },
+  };
+}
+async function twoNoteFixture() {
+  const f = await fixture();
+  await writeFile(join(f.root, 'vault', 'other.mdx'), '# Other unchanged\r\n', {
+    flag: 'wx',
+    mode: 0o640,
+  });
+  await chmod(join(f.root, 'vault', 'other.mdx'), 0o640);
+  return f;
+}
+
+test('large preflight rejects hidden navigation and covered Source before any Source click or creation', async () => {
+  for (const fault of ['hidden-nav', 'covered-source']) {
+    const f = await twoNoteFixture(),
+      view = await largeContext(f, fault);
+    await assert.rejects(
+      externalWriter.verifyLargeInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        previousSource: 'Previous',
+        ctx: view.ctx,
+        onProgress: () => {
+          throw Error('Escaped visible preflight');
+        },
+      }),
+      /Scale UI observation deadline/,
+    );
+    assert.equal(view.sourceClicks, 0);
+    assert.deepEqual((await readdir(join(f.root, 'vault'))).sort(), [
+      'other.mdx',
+      'primary.mdx',
+    ]);
+    await assert.rejects(lstat(join(f.root, 'inventory-scale-retained')), {
+      code: 'ENOENT',
+    });
+  }
+});
+test(
+  'large installed inventory completes the fixed4096 set and retains4094 Mode000 files',
+  { timeout: 180000 },
+  async () => {
+    assert.equal(
+      typeof externalWriter.verifyLargeInventoryObservation,
+      'function',
+    );
+    const f = await twoNoteFixture(),
+      view = await largeContext(f),
+      progress = [];
+    const result = await externalWriter.verifyLargeInventoryObservation({
+      fixture: f.root,
+      expectedSource: f.original,
+      previousSource: '\uFEFF# Previous scale history\r\n',
+      ctx: view.ctx,
+      onProgress: (value) =>
+        progress.push({
+          created: value.createdCount,
+          retained: value.retainedCount,
+        }),
+    });
+    assert.equal(view.sourceClicks, 1);
+    assert.equal(result.navigationVisible, true);
+    assert.equal(result.expectedCount, 4096);
+    assert.equal(result.createdCount, 4094);
+    assert.equal(result.writtenCount, 4094);
+    assert.equal(result.retainedCount, 4094);
+    assert(result.writerPeakFds <= 4);
+    for (const key of [
+      'fullObserved',
+      'originalMembershipRestored',
+      'uniqueNames',
+      'exactNames',
+      'sameSourceDom',
+      'sourceFocused',
+      'titlePreserved',
+      'sourcePreserved',
+      'historyPreserved',
+      'retainedModesPreserved',
+      'cleanupComplete',
+    ])
+      assert.equal(result[key], true, key);
+    assert.equal(result.primaryNoEchoChecks, 2);
+    assert.equal(result.nativeGrantCounts, 'not_observed');
+    assert.equal(result.payloadReads, 'not_observed');
+    assert.deepEqual((await readdir(join(f.root, 'vault'))).sort(), [
+      'other.mdx',
+      'primary.mdx',
+    ]);
+    const retained = join(f.root, 'inventory-scale-retained');
+    assert.equal((await readdir(retained)).length, 4094);
+    for (let i = 0; i < 4094; i++) {
+      const m = await lstat(
+        join(retained, `inventory-scale-${String(i).padStart(4, '0')}.mdx`),
+      );
+      assert(m.isFile() && !m.isSymbolicLink() && m.nlink === 1);
+      assert.equal(m.mode & 0o777, 0);
+    }
+    assert(view.fullPolls >= 2);
+    assert(view.maxReply < 2048);
+    assert(view.counts.includes(4096));
+    assert.equal(view.counts.at(-1), 2);
+    assert(JSON.stringify(result).length < 2048);
+    assert(progress.length > 0);
+  },
+);
+
+test('large installed inventory retains a bounded partial journal when reporting fails during creation', async () => {
+  assert.equal(
+    typeof externalWriter.verifyLargeInventoryObservation,
+    'function',
+  );
+  const f = await twoNoteFixture(),
+    view = await largeContext(f);
+  const failure = Error('Controlled scale reporting failure');
+  let injected = false,
+    last,
+    secondaryReported = false;
+  await assert.rejects(
+    externalWriter.verifyLargeInventoryObservation({
+      fixture: f.root,
+      expectedSource: f.original,
+      previousSource: '\uFEFF# Previous scale history\r\n',
+      ctx: view.ctx,
+      onProgress: (value) => {
+        last = { ...value };
+        if (value.originalMembershipRestored) {
+          secondaryReported = true;
+          throw Error('Controlled final reporting failure');
+        }
+        if (!injected && value.createdCount >= 4) {
+          injected = true;
+          throw failure;
+        }
+      },
+    }),
+    (error) => error === failure,
+  );
+  assert.equal(view.stage, 'external_inventory_scale_create');
+  assert.equal(secondaryReported, true);
+  assert(last.createdCount >= 4 && last.createdCount < 4094);
+  assert.equal(last.retainedCount, last.createdCount);
+  assert.equal(last.fullObserved, false);
+  assert.equal(last.cleanupComplete, true);
+  assert.equal(last.originalMembershipRestored, true);
+  assert.deepEqual((await readdir(join(f.root, 'vault'))).sort(), [
+    'other.mdx',
+    'primary.mdx',
+  ]);
+  assert.equal(
+    (await readdir(join(f.root, 'inventory-scale-retained'))).length,
+    last.createdCount,
+  );
+  assert.deepEqual(await readFile(f.file), Buffer.from(f.original));
+});
+
+test('large preflight rejects extra vault entries and retained destination collisions before generation', async () => {
+  assert.equal(
+    typeof externalWriter.verifyLargeInventoryObservation,
+    'function',
+  );
+  for (const kind of ['extra', 'destination']) {
+    const f = await twoNoteFixture();
+    const path =
+      kind === 'extra'
+        ? join(f.root, 'vault', 'unexpected.txt')
+        : join(f.root, 'inventory-scale-retained');
+    await writeFile(path, 'Preserve preexisting bytes', {
+      flag: 'wx',
+      mode: 0o640,
+    });
+    const view = await largeContext(f);
+    await assert.rejects(
+      externalWriter.verifyLargeInventoryObservation({
+        fixture: f.root,
+        expectedSource: f.original,
+        previousSource: '\uFEFF# Previous scale history\r\n',
+        ctx: view.ctx,
+      }),
+    );
+    assert.equal(await readFile(path, 'utf8'), 'Preserve preexisting bytes');
+    assert.equal(
+      (await readdir(join(f.root, 'vault'))).filter((name) =>
+        name.startsWith('inventory-scale-'),
+      ).length,
+      0,
+    );
+  }
+});
+
+test('large projection rejects partial, duplicate, foreign, stale and changed-editor states without raw label replies', async () => {
+  const source = await readFile(
+    new URL('../../scripts/native-shared-external.mjs', import.meta.url),
+    'utf8',
+  );
+  const body = source.match(/function largeInventoryState\([^]*?^}/m);
+  assert(body);
+  const expected = [
+    'Open primary.mdx',
+    'Open other.mdx',
+    ...Array.from(
+      { length: 4094 },
+      (_, i) => `Open inventory-scale-${String(i).padStart(4, '0')}.mdx`,
+    ),
+  ];
+  for (const kind of [
+    'valid',
+    'partial',
+    'duplicate',
+    'foreign',
+    'stale',
+    'lost-dom',
+    'lost-focus',
+    'wrong-title',
+    'wrong-source',
+    'source-paused',
+    'hidden-nav',
+  ]) {
+    const editor = {
+      contains: (element) => element === editor,
+      querySelectorAll: () => [
+        { textContent: kind === 'wrong-source' ? 'Wrong source' : 'Exact' },
+      ],
+    };
+    let names = expected.slice();
+    if (kind === 'partial') names.pop();
+    if (kind === 'duplicate') names[names.length - 1] = names[0];
+    if (kind === 'foreign') names[names.length - 1] = 'Open unrequested.mdx';
+    const document = {
+      activeElement: kind === 'lost-focus' ? {} : editor,
+      querySelector(selector) {
+        if (selector === '[aria-label="MDX source"]')
+          return kind === 'lost-dom' ? { ...editor } : editor;
+        if (selector === '[aria-label="Document title"]')
+          return {
+            textContent: kind === 'wrong-title' ? 'other.mdx' : 'primary.mdx',
+          };
+        if (selector === '[aria-label="Document save status"]')
+          return {
+            textContent:
+              kind === 'source-paused' ? 'Saving paused' : 'Saved to file',
+          };
+        if (selector === '[aria-label="Navigation freshness"]')
+          return kind === 'stale' ? {} : null;
+        if (selector === '#notes-navigation')
+          return {
+            getAttribute: () => (kind === 'hidden-nav' ? 'true' : 'false'),
+            closest: () => null,
+            getBoundingClientRect: () => ({
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 600,
+            }),
+            querySelectorAll: () =>
+              names.map((label) => ({ getAttribute: () => label })),
+          };
+        return null;
+      },
+    };
+    const project = runInNewContext(`${body[0]}\nlargeInventoryState`, {
+      document,
+      innerWidth: 800,
+      innerHeight: 600,
+      getComputedStyle: () => ({
+        display: 'block',
+        visibility: 'visible',
+        opacity: '1',
+      }),
+    });
+    editor.closest = () => null;
+    editor.getBoundingClientRect = () => ({
+      left: 300,
+      top: 0,
+      width: 500,
+      height: 600,
+    });
+    document.elementFromPoint = () => editor;
+    const value = project(editor, 'Exact', 'full');
+    assert.equal(value.count, kind === 'partial' ? 4095 : 4096);
+    assert(JSON.stringify(value).length < 2048);
+    assert(!('labels' in value));
+    assert.equal(
+      value.navigationVisible &&
+        value.exactNames &&
+        value.uniqueNames &&
+        value.sameSourceDom &&
+        value.sourceFocused &&
+        value.titlePreserved &&
+        value.sourcePreserved &&
+        value.sourceSaved &&
+        !value.stale,
+      kind === 'valid',
+      kind,
+    );
+  }
+});
+
+test('large writer does not report a rejected close as acknowledged descriptor cleanup', async () => {
+  const source = await readFile(
+    new URL('../../scripts/native-shared-external.mjs', import.meta.url),
+    'utf8',
+  );
+  const start = source.indexOf('  async function ownedClose('),
+    end = source.indexOf('\n  const primary', start);
+  assert(start > 0 && end > start);
+  const env = { liveFds: 1 };
+  const close = runInNewContext(`${source.slice(start, end)}\nownedClose`, env);
+  await assert.rejects(
+    close({
+      close: async () => {
+        throw Error('Controlled close uncertainty');
+      },
+    }),
+    /Controlled close uncertainty/,
+  );
+  assert.equal(env.liveFds, 1);
+});

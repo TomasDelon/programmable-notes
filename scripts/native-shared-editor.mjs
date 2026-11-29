@@ -92,8 +92,84 @@ let profile;
 let profileResult = null;
 let contextResult = null;
 let readabilityResult = null;
+let cancellationResult = null;
 let interruptionState = 'not_started';
 const absence = (error) => error.code === 'ENOENT' || error.code === 'ESRCH';
+function projectScaleProgress(phase, value) {
+  if (
+    ![
+      'external_inventory_scale_preflight',
+      'external_inventory_scale_create',
+      'external_inventory_scale_complete',
+      'external_inventory_scale_retain',
+      'external_inventory_scale_original_membership',
+      'external_inventory_scale_existing_history',
+    ].includes(phase)
+  )
+    return null;
+  const result = { phase };
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return result;
+  for (const [key, maximum] of [
+    ['expectedCount', 4096],
+    ['createdCount', 4096],
+    ['writtenCount', 4096],
+    ['retainedCount', 4096],
+    ['writerFdLimit', 4],
+    ['writerPeakFds', 4],
+    ['unidentifiedCreations', 4096],
+    ['primaryNoEchoChecks', 2],
+  ]) {
+    if (
+      Number.isInteger(value[key]) &&
+      value[key] >= 0 &&
+      value[key] <= maximum
+    )
+      result[key] = value[key];
+  }
+  for (const key of [
+    'navigationVisible',
+    'fullObserved',
+    'originalMembershipRestored',
+    'uniqueNames',
+    'exactNames',
+    'sameSourceDom',
+    'sourceFocused',
+    'titlePreserved',
+    'sourcePreserved',
+    'historyPreserved',
+    'retainedModesPreserved',
+    'cleanupComplete',
+  ])
+    if (typeof value[key] === 'boolean') result[key] = value[key];
+  return result;
+}
+function createScaleProgress(write) {
+  let lastPhase,
+    lastBuckets,
+    lastSnapshot,
+    lines = 0,
+    forced = false;
+  return (phase, value, force = false) => {
+    const snapshot =
+      projectScaleProgress(phase, value) ?? (force ? lastSnapshot : null);
+    if (!snapshot || (force && forced)) return;
+    const buckets = ['createdCount', 'writtenCount', 'retainedCount']
+      .map((key) =>
+        snapshot[key] === undefined ? null : Math.floor(snapshot[key] / 512),
+      )
+      .join(',');
+    const changed = snapshot.phase !== lastPhase || buckets !== lastBuckets;
+    lastSnapshot = snapshot;
+    if (!force && (!changed || lines >= 49)) return;
+    if (force) forced = true;
+    else lines++;
+    lastPhase = snapshot.phase;
+    lastBuckets = buckets;
+    write('NATIVE_SHARED_SCALE_PROGRESS ' + JSON.stringify(snapshot));
+  };
+}
+const emitScaleProgress = createScaleProgress((line) => console.error(line));
 function classifyAssertion(error) {
   if (error?.code !== 'ERR_ASSERTION') return 'none';
   const label =
@@ -250,6 +326,7 @@ async function waitFor(observe, seconds = 15) {
   throw Error('observation_deadline');
 }
 const deadline = setTimeout(() => {
+  emitScaleProgress(stage, externalResult?.inventoryScale, true);
   for (const [pid, start] of owned) {
     try {
       const text = execFileSync('/bin/cat', [`/proc/${pid}/stat`], {
@@ -515,6 +592,30 @@ async function screenshot(name) {
     mode: 0o600,
     flag: 'wx',
   });
+}
+async function verifyInitialChooserCancellation() {
+  stage = 'initial_os_chooser_cancellation';
+  await clickButton('Choose local vault');
+  dialog(await rootPid(), 'cancel', 'Choose local vault', '');
+  let view;
+  await waitFor(async () => {
+    view = await sync(`return {
+      chooseReady: (${actionableButton.toString()})('Choose local vault') !== null,
+      sourceAbsent: !document.querySelector('[aria-label="MDX source"]'),
+      titleAbsent: !document.querySelector('[aria-label="Document title"]'),
+      previewAbsent: !document.querySelector('[aria-label="Editable document"]'),
+      noteRowsAbsent: !document.querySelector('[aria-label="Vault documents"] button'),
+      grantUiAbsent: !document.querySelector('#notes-navigation .web-detail-path') && ![...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'New document')
+    }`);
+    return (
+      view &&
+      Object.keys(view).length === 6 &&
+      Object.values(view).every((value) => value === true)
+    );
+  });
+  assert.deepEqual(await readFile(file), Buffer.from(original));
+  await checkpoint('actual-initial-os-chooser-cancelled-empty');
+  return { ...view, osChooserDismissed: true, fixtureBytesUnchanged: true };
 }
 async function chooseAndOpen(name = 'primary.mdx') {
   await clickButton('Choose local vault');
@@ -1009,6 +1110,8 @@ try {
     };
   }
   await screenshot('screenshot-startup.png');
+  if (journey === 'editor')
+    cancellationResult = await verifyInitialChooserCancellation();
   stage = 'authorized_vault_chooser';
   await chooseAndOpen();
   await sourceShows(original);
@@ -1018,6 +1121,7 @@ try {
       first,
       setStage: (value) => {
         stage = value;
+        emitScaleProgress(stage, externalResult?.inventoryScale);
       },
       source,
       sourceShows,
@@ -1037,6 +1141,7 @@ try {
       screenshot,
       onEvidence: (value) => {
         externalResult = value;
+        emitScaleProgress(stage, externalResult?.inventoryScale);
       },
     });
   } else if (recovery) {
@@ -1290,6 +1395,9 @@ try {
         external: externalResult,
         profile: profileResult,
         readability: readabilityResult,
+        ...(cancellationResult
+          ? { initialChooserCancellation: cancellationResult }
+          : {}),
         binarySha256,
         checkpoints,
         cleanupVerified,

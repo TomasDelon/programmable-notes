@@ -18,8 +18,140 @@ import {
   rustRuntimeNotice,
   parseCargoLock,
 } from '../../scripts/native-notices.mjs';
+import * as nativeNotices from '../../scripts/native-notices.mjs';
 
 const sha = (data) => createHash('sha256').update(data).digest('hex');
+
+async function vendoredFixture(name, version, task) {
+  await fixture(async ({ root }) => {
+    const directory = join(root, 'src-tauri/vendor', name);
+    const manifest = `[package]\nname="${name}"\nversion="${version}"\nlicense="MIT"\n`;
+    const texts =
+      name === 'rfd'
+        ? [
+            ['LICENSE', 'Exact upstream rfd MIT license.\n'],
+            [
+              'src/backend/xdg_desktop_portal/window_identifier/LICENSE',
+              'Exact upstream window identifier MIT license.\n',
+            ],
+          ]
+        : [['LICENSE-MIT', 'Exact upstream Wry MIT license.\n']];
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'Cargo.toml'), manifest);
+    for (const [path, bytes] of texts) {
+      await mkdir(join(directory, path, '..'), { recursive: true });
+      await writeFile(join(directory, path), bytes);
+    }
+    const provenance = {
+      [name]: {
+        version,
+        archive: `https://static.crates.io/crates/${name}/${name}-${version}.crate`,
+        archiveSha256: 'a'.repeat(64),
+        manifestSha256: sha(manifest),
+        texts: texts.map(([path, bytes]) => ({
+          name: path,
+          sha256: sha(bytes),
+        })),
+      },
+    };
+    await task({
+      root,
+      directory,
+      provenance,
+      texts,
+      pkg: {
+        name,
+        version,
+        source: null,
+        license: 'MIT',
+        manifest_path: join(directory, 'Cargo.toml'),
+      },
+    });
+  });
+}
+
+test('vendored rfd preserves both exact legal texts and its pinned upstream identity', async () => {
+  assert.equal(typeof nativeNotices.vendoredNotice, 'function');
+  await vendoredFixture('rfd', '0.17.2', async (f) => {
+    const result = await nativeNotices.vendoredNotice(f.pkg, f);
+    assert.equal(result.name, 'rfd');
+    assert.equal(result.version, '0.17.2');
+    assert.equal(result.source, 'declared vendored fork');
+    assert.equal(
+      result.upstreamArchive,
+      'https://static.crates.io/crates/rfd/rfd-0.17.2.crate',
+    );
+    assert.equal(result.upstreamArchiveSha256, 'a'.repeat(64));
+    assert.deepEqual(
+      result.texts.map((entry) => [entry.name, entry.text]),
+      f.texts,
+    );
+  });
+});
+
+test('vendored Wry retains its exact existing legal bytes', async () => {
+  assert.equal(typeof nativeNotices.vendoredNotice, 'function');
+  await vendoredFixture('wry', '0.57.2', async (f) => {
+    const result = await nativeNotices.vendoredNotice(f.pkg, f);
+    assert.deepEqual(
+      result.texts.map((entry) => [entry.name, entry.text]),
+      f.texts,
+    );
+  });
+});
+
+test('vendored notices refuse unknown paths and changed package or provenance identities', async () => {
+  assert.equal(typeof nativeNotices.vendoredNotice, 'function');
+  for (const kind of [
+    'path',
+    'name',
+    'version',
+    'license',
+    'manifest',
+    'archive',
+    'checksum',
+    'rule-version',
+    'registry-source',
+    'omitted-text',
+    'duplicate-text',
+    'unsafe-text-path',
+  ])
+    await vendoredFixture('rfd', '0.17.2', async (f) => {
+      if (kind === 'path') f.pkg.manifest_path = join(f.root, 'Cargo.toml');
+      if (kind === 'name') f.pkg.name = 'unreviewed';
+      if (kind === 'version') f.pkg.version = '0.17.3';
+      if (kind === 'license') f.pkg.license = 'Apache-2.0';
+      if (kind === 'manifest') await writeFile(f.pkg.manifest_path, 'changed');
+      if (kind === 'archive')
+        f.provenance.rfd.archive = 'https://example.test/rfd.crate';
+      if (kind === 'checksum') f.provenance.rfd.archiveSha256 = 'invalid';
+      if (kind === 'rule-version') f.provenance.rfd.version = '0.17.3';
+      if (kind === 'registry-source') f.pkg.source = 'registry+unreviewed';
+      if (kind === 'omitted-text') f.provenance.rfd.texts.pop();
+      if (kind === 'duplicate-text')
+        f.provenance.rfd.texts.push(f.provenance.rfd.texts[0]);
+      if (kind === 'unsafe-text-path')
+        f.provenance.rfd.texts[0].name = '../LICENSE';
+      await assert.rejects(nativeNotices.vendoredNotice(f.pkg, f));
+    });
+});
+
+test('vendored notices refuse missing, changed and escaping legal files', async () => {
+  assert.equal(typeof nativeNotices.vendoredNotice, 'function');
+  for (const kind of ['missing', 'changed', 'symlink'])
+    await vendoredFixture('rfd', '0.17.2', async (f) => {
+      const path = join(f.directory, f.texts[1][0]);
+      if (kind === 'changed') await writeFile(path, 'changed');
+      else {
+        await rm(path);
+        if (kind === 'symlink') {
+          await writeFile(join(f.root, 'outside-license'), f.texts[1][1]);
+          await symlink(join(f.root, 'outside-license'), path);
+        }
+      }
+      await assert.rejects(nativeNotices.vendoredNotice(f.pkg, f));
+    });
+});
 async function fixture(task) {
   const root = await mkdtemp(join(tmpdir(), 'pn-native-notices-'));
   try {
