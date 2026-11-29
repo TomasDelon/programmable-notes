@@ -7,6 +7,7 @@ use futures_util::StreamExt;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{io::Write, time::Duration};
+mod tool;
 
 pub const MAX_PACKAGE_BYTES: usize = 25 * 1024 * 1024;
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -184,13 +185,8 @@ pub async fn download(release: &Release) -> Result<Vec<u8>, String> {
     fetch(artifact_url(&release.url)?, MAX_PACKAGE_BYTES).await
 }
 fn inspect_deb(path: &std::path::Path, expected: &str) -> Result<String, String> {
-    let output = std::process::Command::new("/usr/bin/dpkg-deb")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .arg("--field")
-        .arg(path)
-        .args(["Package", "Version", "Architecture"])
-        .output()
+    let output = tool::Tool::Inspect(path)
+        .run()
         .map_err(|_| "The Debian package inspection tool is unavailable.")?;
     let text =
         std::str::from_utf8(&output.stdout).map_err(|_| "Update package metadata is invalid.")?;
@@ -206,15 +202,8 @@ fn inspect_deb(path: &std::path::Path, expected: &str) -> Result<String, String>
     Ok(installed)
 }
 fn installed_version() -> Result<String, String> {
-    let output = std::process::Command::new("/usr/bin/dpkg-query")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .args([
-            "--show",
-            "--showformat=${Status}\n${Version}\n${Architecture}\n",
-            "programmable-notes",
-        ])
-        .output()
+    let output = tool::Tool::InstalledVersion
+        .run()
         .map_err(|_| "The installed package version could not be checked.")?;
     let text = std::str::from_utf8(&output.stdout)
         .map_err(|_| "The installed package version is invalid.")?;
@@ -295,19 +284,29 @@ pub async fn install_with_packagekit(
         .to_str()
         .ok_or("The staged update path is invalid.")?
         .to_owned()];
-    let mut outcome = run_transaction(&transaction, filenames, TRANSACTION_TIMING).await;
+    let outcome = run_transaction(&transaction, filenames, TRANSACTION_TIMING).await;
     // dpkg can fail after partial changes. A terminal failure/cancellation is not
     // proof that the installed package stayed intact; do not unlock blindly.
     let observed = tokio::task::spawn_blocking(installed_version)
         .await
         .ok()
         .and_then(Result::ok);
+    finish_installation(file, outcome, observed, &before_version, &expected_after)
+}
+
+fn finish_installation(
+    file: tempfile::NamedTempFile,
+    mut outcome: Result<Installation, String>,
+    observed: Option<String>,
+    before_version: &str,
+    expected_after: &str,
+) -> Result<Installation, String> {
     let expected_installed = if matches!(outcome, Ok(Installation::Installed)) {
-        &expected_after
+        expected_after
     } else {
-        &before_version
+        before_version
     };
-    if observed.as_ref() != Some(expected_installed) {
+    if observed.as_deref() != Some(expected_installed) {
         outcome = Ok(Installation::Unconfirmed);
     }
     // Keep staged bytes alive throughout the transaction. Dropping only cleans our file.
@@ -430,6 +429,56 @@ mod ticket_tests {
         ticket.created = std::time::Instant::now() - Duration::from_secs(601);
         assert!(consume_ticket(&mut Some(ticket), &id).is_err());
     }
+
+    #[test]
+    fn failed_post_dispatch_query_is_unconfirmed_and_keeps_exact_staged_bytes() {
+        for initial in [
+            Ok(Installation::Installed),
+            Ok(Installation::Cancelled),
+            Err("terminal error".into()),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut file = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+            file.write_all(b"Synthetic verified package bytes").unwrap();
+            let path = file.path().to_owned();
+            let outcome = finish_installation(file, initial, None, "1.2.2", "1.2.3").unwrap();
+            assert_eq!(outcome, Installation::Unconfirmed);
+            assert_eq!(
+                std::fs::read(path).unwrap(),
+                b"Synthetic verified package bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn confirmed_query_preserves_authoritative_outcome_and_cleans_only_our_stage() {
+        for (initial, observed, expected) in [
+            (
+                Ok(Installation::Installed),
+                "1.2.3",
+                Ok(Installation::Installed),
+            ),
+            (
+                Ok(Installation::Cancelled),
+                "1.2.2",
+                Ok(Installation::Cancelled),
+            ),
+            (
+                Err("terminal failure".to_owned()),
+                "1.2.2",
+                Err("terminal failure".to_owned()),
+            ),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let file = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+            let path = file.path().to_owned();
+            assert_eq!(
+                finish_installation(file, initial, Some(observed.into()), "1.2.2", "1.2.3"),
+                expected
+            );
+            assert!(!path.exists());
+        }
+    }
 }
 
 pub fn ensure_newer_installed(candidate: &str, installed: &str) -> Result<(), String> {
@@ -437,12 +486,12 @@ pub fn ensure_newer_installed(candidate: &str, installed: &str) -> Result<(), St
     validate_debian_version(installed)?;
     // Debian epochs, revisions and '~' sort differently from SemVer. The
     // package manager's ordering must protect an externally upgraded install.
-    let status = std::process::Command::new("/usr/bin/dpkg")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .args(["--compare-versions", candidate, "gt", installed])
-        .output()
-        .map_err(|_| "Debian version comparison is unavailable.")?;
+    let status = tool::Tool::Compare {
+        candidate,
+        installed,
+    }
+    .run()
+    .map_err(|_| "Debian version comparison is unavailable.")?;
     if !status.status.success() {
         return Err("The installed package is already this version or newer. Close and reopen the application before checking again.".into());
     }

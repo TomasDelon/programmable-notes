@@ -33,6 +33,34 @@ retains responsibility for signed version/artifact checks, PackageKit OS
 authorization, cancellation and installation exclusion. No password passes through
 the editor or chat.
 
+## Bounded read-only package tools
+
+Native package inspection now uses a private fixed tool enum for the same
+`/usr/bin/dpkg-deb`, `/usr/bin/dpkg-query` and `/usr/bin/dpkg` executables, existing
+arguments and cleared environment with only `PATH=/usr/bin:/bin`. No executable,
+command or package path comes from document code. Each tool has a ten-second
+execution budget and 4 KiB stdout cap; stdin is null and stderr is discarded.
+Nonblocking output observation and owned-group cleanup prevent ordinary helper
+descendants from keeping the inspection open indefinitely. Group termination is
+requested before the leader is reaped. Ordinary fixture descendant termination is
+observed in tests; only the direct leader is reaped by the runner. Group escape
+and uninterruptible kernel I/O are not hard containment or a hard real-time
+deadline guarantee.
+
+Failure of the installed-version query after privileged dispatch stays
+Unconfirmed and retains staged bytes. Existing editing exclusion remains in place;
+an already-dispatched RPC rejection also remains unconfirmed. These failures do
+not become cancellation or automatically restore editing. The direct Linux
+`libc` 0.2.191 dependency was already locked; no dependency versions or Tokio
+features changed.
+
+Scoped validation passed 28 tests with zero skips (19 unit and nine policy),
+strict all-target Clippy with `-D warnings`, and Rust formatting. This covers owned
+unprivileged process fixtures, a private mock DBus session and read-only Debian
+version comparisons. It does not exercise the system bus, real PackageKit/Polkit
+installation, a configured feed or an installed upgrade. Updates remain inactive;
+these controls do not satisfy A13.
+
 ## Free infrastructure options
 
 Checked against official provider documentation on 29 November 2026; no service
