@@ -160,7 +160,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
           ?.focus();
       });
   }
-  async function openDocument(id: string) {
+  async function openDocument(id: string, desiredMode?: 'source' | 'preview') {
     const current = latest.current;
     const path = current.documentPath(id);
     if (!path || !current.canLeave()) return;
@@ -212,13 +212,36 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
         requestDocumentFocus(
           opened,
           active ?? initiator,
-          isMdxSource(path) ? latest.current.mode : 'source',
+          isMdxSource(path) ? (desiredMode ?? latest.current.mode) : 'source',
         );
     }
     latest.current.documentScroll.current?.scrollTo?.({
       top: 0,
       behavior: 'instant',
     });
+  }
+  function reserveDocumentOpen(desiredMode: 'source' | 'preview') {
+    const current = latest.current;
+    const request = ++navigationRequest.current;
+    const initiator = document.activeElement;
+    pendingFocus.current = null;
+    pendingLocation.current = null;
+    return async (path: string) => {
+      const active = document.activeElement;
+      if (
+        latest.current.scope !== current.scope ||
+        navigationRequest.current !== request ||
+        latest.current.selected !== current.selected ||
+        (latest.current.selectedId?.() ?? latest.current.selected) !==
+          current.selected ||
+        latest.current.mode !== current.mode ||
+        (active && active !== document.body && active !== initiator) ||
+        !latest.current.canLeave() ||
+        latest.current.commands.current?.canAdoptExternal?.() === false
+      )
+        return;
+      await openDocument(path, desiredMode);
+    };
   }
   async function showSource(id: string, offset: number, source: string) {
     const current = latest.current;
@@ -335,6 +358,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     },
     switchMode,
     openDocument,
+    reserveDocumentOpen,
     showSource,
     moveHistory,
     visitHistory,

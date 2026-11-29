@@ -1,3 +1,7 @@
+import type {
+  ProductPreferences,
+  ProductPreferenceServices,
+} from './productPreferences';
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
 import { ProductUpdates } from './ProductUpdates';
 import {
@@ -49,25 +53,14 @@ import {
   type DocumentRuntimeProps,
 } from '../preview/DocumentRuntime';
 import type { RenderedRuntimeProps } from '../editor/rendered/RenderedRuntime';
-import {
-  corePluginEnabled,
-  type CorePluginSettings as PluginSettings,
-  type PreviewPreferences,
-} from '../plugins/coreRegistry';
+import { corePluginEnabled } from '../plugins/coreRegistry';
 import { isMdxSource } from '../sourceTypes';
 import '../web/web.css';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/dm-sans/wght-italic.css';
 
-export interface ProductPreferences {
-  mode: 'source' | 'preview';
-  theme: 'light' | 'dark';
-  corePlugins?: PluginSettings;
-  previewPreferences?: PreviewPreferences;
-}
-export interface ProductServices {
-  initialPreferences?: ProductPreferences;
-  writePreferences?(preferences: ProductPreferences): Promise<void>;
+export type { ProductPreferences } from './productPreferences';
+export interface ProductServices extends ProductPreferenceServices {
   documentRenderer?: ComponentType<DocumentRuntimeProps>;
   inlineRenderer?: ComponentType<RenderedRuntimeProps>;
 }
@@ -212,6 +205,7 @@ export function ProductRoot({
     };
   }, [application, run]);
   function changePreferences(next: ProductPreferences) {
+    if (!mounted.current || latest.current.application !== application) return;
     setPreferences(next);
     if (services.writePreferences) run(() => services.writePreferences!(next));
   }
@@ -539,15 +533,19 @@ export function ProductRoot({
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
-    if (key === 'choose' && canLeave())
+    if (key === 'choose' && canLeave()) {
+      const restore = interaction.reserveDocumentOpen(preferences.mode);
       run(async () => {
-        await application.chooseVault();
+        const choice = await application.chooseVault();
         if (
           latest.current.application === application &&
           application.snapshot().vaultLabel
         )
           setLeftOpen(true);
+        const path = choice?.restorePath();
+        if (path) await restore(path);
       });
+    }
     if (key === 'new' && canLeave()) {
       creationRequest.current++;
       setFilename('Untitled.md');
@@ -1018,6 +1016,11 @@ export function ProductRoot({
           className="web-settings-dialog"
         >
           <div className="web-settings-content">
+            {snapshot.context?.warning && (
+              <p role="status" aria-label="Desktop preferences">
+                {snapshot.context.warning}
+              </p>
+            )}
             {snapshot.updates &&
               application.checkForUpdates &&
               application.installUpdate && (

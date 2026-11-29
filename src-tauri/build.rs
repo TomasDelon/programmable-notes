@@ -9,6 +9,8 @@ fn main() {
             "open_notes_folder",
             "choose_vault",
             "vault_inventory",
+            "desktop_context_read",
+            "desktop_context_write",
             "open_vault_sources",
             "create_vault_source",
             "desktop_update_check",

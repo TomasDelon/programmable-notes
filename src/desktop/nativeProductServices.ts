@@ -20,7 +20,9 @@ type RecoveryPorts = Pick<
   typeof nativeDocuments,
   'dirty' | 'snapshot' | 'restoreSnapshot'
 > &
-  Partial<Pick<typeof nativeDocuments, 'snapshots'>>;
+  Partial<
+    Pick<typeof nativeDocuments, 'snapshots' | 'contextRead' | 'contextWrite'>
+  >;
 /** Capture privileged bindings once, keeping grants and private identities out of product chrome. */
 export function createNativeProductServices(
   ports: RecoveryPorts = nativeDocuments,

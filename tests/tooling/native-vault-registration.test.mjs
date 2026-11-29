@@ -38,6 +38,34 @@ async function editorProbe(brokenCommand, error = 'Command not found') {
           : require(name),
     __invoke(command, args) {
       calls.push({ command, args: args && JSON.parse(JSON.stringify(args)) });
+      if (command === 'desktop_context_read')
+        return JSON.stringify(
+          command === brokenCommand
+            ? { ok: false, error }
+            : {
+                ok: true,
+                value: {
+                  status: 'missing',
+                  writable: true,
+                  warning: null,
+                  context: {
+                    schema: 1,
+                    display: {
+                      mode: 'source',
+                      theme: 'dark',
+                      showComponentSource: false,
+                      corePlugins: { math: true, react: true },
+                    },
+                    lastVaultHint: null,
+                  },
+                },
+              },
+        );
+      if (command === 'desktop_context_write')
+        return JSON.stringify({
+          ok: false,
+          error: command === brokenCommand ? error : domainError,
+        });
       if (command === 'host_probe')
         return JSON.stringify({ ok: true, value: 'editor-host-only' });
       if (command === 'observe_document')
@@ -143,7 +171,11 @@ test('actual probe checks correctly shaped editor registration controls before s
     ],
   );
 });
-for (const command of commands) {
+for (const command of [
+  ...commands,
+  'desktop_context_read',
+  'desktop_context_write',
+]) {
   test(`actual editor registration control rejects unknown-command and ACL errors for ${command}`, async () => {
     for (const error of [
       'Command not found',
@@ -156,3 +188,105 @@ for (const command of commands) {
     }
   });
 }
+
+// Execute the same real probe helpers in isolation; this tests probe discrimination,
+// not installed command permissions or host context I/O.
+const ast = ts.createSourceFile(
+  'probe.mjs',
+  source,
+  ts.ScriptTarget.Latest,
+  true,
+);
+function helper(name) {
+  const fn = ast.statements.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === name,
+  );
+  assert(fn);
+  return fn.getText(ast).replace(/^export /, '');
+}
+const controls = runInNewContext(
+  `(() => {${helper('denied')} ${helper('verifyEditorContextCommands')} ${helper('verifyPreviewContextCommands')} return {verifyEditorContextCommands,verifyPreviewContextCommands};})()`,
+  { assert, console: { log() {} } },
+);
+test('actual context child controls use well-shaped read, preferences and remember payloads and reject successful child calls', async () => {
+  const calls = [];
+  await controls.verifyPreviewContextCommands(async (command, args) => {
+    calls.push(JSON.parse(JSON.stringify({ command, args })));
+    return { ok: false, error: 'preview has no host capabilities' };
+  });
+  assert.deepEqual(
+    calls.map(({ command }) => command),
+    ['desktop_context_read', 'desktop_context_write', 'desktop_context_write'],
+  );
+  assert.deepEqual(calls[0].args, {});
+  assert.deepEqual(calls[1].args, {
+    input: {
+      action: 'remember',
+      vaultId: 'forged-vault',
+      relativePath: 'note.mdx',
+    },
+  });
+  assert.deepEqual(calls[2].args, {
+    input: {
+      action: 'preferences',
+      display: {
+        mode: 'source',
+        theme: 'dark',
+        showComponentSource: false,
+        corePlugins: { math: true, react: true },
+      },
+    },
+  });
+  for (let granted = 0; granted < 3; granted++) {
+    let i = 0;
+    await assert.rejects(
+      controls.verifyPreviewContextCommands(async () =>
+        i++ === granted
+          ? { ok: true, value: null }
+          : { ok: false, error: 'denied' },
+      ),
+      { code: 'ERR_ASSERTION' },
+    );
+  }
+});
+test('actual context read control refuses extra authority, malformed receipts and incorrect missing defaults', async () => {
+  const valid = {
+    status: 'missing',
+    writable: true,
+    warning: null,
+    context: {
+      schema: 1,
+      display: {
+        mode: 'source',
+        theme: 'dark',
+        showComponentSource: false,
+        corePlugins: { math: true, react: true },
+      },
+      lastVaultHint: null,
+    },
+  };
+  for (const mutate of [
+    (v) => {
+      v.extra = 'grant';
+    },
+    (v) => {
+      v.context.vaultId = 'grant';
+    },
+    (v) => {
+      v.context.display.theme = 'light';
+    },
+    (v) => {
+      v.writable = false;
+    },
+    (v) => {
+      v.context.display.corePlugins.shell = true;
+    },
+  ]) {
+    const value = structuredClone(valid);
+    mutate(value);
+    await assert.rejects(
+      controls.verifyEditorContextCommands(async () => ({ ok: true, value })),
+      { code: 'ERR_ASSERTION' },
+    );
+  }
+});

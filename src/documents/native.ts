@@ -1,3 +1,4 @@
+import type { DesktopContextInput } from './context';
 import type {
   NativeVaultInventoryInput,
   NativeVaultInventoryReply,
@@ -52,6 +53,9 @@ export type NativeVaultOpenOutcome =
 export type NativeVaultCreateOutcome =
   NativeVaultCreated | NativeVaultCreateRefused;
 export const nativeDocuments = {
+  contextRead: () => invoke<unknown>('desktop_context_read'),
+  contextWrite: (input: DesktopContextInput) =>
+    invoke<unknown>('desktop_context_write', { input }),
   chooseVault: () => invoke<NativeVaultInfo | null>('choose_vault'),
   vaultInventory: (input: NativeVaultInventoryInput) =>
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),

@@ -1,3 +1,12 @@
+import {
+  defaultDesktopContext,
+  decodeDesktopContext,
+} from '../documents/context';
+import {
+  preferencesFromDisplay,
+  type ProductPreferenceServices,
+  type ProductPreferences,
+} from '../product/productPreferences';
 import { createNativeProduct } from '../application/nativeProduct';
 import { nativeDocuments } from '../documents/native';
 import type {
@@ -14,6 +23,7 @@ type NativeProductPorts = NonNullable<
 >;
 export interface NativeProductSession {
   readonly application: ProductApplication;
+  readonly services?: ProductPreferenceServices;
   readonly Boundary: ReturnType<typeof createNativeRootBoundary>;
 }
 const STARTUP_ERROR = 'Native workspace could not start safely.';
@@ -86,12 +96,56 @@ export function createNativeProductBootstrap(
                 });
               })()
             : undefined;
+          let context: NativeProductServices['context'];
+          if (captured.contextRead && captured.contextWrite) {
+            let initial = defaultDesktopContext(),
+              transportUncertain = false;
+            let receipt: unknown;
+            try {
+              receipt = await captured.contextRead();
+            } catch {
+              transportUncertain = true;
+            }
+            if (!transportUncertain) {
+              try {
+                initial = decodeDesktopContext(receipt);
+              } catch {
+                /* Invalid auxiliary metadata never becomes document authority. */
+              }
+            }
+            if (failed) throw Error(STARTUP_ERROR);
+            const write = captured.contextWrite;
+            context = {
+              initial,
+              transportUncertain,
+              async write(input) {
+                if (failed) throw Error(FATAL_ERROR);
+                const receipt = await write(input);
+                if (failed) throw Error(FATAL_ERROR);
+                return receipt;
+              },
+            };
+          }
           const application = createNativeProduct(host.workspace, {
             ...host.services,
             updates,
             closeGuard,
+            context,
           });
-          return Object.freeze({ application, Boundary });
+          const presentation: ProductPreferenceServices | undefined = context
+            ? Object.freeze({
+                initialPreferences: preferencesFromDisplay(
+                  context.initial.context.display,
+                ),
+                writePreferences: (preferences: ProductPreferences) =>
+                  application.writePreferences!(preferences),
+              })
+            : undefined;
+          return Object.freeze({
+            application,
+            Boundary,
+            ...(presentation ? { services: presentation } : {}),
+          });
         } catch {
           fail();
           throw Error(STARTUP_ERROR);

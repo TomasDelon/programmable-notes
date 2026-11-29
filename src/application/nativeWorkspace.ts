@@ -884,6 +884,13 @@ export function createNativeWorkspace(
         vault = { vaultId, displayPath };
         notify();
         await index(vaultId);
+        const scope = vault,
+          generation = inventoryGeneration;
+        return {
+          vaultId,
+          displayPath,
+          current: () => vault === scope && inventoryGeneration === generation,
+        };
       }),
     refreshInventory: () =>
       run('index', async () => {

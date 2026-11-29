@@ -12,11 +12,11 @@ mod preview_permissions;
 mod renderer_failure;
 mod updates;
 use documents::{
-    choose_vault, close_document, confirm_discard, create_vault_source, editor_close_state,
-    enable_editor_close_guard, observe_document, open_documents, open_notes_folder,
-    open_vault_sources, poll_document_watch, recovery_draft, reopen_document, resolve_editor_close,
-    save_document, save_document_as, set_documents_dirty, unwatch_document, vault_inventory,
-    watch_document,
+    choose_vault, close_document, confirm_discard, create_vault_source, desktop_context_read,
+    desktop_context_write, editor_close_state, enable_editor_close_guard, observe_document,
+    open_documents, open_notes_folder, open_vault_sources, poll_document_watch, recovery_draft,
+    reopen_document, resolve_editor_close, save_document, save_document_as, set_documents_dirty,
+    unwatch_document, vault_inventory, watch_document,
 };
 use preview_policy::{authorize, Supervisor, MAX_HTML_BYTES};
 use std::{
@@ -151,6 +151,8 @@ fn main() {
             open_notes_folder,
             choose_vault,
             vault_inventory,
+            desktop_context_read,
+            desktop_context_write,
             open_vault_sources,
             create_vault_source,
             save_document,

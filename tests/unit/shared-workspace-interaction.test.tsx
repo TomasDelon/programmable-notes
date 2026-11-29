@@ -196,3 +196,53 @@ it('shared plugin and appearance settings dispatch explicit preferences only', (
   fireEvent.click(screen.getByRole('button', { name: 'Light' }));
   expect(theme).toHaveBeenCalledWith('light');
 });
+
+it.each([
+  'scope',
+  'selection',
+  'mode',
+  'newer request',
+  'newer focus',
+  'pending input',
+  'unmounted',
+] as const)(
+  'retires a pre-authorization restore reservation after %s',
+  async (change) => {
+    const scope = {},
+      input = interactionInput({
+        scope,
+        selected: null,
+        selectedId: () => null,
+        documentPath: () => 'two.md',
+      });
+    const { result, rerender, unmount } = renderHook(
+      ({ value }) => useWorkspaceInteraction(value),
+      { initialProps: { value: input } },
+    );
+    let restore!: (path: string) => Promise<void>;
+    act(() => {
+      restore = result.current.reserveDocumentOpen('preview');
+    });
+    let next = input;
+    if (change === 'scope') next = { ...input, scope: {} };
+    if (change === 'selection')
+      next = { ...input, selected: 'one.md', selectedId: () => 'one.md' };
+    if (change === 'mode') next = { ...input, mode: 'preview' };
+    if (change === 'newer request')
+      act(() => {
+        result.current.reserveDocumentOpen('source');
+      });
+    if (change === 'newer focus') {
+      const control = document.createElement('input');
+      document.body.append(control);
+      control.focus();
+    }
+    if (change === 'pending input') next = { ...input, canLeave: () => false };
+    if (change === 'unmounted') unmount();
+    else rerender({ value: next });
+    await act(async () => {
+      await restore('two.md');
+    });
+    expect(input.selectDocument).not.toHaveBeenCalled();
+  },
+);

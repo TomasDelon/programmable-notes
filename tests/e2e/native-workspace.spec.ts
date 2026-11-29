@@ -49,7 +49,18 @@ async function expectReadableText(target: Locator) {
 // This does not establish WebKitGTK, OS dialogs, real disk I/O or native sandboxing.
 const original =
   '\uFEFFimport Counter from "./Counter"\r\n\r\n# First title\r\n\r\nA **bold** paragraph and $x^2$.\r\n\r\n<Counter />\r\n\r\n{/* preserve comment */}\r\n';
+type NativeContext = {
+  schema: 1;
+  display: {
+    mode: 'source' | 'preview';
+    theme: 'light' | 'dark';
+    showComponentSource: boolean;
+    corePlugins: { math: boolean; react: boolean };
+  };
+  lastVaultHint: null | { displayPath: string; relativePath: string | null };
+};
 type NativeFixture = {
+  context: NativeContext;
   commands: { command: string; args: Record<string, unknown> }[];
   browserStorageOpens: number;
   saves: { id: string; revision: string; source: string }[];
@@ -70,12 +81,22 @@ type NativeFixture = {
   updateInstallOutcome?: 'cancelled' | 'lost';
 };
 
-async function nativeEntry(page: Page) {
+async function nativeEntry(page: Page, context: NativeContext | null = null) {
   await page.addInitScript(
-    ({ source }) => {
+    ({ source, initialContext }) => {
       const epoch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
       const vaultId = 'synthetic-vault';
       const fixture: NativeFixture = {
+        context: initialContext ?? {
+          schema: 1,
+          display: {
+            mode: 'source',
+            theme: 'dark',
+            showComponentSource: false,
+            corePlugins: { math: true, react: true },
+          },
+          lastVaultHint: null,
+        },
         commands: [],
         browserStorageOpens: 0,
         saves: [],
@@ -176,6 +197,34 @@ async function nativeEntry(page: Page) {
           }
           if (!guarded)
             throw Error('No native authority before close negotiation');
+          if (command === 'desktop_context_read') {
+            keys(args, []);
+            return {
+              status: initialContext ? 'ready' : 'missing',
+              context: fixture.context,
+              warning: null,
+              writable: true,
+            };
+          }
+          if (command === 'desktop_context_write') {
+            keys(args, ['input']);
+            const input = args.input as Record<string, unknown>;
+            if (input.action === 'preferences') {
+              keys(input, ['action', 'display']);
+              fixture.context.display = structuredClone(
+                input.display,
+              ) as NativeContext['display'];
+            } else if (input.action === 'remember') {
+              keys(input, ['action', 'vaultId', 'relativePath']);
+              if (!authorized || input.vaultId !== vaultId)
+                throw Error('No context hint without current OS authority');
+              fixture.context.lastVaultHint = {
+                displayPath: '/synthetic/Notes',
+                relativePath: input.relativePath as string | null,
+              };
+            } else throw Error('Unexpected context action');
+            return { status: 'saved', warning: null };
+          }
           if (command === 'editor_close_state') {
             keys(args, ['epoch']);
             if (args.epoch !== epoch) throw Error('Wrong close epoch');
@@ -598,7 +647,7 @@ async function nativeEntry(page: Page) {
         },
       };
     },
-    { source: original },
+    { source: original, initialContext: context },
   );
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-runtime', 'native');
@@ -1975,4 +2024,203 @@ test('keeps each background external revision and earlier typing as separate key
         command === 'watch_document' && args.id === 'note-grant-1',
     ),
   ).toHaveLength(1);
+});
+
+const restoredContext: NativeContext = {
+  schema: 1,
+  display: {
+    mode: 'preview',
+    theme: 'light',
+    showComponentSource: false,
+    corePlugins: { math: true, react: true },
+  },
+  lastVaultHint: {
+    displayPath: '/synthetic/Notes',
+    relativePath: 'math/note.mdx',
+  },
+};
+
+test('restored display and note hint require fresh OS authorization and preserve ordinary Preview and Source history', async ({
+  page,
+}, info) => {
+  await nativeEntry(page, restoredContext);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const startup = await fixture(page);
+  expect(startup.commands[0]?.command).toBe('enable_editor_close_guard');
+  expect(
+    startup.commands.filter(
+      ({ command }) => command === 'desktop_context_read',
+    ),
+  ).toHaveLength(1);
+  expect(
+    startup.commands.some(({ command }) => command === 'choose_vault'),
+  ).toBe(false);
+  expect(startup.opens).toEqual([]);
+  expect(startup.saves).toEqual([]);
+  await page
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  const preview = page.locator('.rendered-editor .ProseMirror');
+  await expect(preview.locator('h1')).toHaveText('First title');
+  await expect(preview).toBeFocused();
+  await expectReadableText(preview.locator('h1'));
+  expect((await fixture(page)).files['math/note.mdx']).toBe(original);
+  expect((await fixture(page)).saves).toEqual([]);
+  expect(
+    (await fixture(page)).opens.filter(({ path }) => path === 'math/note.mdx'),
+  ).toHaveLength(1);
+  await mode(page, 'Source');
+  const source = page.getByRole('textbox', { name: 'MDX source' });
+  await expect(source).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' Restored input');
+  await saved(page, original + ' Restored input');
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await page.keyboard.press('Control+Shift+z');
+  await saved(page, original + ' Restored input');
+  expect((await fixture(page)).browserStorageOpens).toBe(0);
+  await capture(page, info, 'native-restored-context-source');
+});
+
+test('a newer navigation search defeats a held inventory restoration without acquiring a source', async ({
+  page,
+}) => {
+  await nativeEntry(page, restoredContext);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture;
+    for (let i = 0; i < 270; i++) fixture.files[`extra/${i}.md`] = '# Unopened';
+    fixture.holdInventoryContinuation = true;
+  });
+  await page
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          typeof (
+            window as unknown as { __releaseInventoryContinuation?: unknown }
+          ).__releaseInventoryContinuation,
+      ),
+    )
+    .toBe('function');
+  await navigation(page);
+  const search = page.getByRole('textbox', {
+    name: 'Search documents',
+    exact: true,
+  });
+  await search.fill('other');
+  await page.evaluate(() => {
+    const host = window as unknown as {
+      __nativeFixture: NativeFixture;
+      __releaseInventoryContinuation?: () => void;
+    };
+    host.__nativeFixture.holdInventoryContinuation = false;
+    host.__releaseInventoryContinuation?.();
+  });
+  await expect(
+    page.getByRole('button', { name: 'Open other.mdx', exact: true }),
+  ).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('other');
+  expect((await fixture(page)).context.lastVaultHint).toEqual(
+    restoredContext.lastVaultHint,
+  );
+  expect((await fixture(page)).opens).toEqual([]);
+  expect((await fixture(page)).saves).toEqual([]);
+  expect((await fixture(page)).files['math/note.mdx']).toBe(original);
+});
+
+test('a missing saved note stays unopened and its passive path survives fresh vault authorization', async ({
+  page,
+}) => {
+  const missing = {
+    ...restoredContext,
+    lastVaultHint: {
+      displayPath: '/synthetic/Notes',
+      relativePath: 'missing.mdx',
+    },
+  };
+  await nativeEntry(page, missing);
+  await page
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Open other.mdx', exact: true }),
+  ).toBeVisible();
+  const current = await fixture(page);
+  expect(current.context.lastVaultHint).toEqual(missing.lastVaultHint);
+  expect(current.opens).toEqual([]);
+  expect(current.saves).toEqual([]);
+  expect(current.files['math/note.mdx']).toBe(original);
+  expect(
+    current.commands.some(({ command }) => command === 'create_vault_source'),
+  ).toBe(false);
+});
+
+test('shared Settings and confirmed note selection produce only display and passive hints for a fresh entry', async ({
+  page,
+  context,
+}) => {
+  await nativeEntry(page);
+  await openNote(page);
+  const settings = await openSettings(page);
+  await settings.getByRole('button', { name: 'Light', exact: true }).click();
+  await settings.getByLabel('Show component source in Preview').check();
+  await settings
+    .getByRole('button', { name: 'Close Settings', exact: true })
+    .click();
+  await mode(page, 'Preview');
+  await expect
+    .poll(async () => (await fixture(page)).context)
+    .toEqual({
+      schema: 1,
+      display: {
+        mode: 'preview',
+        theme: 'light',
+        showComponentSource: true,
+        corePlugins: { math: true, react: true },
+      },
+      lastVaultHint: {
+        displayPath: '/synthetic/Notes',
+        relativePath: 'math/note.mdx',
+      },
+    });
+  const before = await fixture(page);
+  expect(before.files['math/note.mdx']).toBe(original);
+  expect(before.saves).toEqual([]);
+  for (const { command, args } of before.commands.filter(
+    ({ command }) => command === 'desktop_context_write',
+  )) {
+    expect(command).toBe('desktop_context_write');
+    const input = args.input as Record<string, unknown>;
+    expect(Object.keys(input).sort()).toEqual(
+      input.action === 'preferences'
+        ? ['action', 'display']
+        : ['action', 'relativePath', 'vaultId'],
+    );
+  }
+  const restarted = await context.newPage();
+  await nativeEntry(restarted, before.context);
+  await expect(restarted.locator('html')).toHaveAttribute(
+    'data-theme',
+    'light',
+  );
+  expect((await fixture(restarted)).opens).toEqual([]);
+  expect(
+    (await fixture(restarted)).commands.some(
+      ({ command }) => command === 'choose_vault',
+    ),
+  ).toBe(false);
+  await restarted
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  const preview = restarted.locator('.rendered-editor .ProseMirror');
+  await expect(preview.locator('h1')).toHaveText('First title');
+  await expect(preview).toBeFocused();
+  expect((await fixture(restarted)).files['math/note.mdx']).toBe(original);
+  expect((await fixture(restarted)).saves).toEqual([]);
+  expect((await fixture(restarted)).browserStorageOpens).toBe(0);
 });

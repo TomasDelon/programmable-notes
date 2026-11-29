@@ -104,6 +104,8 @@ pub struct CreatedDirectory {
 }
 
 #[cfg(target_os = "linux")]
+pub mod context;
+#[cfg(target_os = "linux")]
 pub mod draft;
 #[cfg(target_os = "linux")]
 mod linux;

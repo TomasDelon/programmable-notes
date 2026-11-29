@@ -1,3 +1,9 @@
+import {
+  decodeContextWrite,
+  decodeDesktopDisplay,
+  type DesktopContextInput,
+} from '../documents/context';
+import { displayFromPreferences } from '../product/productPreferences';
 import { createWorkspaceObserver } from './workspaceObserver';
 import { createInventoryObserver } from './inventoryObserver';
 import type { createNativeWorkspace } from './nativeWorkspace';
@@ -114,6 +120,18 @@ export function createNativeProduct(
     closeGuard,
   } = services;
   const updatePort = services.updates ? { ...services.updates } : undefined;
+  const contextPort = services.context ? { ...services.context } : undefined;
+  const contextWritable = contextPort?.initial.writable === true;
+  let contextWarning = contextPort?.initial.warning ?? null;
+  let contextTransportUncertain = contextPort?.transportUncertain === true;
+  let auxiliaryLane: Promise<void> = Promise.resolve();
+  let auxiliaryWork = 0;
+  const auxiliaryPending = new Map<
+    DesktopContextInput['action'],
+    { input: DesktopContextInput; generation: number; task: Promise<void> }
+  >();
+  const initialHint = contextPort?.initial.context.lastVaultHint;
+  let contextHint = initialHint ? { ...initialHint } : null;
   let updateState: Omit<ProductUpdateState, 'canInstall'> = {
     phase: 'idle',
     installedVersion: null,
@@ -304,6 +322,7 @@ export function createNativeProduct(
       nativeCloseState.phase === 'idle' &&
       !observationFailure &&
       !hintError &&
+      !contextTransportUncertain &&
       !dirty() &&
       !productOperations &&
       !workspace.state().operation &&
@@ -472,6 +491,14 @@ export function createNativeProduct(
             }),
           }
         : {}),
+      ...(contextPort
+        ? {
+            context: {
+              warning: contextWarning,
+              writable: contextWritable && !contextTransportUncertain,
+            },
+          }
+        : {}),
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
       entries: (state.inventory?.entries ?? []).map((entry) => ({
@@ -521,6 +548,7 @@ export function createNativeProduct(
   ): Promise<void> {
     admitted();
     productOperations++;
+    refresh();
     try {
       if (observationFailure)
         throw Error('External file observation cleanup is uncertain.');
@@ -533,6 +561,95 @@ export function createNativeProduct(
       refresh();
       void protect().catch(() => {});
     }
+  }
+  function writeContext(input: DesktopContextInput): Promise<void> {
+    admitted();
+    if (!contextPort || !contextWritable || contextTransportUncertain)
+      return Promise.reject(
+        Error(contextWarning ?? 'Desktop preferences are unavailable.'),
+      );
+    const pending = auxiliaryPending.get(input.action);
+    if (pending) {
+      pending.input = input;
+      pending.generation = structuralGeneration;
+      return pending.task;
+    }
+    const previous = auxiliaryLane;
+    let resolve!: () => void, reject!: (reason: unknown) => void;
+    const promise = new Promise<void>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    const slot = { input, generation: structuralGeneration, task: promise };
+    auxiliaryPending.set(input.action, slot);
+    auxiliaryWork++;
+    const task = perform(async () => {
+      await previous;
+      auxiliaryPending.delete(input.action);
+      admitted();
+      if (
+        input.action === 'remember' &&
+        slot.generation !== structuralGeneration
+      )
+        return;
+      if (contextTransportUncertain)
+        throw Error('Desktop preferences completion could not be verified.');
+      // At most one queued value per closed action; admission lasts through physical completion.
+      try {
+        let reply: unknown;
+        try {
+          reply = await contextPort.write(slot.input);
+        } catch (reason) {
+          contextTransportUncertain = true;
+          contextWarning =
+            'Desktop preferences completion could not be verified.';
+          throw reason;
+        }
+        try {
+          contextWarning = decodeContextWrite(reply);
+        } catch (reason) {
+          contextTransportUncertain = true;
+          contextWarning = 'Desktop preferences write could not be verified.';
+          throw reason;
+        }
+        if (contextWarning) throw Error(contextWarning);
+      } finally {
+        refresh();
+      }
+    });
+    void task.then(resolve, reject);
+    const finish = () => {
+      auxiliaryWork--;
+      if (auxiliaryPending.get(input.action) === slot)
+        auxiliaryPending.delete(input.action);
+    };
+    auxiliaryLane = task.then(finish, finish);
+    return promise;
+  }
+  function rememberContext(path: string | null) {
+    if (!contextPort) return;
+    const current = workspace.state();
+    if (!current.vault) return;
+    contextHint = {
+      displayPath: current.vault.displayPath,
+      relativePath: path,
+    };
+    const input: DesktopContextInput = {
+      action: 'remember',
+      vaultId: current.vault.vaultId,
+      relativePath: path,
+    };
+    try {
+      void writeContext(input).catch(() => {});
+    } catch {
+      /* Context persistence never owns document selection. */
+    }
+  }
+  async function drainAuxiliary() {
+    const captured = auxiliaryLane;
+    await captured;
+    if (contextTransportUncertain)
+      throw Error('Desktop preferences completion could not be verified.');
   }
   function updatePhase(
     phase: ProductUpdateState['phase'],
@@ -779,6 +896,7 @@ export function createNativeProduct(
     }
   }
   async function drainCloseWork() {
+    await drainAuxiliary();
     for (;;) {
       const hints = hintQueue,
         recovery = recoveryQueue;
@@ -854,6 +972,8 @@ export function createNativeProduct(
     };
     try {
       requireRequest();
+      if (auxiliaryWork || contextTransportUncertain) await drainAuxiliary();
+      requireRequest();
       if (
         updateFlight ||
         productOperations ||
@@ -926,6 +1046,21 @@ export function createNativeProduct(
   return {
     snapshot: () => refresh(false),
     ...(updatePort ? { checkForUpdates, installUpdate } : {}),
+    ...(contextPort
+      ? {
+          writePreferences: (
+            preferences: Parameters<
+              NonNullable<ProductApplication['writePreferences']>
+            >[0],
+          ) =>
+            writeContext({
+              action: 'preferences',
+              display: decodeDesktopDisplay(
+                displayFromPreferences(preferences),
+              ),
+            }),
+        }
+      : {}),
     recoveryAcknowledged,
     ...(workspace.observation
       ? {
@@ -1108,23 +1243,65 @@ export function createNativeProduct(
       if (!metadata) throw Error('Document session is not loaded.');
       return metadata;
     },
-    chooseVault: () => {
-      structuralGeneration++;
-      return perform(() => workspace.choose(), true);
+    chooseVault: async () => {
+      const generation = ++structuralGeneration;
+      const choice: {
+        value?: NonNullable<Awaited<ReturnType<typeof workspace.choose>>>;
+      } = {};
+      await perform(async () => {
+        choice.value = await workspace.choose();
+      }, true);
+      if (!choice.value) return;
+      const selected = choice.value;
+      const hint = contextHint;
+      if (!hint || hint.displayPath !== selected.displayPath)
+        rememberContext(null);
+      let consumed = false;
+      return {
+        restorePath() {
+          if (consumed) return null;
+          consumed = true;
+          const state = workspace.state();
+          if (
+            generation !== structuralGeneration ||
+            !selected.current() ||
+            state.inventoryStale ||
+            state.selectedSessionId !== null ||
+            !hint ||
+            hint.displayPath !== selected.displayPath ||
+            !hint.relativePath ||
+            !state.inventory?.entries.some(
+              (entry) => entry.logicalPath === hint.relativePath,
+            )
+          )
+            return null;
+          return hint.relativePath;
+        },
+      };
     },
     refreshInventory: () => perform(() => workspace.refreshInventory()),
     open: (path) => {
       structuralGeneration++;
-      return perform(() => workspace.open(path));
+      return perform(async () => {
+        await workspace.open(path);
+        rememberContext(path);
+      });
     },
     create: (path, source) => {
       structuralGeneration++;
-      return perform(() => workspace.create(path, source));
+      return perform(async () => {
+        await workspace.create(path, source);
+        rememberContext(path);
+      });
     },
     select(id) {
       structuralGeneration++;
       admitted();
       workspace.select(id);
+      rememberContext(
+        workspace.state().sessions.find((entry) => entry.sessionId === id)
+          ?.logicalPath ?? null,
+      );
       refresh();
     },
     retrySave: (id) =>
@@ -1204,7 +1381,17 @@ export function createNativeProduct(
     },
     closeDocument: (id) => {
       structuralGeneration++;
-      return perform(() => workspace.close(id), true);
+      return perform(async () => {
+        await workspace.close(id);
+        rememberContext(
+          workspace
+            .state()
+            .sessions.find(
+              (entry) =>
+                entry.sessionId === workspace.state().selectedSessionId,
+            )?.logicalPath ?? null,
+        );
+      }, true);
     },
     prepareClose(detachEditor) {
       structuralGeneration++;
@@ -1243,6 +1430,7 @@ export function createNativeProduct(
       }
       return (async (): Promise<ProductCloseOutcome> => {
         admitted();
+        if (auxiliaryWork || contextTransportUncertain) await drainAuxiliary();
         if (observationFailure)
           throw Error('External file observation cleanup is uncertain.');
         if (workspace.observation) await queueObservation('drain');

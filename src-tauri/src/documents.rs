@@ -537,6 +537,100 @@ fn store(docs: &Documents) -> Result<std::sync::MutexGuard<'_, Store>, String> {
         .map_err(|_| "Document store unavailable; source retained".into())
 }
 
+/// Closed display-only patches; callers cannot supply a config path or persisted grant.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum DesktopContextInput {
+    Preferences {
+        display: native_documents::context::DisplayPreferences,
+    },
+    Remember {
+        vault_id: String,
+        #[serde(deserialize_with = "required_context_path")]
+        relative_path: Option<String>,
+    },
+}
+#[cfg(target_os = "linux")]
+fn required_context_path<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(d)
+}
+#[cfg(target_os = "linux")]
+fn context_change(
+    docs: &Documents,
+    input: DesktopContextInput,
+) -> Result<native_documents::context::ContextChange, String> {
+    use native_documents::context::{ContextChange, VaultHint};
+    match input {
+        DesktopContextInput::Preferences { display } => Ok(ContextChange::Preferences(display)),
+        DesktopContextInput::Remember {
+            vault_id,
+            relative_path,
+        } => {
+            let vault = docs.capture_vault(&vault_id)?;
+            let hint = VaultHint {
+                display_path: vault.info.display_path.clone(),
+                relative_path,
+            };
+            if !hint.valid() {
+                return Err("Workspace hint refused".into());
+            }
+            Ok(ContextChange::Remember(hint))
+        }
+    }
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn desktop_context_read(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+) -> Result<native_documents::context::ContextRead, String> {
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs)?;
+    let root = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "Workspace context unavailable")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep the native exclusion until physical I/O completes, including RPC loss.
+        let _operation = operation;
+        native_documents::context::read(&root)
+    })
+    .await
+    .map_err(|_| "Workspace context read completion unavailable".into())
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn desktop_context_write(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+    input: DesktopContextInput,
+) -> Result<native_documents::context::ContextWrite, String> {
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs.clone())?;
+    // Derive labels only from a current OS-authorized scope, before config I/O.
+    let change = context_change(&docs, input)?;
+    let root = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "Workspace context unavailable")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        native_documents::context::write(&root, change)
+    })
+    .await
+    .map_err(|_| "Workspace context save completion unavailable".into())
+}
+
 /// OS authorization only: no renderer-supplied root path.
 #[tauri::command]
 pub async fn choose_vault(
@@ -1469,6 +1563,85 @@ mod tests {
             .save(&original.id, &original.revision, "still authorized")
             .unwrap();
     }
+    #[test]
+    fn context_io_keeps_native_operation_exclusion_through_physical_settlement() {
+        let fixture = VaultFixture::new();
+        let root = fixture.0.join("context");
+        let docs = Arc::new(Documents::default());
+        let installing = AtomicBool::new(false);
+        let operation = Operation::new(docs.clone(), &installing).unwrap();
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (finish, wait_finish) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _operation = operation;
+            started.send(()).unwrap();
+            wait_finish
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            native_documents::context::write(
+                &root,
+                native_documents::context::ContextChange::Preferences(Default::default()),
+            )
+        });
+        wait_started
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(docs.close_must_wait());
+        assert!(docs.busy_for_install());
+        finish.send(()).unwrap();
+        assert_eq!(
+            worker.join().unwrap().status,
+            native_documents::context::WriteStatus::Saved
+        );
+        assert!(!docs.close_must_wait());
+        assert!(!docs.busy_for_install());
+        installing.store(true, Ordering::SeqCst);
+        assert!(Operation::new(docs.clone(), &installing).is_err());
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
+        // Both real command entrypoints invoke editor() before config resolution.
+        assert!(authorize("preview", false).is_err());
+        assert!(authorize("editor", true).is_err());
+        assert!(authorize("foreign", false).is_err());
+        assert!(authorize("editor", false).is_ok());
+    }
+
+    #[test]
+    fn context_payloads_are_closed_and_remember_requires_current_authorized_vault() {
+        let display = serde_json::json!({"mode":"source","theme":"dark","showComponentSource":false,"corePlugins":{"math":true,"react":true}});
+        for value in [
+            serde_json::json!({"action":"preferences","display":display,"path":"/outside"}),
+            serde_json::json!({"action":"remember","vaultId":"forged"}),
+            serde_json::json!({"action":"remember","vaultId":"forged","relativePath":null,"displayPath":"/outside"}),
+        ] {
+            assert!(serde_json::from_value::<DesktopContextInput>(value).is_err());
+        }
+        let docs = Documents::default();
+        let remember = |id: &str, path: Option<&str>| DesktopContextInput::Remember {
+            vault_id: id.into(),
+            relative_path: path.map(str::to_owned),
+        };
+        assert!(context_change(&docs, remember("forged", None)).is_err());
+        let first = VaultFixture::new();
+        let info = docs
+            .activate_vault(Some(first.selected()))
+            .unwrap()
+            .unwrap();
+        for path in ["../escape.mdx", "/absolute.mdx", ".git/file.mdx", "bad.txt"] {
+            assert!(context_change(&docs, remember(&info.vault_id, Some(path))).is_err());
+        }
+        let native_documents::context::ContextChange::Remember(hint) =
+            context_change(&docs, remember(&info.vault_id, Some("note.mdx"))).unwrap()
+        else {
+            panic!("remember expected")
+        };
+        assert_eq!(hint.display_path, info.display_path);
+        assert_eq!(hint.relative_path.as_deref(), Some("note.mdx"));
+        let second = VaultFixture::new();
+        docs.activate_vault(Some(second.selected())).unwrap();
+        assert!(context_change(&docs, remember(&info.vault_id, None)).is_err());
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
+    }
+
     #[test]
     fn vault_cancellation_changes_nothing_and_replacement_preserves_captured_scope_and_grants() {
         let first = VaultFixture::new();

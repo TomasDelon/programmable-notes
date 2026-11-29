@@ -1,5 +1,38 @@
 # Programmable Notes implementation status
 
+## Private display/context — checked source, installed gate pending
+
+The shared Settings and document modes now use validated native display preferences.
+A separate fixed private schema1 record stores preferences and passive last-vault/
+relative-path hints only. Bootstrap loads it after close negotiation and before
+first presentation. No vault/grant/session identity, source or history is stored.
+
+Restoration requires a fresh OS vault choice, complete current inventory and the
+existing guarded ordinary open. Missing or moved paths stay unopened; same-vault
+hints remain until a confirmed replacement choice. Newer search/navigation, mode,
+selection or application changes defeat stale restoration. Auxiliary writes
+coalesce and share physical close/update exclusion, without blocking Source
+typing or acknowledging document saves. Unsafe state is retained without repair.
+
+Native final suites passed 149 document tests with seven existing reported ignored
+cases and 43 backend tests without skips. Focused context controls passed 14,
+registration tooling passed eight, and 355 affected frontend tests across 18 files
+plus 17 hint probes passed. Genuine regressions cover queue admission/reentrancy,
+private-state cleanup races, stale/missing hints and public initial preferences.
+Four main-entry browser cases passed: Settings round-trip through a fresh synthetic
+entry, authorized Preview/Source restoration with exact history, newer search and
+a missing passive path. Fullcheck73039 passed formatting, lint, strict TypeScript,
+1,320 units across 109 files, 319 tooling controls without skips, 176 browser cases,
+nine Pages and four storage cases. The separate product witness passed 13 checks.
+All 2,078 captured inputs stayed unchanged through both runs; only three result
+documents changed afterward. An earlier full run failed two obsolete startup/
+capability fixtures; their explicit expectations were corrected, eight focused
+tests passed and review found no waiver. Required CI for this packet is pending.
+
+Ordinary atomic private-configuration replacement does not establish
+original-document CAS;
+installed restart, OS authorization and runtime command denial remain unproved.
+
 ## Bounded inventory paging — checked source, installed gate pending
 
 The active existing inventory command now advances a native-owned metadata sweep
@@ -36,16 +69,16 @@ focus, exact bytes, history and grants. Fullcheck55451 exited zero: formatting,
 lint, strict TypeScript, 1,290 unit tests across 106 files, 315 tooling controls
 with zero skips, 172 browser cases, nine Pages and four storage cases. The separate
 product-browser witness passed 13 checks. All 2,069 captured inputs stayed unchanged
-through both runs; only result documentation changed afterward. Fresh required CI
-and installed paging acceptance remain pending.
+through both runs; only result documentation changed afterward. Required CI46222062690 passed both check and native-check, including the six
+existing native failure-injection cases. Installed paging acceptance remains pending.
 
 Required CI46217466854 for the preceding updater head passed native-check but
 failed the strict browser flaky gate. The retained trace and controlled probe show
 Ctrl+K arriving during publicly pending Source input. Its positive focus test now
 waits for public input admission while preserving immediate typing, held creation
-callbacks and both focus assertions. Focused three-case checks passed; no production
+callbacks and both focus assertions. Focused three-case checks and fresh paging CI passed; no production
 shortcut timing or retry policy changed. This does not attribute every historical
-Ctrl+K observation. Fresh CI is required. Paging, restored context and A05/A06
+Ctrl+K observation. Restored context and A05/A06
 installed acceptance are not yet complete; no new installed result is claimed.
 
 ## Shared inactive updater — checked source, installed gate pending

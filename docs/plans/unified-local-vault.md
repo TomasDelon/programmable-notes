@@ -6,6 +6,39 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Phase5 display preferences and context — checked source, installed gate pending
+
+The shared Settings and document modes now use validated native display preferences.
+A separate fixed private schema1 record stores preferences and passive last-vault/
+relative-path hints only. Bootstrap loads it after close negotiation and before
+first presentation. No vault/grant/session identity, source or history is stored.
+
+Restoration requires a fresh OS vault choice, complete current inventory and the
+existing guarded ordinary open. Missing or moved paths stay unopened; same-vault
+hints remain until a confirmed replacement choice. Newer search/navigation, mode,
+selection or application changes defeat stale restoration. Auxiliary writes
+coalesce and share physical close/update exclusion, without blocking Source
+typing or acknowledging document saves. Unsafe state is retained without repair.
+
+Native final suites passed 149 document tests with seven existing reported ignored
+cases and 43 backend tests without skips. Focused context controls passed 14,
+registration tooling passed eight, and 355 affected frontend tests across 18 files
+plus 17 hint probes passed. Genuine regressions cover queue admission/reentrancy,
+private-state cleanup races, stale/missing hints and public initial preferences.
+Four main-entry browser cases passed: Settings round-trip through a fresh synthetic
+entry, authorized Preview/Source restoration with exact history, newer search and
+a missing passive path. Fullcheck73039 passed formatting, lint, strict TypeScript,
+1,320 units across 109 files, 319 tooling controls without skips, 176 browser cases,
+nine Pages and four storage cases. The separate product witness passed 13 checks.
+All 2,078 captured inputs stayed unchanged through both runs; only three result
+documents changed afterward. An earlier full run failed two obsolete startup/
+capability fixtures; their explicit expectations were corrected, eight focused
+tests passed and review found no waiver. Required CI for this packet is pending.
+
+Ordinary atomic private-configuration replacement does not establish
+original-document CAS;
+installed restart, OS authorization and runtime command denial remain unproved.
+
 ## Phase5 bounded inventory paging — checked source, installed gate pending
 
 The existing active native command and all callers now use start/continue/retire
@@ -22,7 +55,8 @@ new retention-failure-injection acceptance. Browser18existing pluscorrectednew
 later-pagefailure/retry checks passed. Finalfullcheck55451 exited0: formatting,
 lint, strictTS,1290units/106files,315tooling/0skips,172browser,9Pages and4D1.
 The separate product-browser witness passed13checks; all2069 captured inputs
-stayed unchanged through both runs. Fresh required CI remains pending. Earlier
+stayed unchanged through both runs. Required CI46222062690 passed check/native-check including six existing native
+injections. Installed paging remains pending. Earlier
 updater CI46217466854 native passed/check failed one strictflaky CtrlK case; its
 public-readiness test correction passedfocusedthreecases and requiresfreshCI.
 OS authentication, installed paging and remaining5.8–5.10 context/scale acceptance

@@ -44,6 +44,29 @@ actual native handlers or complete navigation denial. The about:blank exception
 and all original hostile-workload/IPC/filesystem/network gates remain; general
 native React stays disabled. See [ADR043](decisions/ADR-043-inline-native-browser-guards.md).
 
+## Private workspace context — source candidate, installed validation pending
+
+The fixed editor-only context commands store only display preferences and passive
+vault/path hints under the application's private configuration directory. Command
+arguments cannot choose its location. Remembering a path requires the current
+OS-authorized vault; native code derives the vault display label. Loaded hints
+cannot authorize a vault, grant or source read. Restore requires a new OS choice
+and complete current inventory before ordinary scoped opening.
+
+The closed schema is limited to 16 KiB. Missing reads create nothing. Observed
+corrupt, unsupported, oversized, insecure or redirected state is retained rather
+than repaired. Writes use private descriptors, a nonblocking application-store
+lock, exclusive staging, file sync and directory sync. Existing valid private
+configuration uses ordinary atomic last-writer replacement. A noncooperating
+same-UID substitution after the final check is outside that auxiliary guarantee;
+this does not establish original-document filesystem CAS. New-file publication
+uses no-overwrite creation. Preference failures never acknowledge source saving.
+
+Physical context operations participate in native close/update exclusion. Client
+transport rejection is not physical completion. Headless and synthetic browser
+controls do not establish actual registered-command, OS authorization, installed
+restart or preview-denial acceptance. Those gates remain separate and pending.
+
 ## New vault-service validation gate — 26 November 2026
 
 This section preserves the preactivation contract. The shared native workspace

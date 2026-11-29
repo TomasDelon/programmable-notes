@@ -68,6 +68,14 @@ settings, palette and document interaction. NativeProduct delegates source/histo
 to existing DocumentSessions/SourceSession and filesystem operations to the scoped
 NativeWorkspace; it adds neither a second document registry nor browser storage.
 
+Display preferences and passive last-vault/path hints belong to a separate fixed
+private application configuration record. They contain no reusable filesystem
+authority or document source/history. Bootstrap loads them after close negotiation
+and before the first presentation. Restoration requires a fresh OS vault choice,
+complete current inventory and the existing guarded document-open interaction.
+Auxiliary writes share application admission and physical close/update draining;
+they never acknowledge a document save.
+
 A synchronous trusted editor barrier precedes aggregate autosave/recovery draining
 and exact native close acknowledgement. Only validated cancellation can return to
 editing; unknown commit outcomes stay held. A permanent native fatal boundary

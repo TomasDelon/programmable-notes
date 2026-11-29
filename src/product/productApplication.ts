@@ -1,3 +1,8 @@
+import type {
+  DesktopContextRead,
+  DesktopContextInput,
+} from '../documents/context';
+import type { ProductPreferences } from './productPreferences';
 import type { RecoverySnapshot, RecoveryCatalog } from '../documents/recovery';
 import type { DocumentSessions } from '../application/documentSessions';
 import type {
@@ -69,6 +74,10 @@ export interface ProductUpdateState {
 }
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly context?: {
+    readonly warning: string | null;
+    readonly writable: boolean;
+  };
   readonly updates?: ProductUpdateState;
   readonly recovery?: ProductRecoveryState;
   readonly vaultLabel: string | null;
@@ -111,7 +120,8 @@ export interface ProductApplication {
   >;
   session(sessionId: string): SourceSession;
   loadedDocument(sessionId: string): LoadedProductDocument;
-  chooseVault(): Promise<void>;
+  chooseVault(): Promise<void | { restorePath(): string | null }>;
+  writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
   open(logicalPath: string): Promise<void>;
   create(logicalPath: string, initialSource: string): Promise<void>;
@@ -128,6 +138,11 @@ export interface ProductApplication {
 }
 /** Privileged host ports; never passed to authored document code. */
 export interface NativeProductServices {
+  readonly context?: {
+    readonly initial: DesktopContextRead;
+    readonly transportUncertain?: boolean;
+    write(input: DesktopContextInput): Promise<unknown>;
+  };
   readonly updates?: {
     check(): Promise<unknown>;
     install(id: string): Promise<unknown>;

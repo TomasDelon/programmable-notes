@@ -35,6 +35,21 @@ vi.mock('react-dom/client', async (importOriginal) => {
 let entryOwner: { fail(): void } | undefined;
 const epoch = 'a'.repeat(32);
 const idle = () => ({ version: 1, epoch, phase: 'idle', request: null });
+const missingContext = () => ({
+  status: 'missing',
+  context: {
+    schema: 1,
+    display: {
+      mode: 'source',
+      theme: 'dark',
+      showComponentSource: false,
+      corePlugins: { math: true, react: true },
+    },
+    lastVaultHint: null,
+  },
+  warning: null,
+  writable: true,
+});
 beforeEach(() => {
   vi.resetModules();
   vi.doUnmock('../../src/desktop/NativeProductEntry');
@@ -48,6 +63,7 @@ beforeEach(() => {
     )
       return idle();
     if (command === 'set_documents_dirty') return;
+    if (command === 'desktop_context_read') return missingContext();
     throw Error(`Unexpected native command: ${command}`);
   });
   document.body.innerHTML = '<div id="root"></div>';
@@ -116,6 +132,7 @@ it('selects native before /engine, suspends before acknowledgement and boots the
     if (command === 'enable_editor_close_guard') return held;
     if (command === 'editor_close_state') return idle();
     if (command === 'set_documents_dirty') return;
+    if (command === 'desktop_context_read') return missingContext();
     throw Error(`Unexpected native command: ${command}`);
   });
   await boot();
@@ -139,11 +156,20 @@ it('selects native before /engine, suspends before acknowledgement and boots the
     commands().filter((command) => command === 'enable_editor_close_guard'),
   ).toHaveLength(1);
   expect(
+    platform.invoke.mock.calls.filter(
+      ([command]) => command === 'desktop_context_read',
+    ),
+  ).toEqual([['desktop_context_read']]);
+  expect(commands().indexOf('desktop_context_read')).toBeGreaterThan(
+    commands().indexOf('enable_editor_close_guard'),
+  );
+  expect(
     commands().every((command) =>
       [
         'enable_editor_close_guard',
         'editor_close_state',
         'set_documents_dirty',
+        'desktop_context_read',
       ].includes(command),
     ),
   ).toBe(true);

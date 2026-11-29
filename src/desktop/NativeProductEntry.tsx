@@ -12,7 +12,10 @@ export function NativeProductEntry({
   return (
     <NotificationProvider>
       <Boundary>
-        <ProductRoot application={session.application} />
+        <ProductRoot
+          application={session.application}
+          services={session.services}
+        />
       </Boundary>
     </NotificationProvider>
   );

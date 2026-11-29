@@ -13,6 +13,8 @@
     "allow-open-notes-folder",
     "allow-choose-vault",
     "allow-vault-inventory",
+    "allow-desktop-context-read",
+    "allow-desktop-context-write",
     "allow-open-vault-sources",
     "allow-create-vault-source",
     "allow-save-document",
