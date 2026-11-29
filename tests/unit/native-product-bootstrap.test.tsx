@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import {
   act,
   cleanup,
@@ -111,7 +112,7 @@ function fixture() {
       },
     ),
   };
-  const owner = createNativeProductBootstrap(ports, closePorts);
+  const owner = createNativeProductBootstrap(inventoryPorts(ports), closePorts);
   return {
     ports,
     closePorts,

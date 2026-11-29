@@ -78,7 +78,9 @@ renderer adapter until the same-window input/containment gates pass. Missing
 file lifecycle, full inventory scaling, integrated React containment and configured
 update acceptance remain explicit gaps rather than alternative product surfaces.
 Read-only external/inventory observation, explicit Recovery-copy discovery and
-inactive updates use the same application owner; their source-bound validation
+inactive updates use the same application owner; bounded metadata sweeps use the
+existing inventory lane and command with no source-read or grant authority.
+Their source-bound validation
 and installed limits are recorded in [implementation status](IMPLEMENTATION_STATUS.md).
 
 ## Responsibilities

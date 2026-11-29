@@ -4,8 +4,10 @@ import type {
   nativeDocuments,
   NativeVaultInfo,
   NativeVaultInventory,
+  NativeVaultInventoryInput,
   NativeVaultRefusalCode,
 } from '../documents/native';
+import { MAX_INVENTORY_PAGES } from '../documents/inventoryProtocol';
 import type { SourceSession } from '../editor/sourceWitness';
 import { isSupportedSource } from '../sourceTypes';
 import type { NativeObservationPorts } from '../documents/nativeObservation';
@@ -83,26 +85,66 @@ function validPath(path: string): boolean {
       )
   );
 }
-function inventorySnapshot(
+const inventoryToken = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+function inventoryEnvelope(
   input: unknown,
   vaultId: string,
-): NativeVaultInventory {
+  sweepId: string | null,
+  sequence: number,
+) {
   const invalid = () => Error('Invalid native inventory response.');
   if (
-    !exactWireRecord(input, ['vaultId', 'entries']) ||
-    input.vaultId !== vaultId
+    exactWireRecord(input, ['status', 'vaultId', 'sweepId']) &&
+    (input.status === 'unstable' || input.status === 'retired') &&
+    input.vaultId === vaultId &&
+    inventoryToken(input.sweepId) &&
+    (sweepId === null || input.sweepId === sweepId)
+  )
+    return {
+      status: input.status,
+      sweepId: input.sweepId,
+      entries: undefined,
+      nextCursor: null,
+    };
+  if (
+    !exactWireRecord(input, [
+      'status',
+      'vaultId',
+      'sweepId',
+      'sequence',
+      'entries',
+      'nextCursor',
+    ]) ||
+    input.status !== 'page' ||
+    input.vaultId !== vaultId ||
+    !inventoryToken(input.sweepId) ||
+    (sweepId !== null && input.sweepId !== sweepId) ||
+    input.sequence !== sequence ||
+    (input.nextCursor !== null && !inventoryToken(input.nextCursor))
   )
     throw invalid();
-  const rows = input.entries;
+  return {
+    status: 'page' as const,
+    sweepId: input.sweepId,
+    entries: input.entries,
+    nextCursor: input.nextCursor,
+  };
+}
+function inventoryRows(
+  rows: unknown,
+  paths: Set<string>,
+): NativeVaultInventory['entries'] {
+  const invalid = () => Error('Invalid native inventory response.');
   if (
     !Array.isArray(rows) ||
     Object.getPrototypeOf(rows) !== Array.prototype ||
-    rows.length > 4096 ||
+    rows.length > 256 ||
+    paths.size + rows.length > 4096 ||
     Reflect.ownKeys(rows).length !== rows.length + 1
   )
     throw invalid();
   const entries: NativeVaultInventory['entries'] = [];
-  const paths = new Set<string>();
   for (let index = 0; index < rows.length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(rows, String(index));
     if (!descriptor || !('value' in descriptor)) throw invalid();
@@ -120,8 +162,13 @@ function inventorySnapshot(
     paths.add(entry.logicalPath);
     entries.push({ logicalPath: entry.logicalPath, bytes: entry.bytes });
   }
-  return { vaultId, entries };
+  return entries;
 }
+type InventorySweep = {
+  inventory?: NativeVaultInventory;
+  metadataFailed?: true;
+  metadataError?: unknown;
+};
 
 function documentSnapshot(input: NativeDocument): NativeDocument {
   const {
@@ -276,9 +323,128 @@ export function createNativeWorkspace(
       }
     });
   }
+  async function inventorySweep(
+    vaultId: string,
+    current: () => boolean,
+  ): Promise<InventorySweep> {
+    if (!current()) return {};
+    let sweepId: string | null = null;
+    const entries: NativeVaultInventory['entries'] = [];
+    const paths = new Set<string>(),
+      cursors = new Set<string>();
+    let request: NativeVaultInventoryInput = { action: 'start', vaultId };
+    let complete = false,
+      discarded = false,
+      metadataFailed = false;
+    let metadataError: unknown;
+    let transportFailed = false,
+      transportError: unknown;
+    let cleanupFailed = false;
+    async function invoke(input: NativeVaultInventoryInput) {
+      try {
+        return await vaultInventory(input);
+      } catch (reason) {
+        if (!transportFailed) {
+          transportFailed = true;
+          transportError = reason;
+        }
+        throw reason;
+      }
+    }
+    try {
+      for (let sequence = 0; sequence < MAX_INVENTORY_PAGES; sequence++) {
+        const envelope = inventoryEnvelope(
+          await invoke(request),
+          vaultId,
+          sweepId,
+          sequence,
+        );
+        sweepId = envelope.sweepId;
+        if (!current()) {
+          discarded = true;
+          break;
+        }
+        if (envelope.status !== 'page')
+          throw Error('Native inventory sweep is no longer stable.');
+        entries.push(...inventoryRows(envelope.entries, paths));
+        if (envelope.nextCursor === null) {
+          complete = true;
+          break;
+        }
+        if (cursors.has(envelope.nextCursor))
+          throw Error('Native inventory cursor was replayed.');
+        cursors.add(envelope.nextCursor);
+        request = {
+          action: 'continue',
+          vaultId,
+          sweepId,
+          cursor: envelope.nextCursor,
+        };
+      }
+      if (!complete && !discarded)
+        throw Error('Native inventory sweep exceeds page limit.');
+    } catch (reason) {
+      metadataFailed = true;
+      metadataError = reason;
+    } finally {
+      if (sweepId !== null && !complete) {
+        try {
+          const reply: unknown = await invoke({
+            action: 'retire',
+            vaultId,
+            sweepId,
+          });
+          if (
+            !exactWireRecord(reply, ['status', 'vaultId', 'sweepId']) ||
+            reply.status !== 'retired' ||
+            reply.vaultId !== vaultId ||
+            reply.sweepId !== sweepId
+          )
+            cleanupFailed = true;
+        } catch {
+          cleanupFailed = true;
+        }
+      }
+    }
+    // Raw RPC/retirement failures remain visible to privileged handoff even if
+    // retirement succeeds; logical metadata errors alone do not become source failures.
+    if (transportFailed) throw transportError;
+    if (cleanupFailed)
+      throw Error('Native inventory retirement could not be verified.');
+    if (metadataFailed) return { metadataFailed: true, metadataError };
+    if (!complete) return {};
+    // Preserve Rust's UTF-8 lexical path order independently of directory/page
+    // traversal order. Only the fully validated private accumulation is sorted.
+    const encoder = new TextEncoder();
+    const ordered = entries.map((entry) => ({
+      entry,
+      key: encoder.encode(entry.logicalPath),
+    }));
+    ordered.sort((left, right) => {
+      for (
+        let index = 0;
+        index < Math.min(left.key.length, right.key.length);
+        index++
+      ) {
+        const difference = left.key[index]! - right.key[index]!;
+        if (difference) return difference;
+      }
+      return (
+        left.key.length - right.key.length ||
+        (left.entry.logicalPath < right.entry.logicalPath
+          ? -1
+          : left.entry.logicalPath > right.entry.logicalPath
+            ? 1
+            : 0)
+      );
+    });
+    return {
+      inventory: { vaultId, entries: ordered.map(({ entry }) => entry) },
+    };
+  }
   function readInventory(
-    request: () => Promise<unknown> | undefined,
-  ): Promise<unknown> {
+    request: () => Promise<InventorySweep> | undefined,
+  ): Promise<InventorySweep | undefined> {
     const read = inventoryLane.then(request);
     inventoryOutcome = read;
     // Retiring a caller never releases this lane before its native IPC settles.
@@ -343,10 +509,14 @@ export function createNativeWorkspace(
           const result = await readInventory(() => {
             if (!currentInventoryDemand(demand)) return;
             demand.dispatched = true;
-            return vaultInventory(demand.vault.vaultId);
+            return inventorySweep(demand.vault.vaultId, () =>
+              currentInventoryDemand(demand),
+            );
           });
           if (currentInventoryDemand(demand)) {
-            inventory = inventorySnapshot(result, demand.vault.vaultId);
+            if (result?.metadataFailed) throw result.metadataError;
+            if (!result?.inventory) return;
+            inventory = result.inventory;
             inventoryStale = false;
             notify();
           }
@@ -482,15 +652,24 @@ export function createNativeWorkspace(
   }
   async function index(vaultId: string) {
     const scope = vault;
+    const generation = inventoryGeneration;
+    const current = () =>
+      scope !== null &&
+      vault === scope &&
+      scope.vaultId === vaultId &&
+      generation === inventoryGeneration;
     try {
-      const result = await readInventory(() => vaultInventory(vaultId));
-      if (!scope || vault !== scope || scope.vaultId !== vaultId)
-        throw Error('Invalid native inventory response.');
-      inventory = inventorySnapshot(result, vaultId);
+      const result = await readInventory(() =>
+        inventorySweep(vaultId, current),
+      );
+      if (!current()) throw Error('Native inventory scope retired.');
+      if (result?.metadataFailed) throw result.metadataError;
+      if (!result?.inventory) throw Error('Invalid native inventory response.');
+      inventory = result.inventory;
       inventoryStale = false;
       notify();
     } catch (reason) {
-      if (scope && vault === scope && scope.vaultId === vaultId) {
+      if (current()) {
         inventoryStale = true;
         notify();
       }

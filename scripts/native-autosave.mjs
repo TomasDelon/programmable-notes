@@ -481,7 +481,11 @@ try {
         vaultId: 'fixture-vault',
         displayPath: 'Synthetic fixture',
       }),
-      vaultInventory: async (vaultId) => ({
+      vaultInventory: async ({ vaultId }) => ({
+        status: 'page',
+        sweepId: 'a'.repeat(32),
+        sequence: 0,
+        nextCursor: null,
         vaultId,
         entries: [{ logicalPath: 'note.mdx', bytes: (await stat(note)).size }],
       }),

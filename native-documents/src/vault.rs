@@ -8,12 +8,12 @@ use crate::{
 use std::{
     collections::HashSet,
     ffi::{CStr, CString, OsStr, OsString},
-    fs::{File, OpenOptions},
+    fs::{File, OpenOptions, ReadDir},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::{
             ffi::{OsStrExt, OsStringExt},
-            fs::OpenOptionsExt,
+            fs::{MetadataExt, OpenOptionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -197,6 +197,261 @@ impl Walk {
         Ok(())
     }
 }
+/// Fixed work and reply-row bounds for one metadata page.
+pub const INVENTORY_PAGE_WORK: usize = 256;
+// E <=4096 entries, D <=E+1 directories. Walking charges check+next for each
+// entry/EOF and classify for each entry, plus one root-frame initialization:
+// 3E+2D+1 <=5E+3. Final verification charges
+// root clone + at most16 component opens + stamp check per directory:18D.
+// No per-page ancestor rescan is hidden in these counts. At most94229 work units
+// need369 pages; one completion margin gives370.
+pub const MAX_INVENTORY_PAGES: usize = 370;
+
+#[derive(Clone, PartialEq, Eq)]
+struct DirectoryStamp {
+    dev: u64,
+    ino: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+impl DirectoryStamp {
+    fn read(directory: &File) -> Result<Self, Error> {
+        let metadata = directory.metadata()?;
+        if !metadata.is_dir() {
+            return Err(Error::Conflict);
+        }
+        Ok(Self {
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        })
+    }
+    fn check(&self, directory: &File) -> Result<(), Error> {
+        if *self != Self::read(directory)? {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+}
+struct InventoryFrame {
+    directory: File,
+    stream: ReadDir,
+    relative: PathBuf,
+    depth: usize,
+    stamp: DirectoryStamp,
+    check_next: bool,
+}
+impl InventoryFrame {
+    fn new(directory: File, relative: PathBuf, depth: usize) -> Result<Self, Error> {
+        let stamp = DirectoryStamp::read(&directory)?;
+        // read_dir opens an independent stream on this still-owned descriptor.
+        // dup/try_clone must not be used as the iterator: their seek offsets share.
+        let stream = std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))?;
+        stamp.check(&directory)?;
+        Ok(Self {
+            directory,
+            stream,
+            relative,
+            depth,
+            stamp,
+            check_next: true,
+        })
+    }
+}
+struct VerifiedDirectory {
+    relative: PathBuf,
+    stamp: DirectoryStamp,
+}
+struct DirectoryVerification {
+    directory: File,
+    components: std::vec::IntoIter<OsString>,
+}
+/// An observational metadata walk. It never opens a source payload or file grant.
+/// A completed sweep is not an atomic snapshot against arbitrary concurrent writers.
+pub struct InventorySweep {
+    root: File,
+    initialized: bool,
+    stack: Vec<InventoryFrame>,
+    pending: Option<OsString>,
+    directories: Vec<VerifiedDirectory>,
+    verification: Option<DirectoryVerification>,
+    verified: usize,
+    visited: usize,
+    pages: usize,
+    finished: bool,
+    failed: bool,
+}
+pub struct InventoryPage {
+    pub entries: Vec<InventoryEntry>,
+    pub complete: bool,
+    /// Charged native steps; includes frame checks, EOF and final path verification.
+    pub work: usize,
+    pub visited: usize,
+}
+impl InventorySweep {
+    fn new(directory: &File) -> Result<Self, Error> {
+        let root = directory.try_clone()?;
+        Ok(Self {
+            root,
+            initialized: false,
+            stack: Vec::new(),
+            pending: None,
+            directories: Vec::new(),
+            verification: None,
+            verified: 0,
+            visited: 0,
+            pages: 0,
+            finished: false,
+            failed: false,
+        })
+    }
+    pub fn advance(&mut self) -> Result<InventoryPage, Error> {
+        if self.finished || self.failed || self.pages >= MAX_INVENTORY_PAGES {
+            return Err(Error::Rejected("Inventory sweep is no longer active"));
+        }
+        let result = self.advance_page();
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+    fn advance_page(&mut self) -> Result<InventoryPage, Error> {
+        let mut entries = Vec::new();
+        let mut work = 0;
+        while work < INVENTORY_PAGE_WORK {
+            if !self.initialized {
+                work += 1;
+                let frame = InventoryFrame::new(self.root.try_clone()?, PathBuf::new(), 0)?;
+                self.directories.push(VerifiedDirectory {
+                    relative: PathBuf::new(),
+                    stamp: frame.stamp.clone(),
+                });
+                self.stack.push(frame);
+                self.initialized = true;
+            } else if let Some(name) = self.pending.take() {
+                work += 1;
+                let frame = self
+                    .stack
+                    .last()
+                    .expect("Pending entry retains its parent frame");
+                let relative = frame.relative.join(&name);
+                if relative.as_os_str().as_bytes().len() > MAX_RELATIVE_BYTES {
+                    return Err(Error::Rejected(
+                        "Folder relative path exceeds 4096 byte limit",
+                    ));
+                }
+                let pinned = open_at(&frame.directory, &name, libc::O_PATH)?;
+                let metadata = pinned.metadata()?;
+                if metadata.is_dir() {
+                    if EXCLUDED_DIRECTORIES
+                        .iter()
+                        .any(|skip| name == OsStr::new(skip))
+                    {
+                        continue;
+                    }
+                    if frame.depth >= MAX_DEPTH {
+                        return Err(Error::Rejected("Folder exceeds 16 directory depth limit"));
+                    }
+                    let child = OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+                        .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))?;
+                    let child = InventoryFrame::new(child, relative, frame.depth + 1)?;
+                    self.directories.push(VerifiedDirectory {
+                        relative: child.relative.clone(),
+                        stamp: child.stamp.clone(),
+                    });
+                    self.stack.push(child);
+                } else if metadata.is_file() {
+                    if !relative
+                        .extension()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(crate::supported_source_extension)
+                    {
+                        continue;
+                    }
+                    let logical_path = relative
+                        .to_str()
+                        .ok_or(Error::Rejected("Folder source paths must be UTF-8"))?;
+                    validate_source_path(logical_path)?;
+                    entries.push(InventoryEntry {
+                        logical_path: logical_path.to_owned(),
+                        bytes: metadata.len(),
+                    });
+                } else {
+                    return Err(Error::Rejected(
+                        "Folder contains a symbolic link or special file",
+                    ));
+                }
+            } else if let Some(frame) = self.stack.last_mut() {
+                work += 1;
+                if frame.check_next {
+                    frame.stamp.check(&frame.directory)?;
+                    frame.check_next = false;
+                } else {
+                    frame.check_next = true;
+                    match frame.stream.next() {
+                        Some(entry) => {
+                            let name = entry?.file_name();
+                            self.visited += 1;
+                            if self.visited > MAX_ENTRIES {
+                                return Err(Error::Rejected("Folder exceeds 4096 entry limit"));
+                            }
+                            self.pending = Some(name);
+                        }
+                        None => {
+                            self.stack.pop();
+                        }
+                    }
+                }
+            } else if self.verified < self.directories.len() {
+                work += 1;
+                if let Some(verification) = self.verification.as_mut() {
+                    if let Some(name) = verification.components.next() {
+                        // Rewalk from the retained root, never from its mutable display label.
+                        verification.directory = open_at(
+                            &verification.directory,
+                            &name,
+                            libc::O_RDONLY | libc::O_DIRECTORY,
+                        )
+                        .map_err(|_| Error::Conflict)?;
+                    } else {
+                        self.directories[self.verified]
+                            .stamp
+                            .check(&verification.directory)?;
+                        self.verification = None;
+                        self.verified += 1;
+                    }
+                } else {
+                    let components = self.directories[self.verified]
+                        .relative
+                        .components()
+                        .map(|part| part.as_os_str().to_owned())
+                        .collect::<Vec<_>>()
+                        .into_iter();
+                    self.verification = Some(DirectoryVerification {
+                        directory: self.root.try_clone()?,
+                        components,
+                    });
+                }
+            } else {
+                break;
+            }
+        }
+        self.pages += 1;
+        self.finished = self.stack.is_empty()
+            && self.pending.is_none()
+            && self.verified == self.directories.len();
+        Ok(InventoryPage {
+            entries,
+            complete: self.finished,
+            work,
+            visited: self.visited,
+        })
+    }
+}
+
 fn select_root(root: &Path) -> Result<File, Error> {
     if !root.is_absolute()
         || root
@@ -238,15 +493,20 @@ impl Vault {
 
     /// Metadata is observational, not an atomic snapshot or authority to open/write a path.
     /// Only the root descriptor is retained; source payloads and file grants are not opened.
+    pub fn begin_inventory(&self) -> Result<InventorySweep, Error> {
+        InventorySweep::new(&self.directory)
+    }
     pub fn inventory(&self) -> Result<Vec<InventoryEntry>, Error> {
+        let mut sweep = self.begin_inventory()?;
         let mut entries = Vec::new();
-        self.visit(&mut |entry| {
-            entries.push(InventoryEntry {
-                logical_path: entry.logical_path.to_owned(),
-                bytes: entry.bytes,
-            });
-            Ok(())
-        })?;
+        loop {
+            let page = sweep.advance()?;
+            entries.extend(page.entries);
+            if page.complete {
+                break;
+            }
+        }
+        entries.sort_by(|a, b| a.logical_path.cmp(&b.logical_path));
         Ok(entries)
     }
 

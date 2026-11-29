@@ -59,6 +59,8 @@ type NativeFixture = {
   holdRecoveryRead?: boolean;
   holdRecoveryAppend?: boolean;
   failSaves?: boolean;
+  holdInventoryContinuation?: boolean;
+  failInventoryContinuation?: boolean;
   holdSaves?: boolean;
   publishedRecovery: number;
   holdRecoveryList?: boolean;
@@ -129,6 +131,7 @@ async function nativeEntry(page: Page) {
         __releaseRecoveryList?: () => void;
         __releaseUpdateInstall?: () => void;
         __releaseSave?: () => void;
+        __releaseInventoryContinuation?: () => void;
         __TAURI_INTERNALS__: {
           invoke(
             command: string,
@@ -140,6 +143,19 @@ async function nativeEntry(page: Page) {
         if (Object.keys(args).sort().join(',') !== expected.sort().join(','))
           throw Error('Unexpected native arguments');
       };
+      let inventoryToken = 0;
+      const nextInventoryToken = () =>
+        (++inventoryToken).toString(16).padStart(32, '0');
+      const inventoryOwned = new Set<string>();
+      const inventorySweeps = new Map<
+        string,
+        {
+          entries: { logicalPath: string; bytes: number }[];
+          offset: number;
+          sequence: number;
+          cursor: string;
+        }
+      >();
       host.isTauri = true;
       host.__nativeFixture = fixture;
       Object.defineProperty(indexedDB, 'open', {
@@ -215,17 +231,81 @@ async function nativeEntry(page: Page) {
             return { vaultId, displayPath: '/synthetic/Notes' };
           }
           if (command === 'vault_inventory') {
-            keys(args, ['vaultId']);
-            if (!authorized || args.vaultId !== vaultId)
+            keys(args, ['input']);
+            const input = args.input as Record<string, unknown>;
+            if (!authorized || !input || input.vaultId !== vaultId)
               throw Error('Vault not authorized');
+            if (input.action === 'retire') {
+              keys(input, ['action', 'vaultId', 'sweepId']);
+              if (
+                typeof input.sweepId !== 'string' ||
+                !inventoryOwned.has(input.sweepId)
+              )
+                throw Error('Foreign inventory sweep');
+              inventorySweeps.delete(input.sweepId);
+              return { status: 'retired', vaultId, sweepId: input.sweepId };
+            }
+            if (input.action === 'continue') {
+              keys(input, ['action', 'vaultId', 'sweepId', 'cursor']);
+              const sweepId = input.sweepId as string;
+              const capture = inventorySweeps.get(sweepId);
+              if (!capture || capture.cursor !== input.cursor)
+                throw Error('Foreign inventory cursor');
+              // Consume the cursor before a held or rejected reply; retries must start a new sweep.
+              capture.cursor = '';
+              if (fixture.holdInventoryContinuation)
+                await new Promise<void>((resolve) => {
+                  host.__releaseInventoryContinuation = resolve;
+                });
+              if (fixture.failInventoryContinuation)
+                throw Error('Synthetic later inventory page failed');
+              const entries = capture.entries.slice(
+                capture.offset,
+                capture.offset + 256,
+              );
+              capture.offset += entries.length;
+              const nextCursor =
+                capture.offset < capture.entries.length
+                  ? nextInventoryToken()
+                  : null;
+              if (nextCursor) capture.cursor = nextCursor;
+              else inventorySweeps.delete(sweepId);
+              return {
+                status: 'page',
+                vaultId,
+                sweepId,
+                sequence: ++capture.sequence,
+                entries,
+                nextCursor,
+              };
+            }
+            keys(input, ['action', 'vaultId']);
+            if (input.action !== 'start')
+              throw Error('Unexpected inventory action');
+            const sweepId = nextInventoryToken();
+            inventoryOwned.add(sweepId);
+            const entries = Object.entries(fixture.files).map(
+              ([logicalPath, text]) => ({
+                logicalPath,
+                bytes: new TextEncoder().encode(text).length,
+              }),
+            );
+            const nextCursor =
+              entries.length > 256 ? nextInventoryToken() : null;
+            if (nextCursor)
+              inventorySweeps.set(sweepId, {
+                entries,
+                offset: 256,
+                sequence: 0,
+                cursor: nextCursor,
+              });
             return {
+              status: 'page',
               vaultId,
-              entries: Object.entries(fixture.files).map(
-                ([logicalPath, text]) => ({
-                  logicalPath,
-                  bytes: new TextEncoder().encode(text).length,
-                }),
-              ),
+              sweepId,
+              sequence: 0,
+              entries: entries.slice(0, 256),
+              nextCursor,
             };
           }
           if (command === 'open_vault_sources') {
@@ -1600,18 +1680,77 @@ test('automatically refreshes unopened vault paths without disturbing focused so
   const owningEditor = await editor.elementHandle();
   const baseline = await fixture(page);
   const paths = page.locator('#notes-navigation');
+  const freshness = paths.getByRole('status', {
+    name: 'Navigation freshness',
+    includeHidden: true,
+  });
   await expect(paths).toHaveAttribute('aria-hidden', 'true');
   await expect(
     paths.locator('button[aria-label="Open other.mdx"]'),
   ).toHaveCount(1);
 
+  // Later-page failure must retain the last complete list while the editor keeps ownership.
+  await page.evaluate(() => {
+    const state = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture;
+    state.holdInventoryContinuation = true;
+    state.failInventoryContinuation = true;
+    state.files['independent.mdx'] = '# Independent\r\n';
+    for (let index = 0; index < 258; index++)
+      state.files[`unopened/note-${index}.mdx`] = '# Unopened\r\n';
+  });
+  await expect
+    .poll(async () =>
+      (await fixture(page)).commands.some(
+        ({ command, args }) =>
+          command === 'vault_inventory' &&
+          (args.input as { action?: string })?.action === 'continue',
+      ),
+    )
+    .toBe(true);
+  await expect(
+    paths.locator('button[aria-label="Open independent.mdx"]'),
+  ).toHaveCount(0);
+  await expect(
+    paths.locator('button[aria-label="Open other.mdx"]'),
+  ).toHaveCount(1);
+  await expect(editor).toBeFocused();
+  expect(
+    await owningEditor!.evaluate(
+      (node) => node === document.querySelector('[aria-label="MDX source"]'),
+    ),
+  ).toBe(true);
+  await page.evaluate(() => {
+    const host = window as unknown as {
+      __nativeFixture: NativeFixture;
+      __releaseInventoryContinuation?: () => void;
+    };
+    host.__nativeFixture.holdInventoryContinuation = false;
+    host.__releaseInventoryContinuation?.();
+  });
+  // Navigation stays hidden while Source keeps focus, including its freshness status.
+  await expect(freshness).toHaveText(
+    'Files may be out of date. Refresh to retry.',
+  );
+  await expect(
+    paths.locator('button[aria-label="Open independent.mdx"]'),
+  ).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  expect(await editor.locator('.cm-line').allTextContents()).toEqual(
+    edited.replaceAll('\r\n', '\n').split('\n'),
+  );
+  expect((await fixture(page)).files['math/note.mdx']).toBe(edited);
   await page.evaluate(() => {
     (
       window as unknown as { __nativeFixture: NativeFixture }
-    ).__nativeFixture.files['independent.mdx'] = '# Independent\r\n';
+    ).__nativeFixture.failInventoryContinuation = false;
   });
   await expect(
     paths.locator('button[aria-label="Open independent.mdx"]'),
+  ).toHaveCount(1);
+  await expect(freshness).toHaveCount(0);
+  await expect(
+    paths.locator('button[aria-label="Open unopened/note-257.mdx"]'),
   ).toHaveCount(1);
   await page.evaluate(() => {
     const files = (window as unknown as { __nativeFixture: NativeFixture })

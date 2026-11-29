@@ -33,11 +33,61 @@ pub struct VaultInfo {
     vault_id: String,
     display_path: String,
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VaultInventory {
-    vault_id: String,
-    entries: Vec<native_documents::InventoryEntry>,
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum VaultInventoryInput {
+    Start {
+        vault_id: String,
+    },
+    Continue {
+        vault_id: String,
+        sweep_id: String,
+        cursor: String,
+    },
+    Retire {
+        vault_id: String,
+        sweep_id: String,
+    },
+}
+impl VaultInventoryInput {
+    fn vault_id(&self) -> &str {
+        match self {
+            Self::Start { vault_id }
+            | Self::Continue { vault_id, .. }
+            | Self::Retire { vault_id, .. } => vault_id,
+        }
+    }
+    fn is_retire(&self) -> bool {
+        matches!(self, Self::Retire { .. })
+    }
+}
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+pub enum VaultInventoryReply {
+    Page {
+        vault_id: String,
+        sweep_id: String,
+        sequence: usize,
+        entries: Vec<native_documents::InventoryEntry>,
+        next_cursor: Option<String>,
+    },
+    Unstable {
+        vault_id: String,
+        sweep_id: String,
+    },
+    Retired {
+        vault_id: String,
+        sweep_id: String,
+    },
 }
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -126,6 +176,240 @@ fn vault_created_outcome(
 struct VaultSession {
     info: VaultInfo,
     vault: native_documents::Vault,
+    inventory: Mutex<InventorySlot>,
+    replaced: AtomicBool,
+}
+#[cfg(target_os = "linux")]
+const INVENTORY_IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+#[cfg(target_os = "linux")]
+struct ActiveInventory {
+    id: String,
+    cursor: String,
+    sequence: usize,
+    deadline: std::time::Instant,
+    sweep: native_documents::InventorySweep,
+}
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct InventorySlot {
+    active: Option<ActiveInventory>,
+    known_retired: Option<String>,
+    // Retain the actual Source object: destroy is idempotent and never targets a recycled ID.
+    timer: Option<(String, webkit2gtk::glib::Source)>,
+}
+#[cfg(target_os = "linux")]
+impl InventorySlot {
+    fn finish(&mut self) {
+        if let Some(active) = self.active.take() {
+            self.known_retired = Some(active.id);
+        }
+        if let Some((_, source)) = self.timer.take() {
+            source.destroy();
+        }
+    }
+    fn finish_id(&mut self, id: String) {
+        self.known_retired = Some(id);
+        self.finish();
+    }
+}
+#[cfg(target_os = "linux")]
+impl Drop for InventorySlot {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+#[cfg(target_os = "linux")]
+fn inventory_token(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+#[cfg(target_os = "linux")]
+impl VaultSession {
+    fn expire_inventory(&self, sweep_id: &str, now: std::time::Instant) -> bool {
+        let Ok(mut slot) = self.inventory.try_lock() else {
+            return false;
+        };
+        // The same sweep can have a newly renewed deadline. Never act on an old
+        // callback's expectation; inspect generation AND current deadline under one lock.
+        if slot.timer.as_ref().map(|(id, _)| id.as_str()) != Some(sweep_id)
+            || !slot
+                .active
+                .as_ref()
+                .is_some_and(|active| active.id == sweep_id && now >= active.deadline)
+        {
+            return false;
+        }
+        slot.finish();
+        true
+    }
+    fn arm_inventory_expiry(self: &Arc<Self>, slot: &mut InventorySlot, sweep_id: &str) {
+        if slot.timer.as_ref().is_some_and(|(id, _)| id == sweep_id) {
+            return;
+        }
+        if let Some((_, source)) = slot.timer.take() {
+            source.destroy();
+        }
+        let source = self.inventory_expiry_source(sweep_id, std::time::Duration::from_secs(1));
+        source.attach(Some(&webkit2gtk::glib::MainContext::default()));
+        slot.timer = Some((sweep_id.to_owned(), source));
+    }
+    fn inventory_expiry_source(
+        self: &Arc<Self>,
+        sweep_id: &str,
+        interval: std::time::Duration,
+    ) -> webkit2gtk::glib::Source {
+        let weak = Arc::downgrade(self);
+        let generation = sweep_id.to_owned();
+        webkit2gtk::glib::source::timeout_source_new(
+            interval,
+            Some("programmable-notes-inventory-expiry"),
+            webkit2gtk::glib::Priority::DEFAULT,
+            move || {
+                use webkit2gtk::glib::ControlFlow;
+                let Some(session) = weak.upgrade() else {
+                    return ControlFlow::Break;
+                };
+                if session.expire_inventory(&generation, std::time::Instant::now()) {
+                    return ControlFlow::Break;
+                }
+                let Ok(slot) = session.inventory.try_lock() else {
+                    return ControlFlow::Continue;
+                };
+                if slot.timer.as_ref().is_some_and(|(id, _)| id == &generation)
+                    && slot
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| active.id == generation)
+                {
+                    ControlFlow::Continue
+                } else {
+                    ControlFlow::Break
+                }
+            },
+        )
+    }
+    fn handle_inventory(
+        self: &Arc<Self>,
+        input: VaultInventoryInput,
+        now: std::time::Instant,
+    ) -> Result<VaultInventoryReply, String> {
+        if self.replaced.load(Ordering::SeqCst) || input.vault_id() != self.info.vault_id {
+            return Err("Unknown or replaced vault inventory scope.".into());
+        }
+        let mut slot = self
+            .inventory
+            .lock()
+            .map_err(|_| "Vault inventory state unavailable.")?;
+        if self.replaced.load(Ordering::SeqCst) {
+            slot.finish();
+            return Err("Vault inventory scope was replaced.".into());
+        }
+        let mut active = match input {
+            VaultInventoryInput::Retire { sweep_id, .. } => {
+                if !inventory_token(&sweep_id) {
+                    return Err("Invalid inventory sweep identity.".into());
+                }
+                if slot
+                    .active
+                    .as_ref()
+                    .is_some_and(|active| active.id == sweep_id)
+                {
+                    slot.finish();
+                } else if slot.known_retired.as_ref() != Some(&sweep_id) {
+                    return Err("Unknown inventory sweep identity.".into());
+                }
+                return Ok(VaultInventoryReply::Retired {
+                    vault_id: self.info.vault_id.clone(),
+                    sweep_id,
+                });
+            }
+            VaultInventoryInput::Start { .. } => {
+                slot.finish();
+                let id = native_documents::new_vault_session_token()
+                    .map_err(|error| error.to_string())?;
+                let sweep = self
+                    .vault
+                    .begin_inventory()
+                    .map_err(|error| error.to_string())?;
+                ActiveInventory {
+                    id,
+                    cursor: String::new(),
+                    sequence: 0,
+                    deadline: now + INVENTORY_IDLE_TTL,
+                    sweep,
+                }
+            }
+            VaultInventoryInput::Continue {
+                sweep_id, cursor, ..
+            } => {
+                if !inventory_token(&sweep_id)
+                    || !inventory_token(&cursor)
+                    || !slot
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| active.id == sweep_id && active.cursor == cursor)
+                {
+                    return Err("Unknown, replayed or retired inventory continuation.".into());
+                }
+                if slot.active.as_ref().unwrap().deadline <= now {
+                    slot.finish();
+                    return Ok(VaultInventoryReply::Unstable {
+                        vault_id: self.info.vault_id.clone(),
+                        sweep_id,
+                    });
+                }
+                slot.active.take().unwrap()
+            }
+        };
+        let result = active.sweep.advance();
+        if self.replaced.load(Ordering::SeqCst) {
+            slot.finish_id(active.id);
+            return Err("Vault inventory scope was replaced.".into());
+        }
+        let page = match result {
+            Ok(page) => page,
+            Err(native_documents::Error::Conflict) => {
+                slot.finish_id(active.id.clone());
+                return Ok(VaultInventoryReply::Unstable {
+                    vault_id: self.info.vault_id.clone(),
+                    sweep_id: active.id,
+                });
+            }
+            Err(error) => {
+                slot.finish_id(active.id);
+                return Err(error.to_string());
+            }
+        };
+        let sweep_id = active.id.clone();
+        let sequence = active.sequence;
+        let next_cursor = if page.complete {
+            slot.finish_id(active.id);
+            None
+        } else {
+            let cursor = match native_documents::new_vault_session_token() {
+                Ok(cursor) => cursor,
+                Err(error) => {
+                    slot.finish_id(active.id);
+                    return Err(error.to_string());
+                }
+            };
+            active.cursor = cursor.clone();
+            active.sequence += 1;
+            active.deadline = now + INVENTORY_IDLE_TTL;
+            slot.active = Some(active);
+            self.arm_inventory_expiry(&mut slot, &sweep_id);
+            Some(cursor)
+        };
+        Ok(VaultInventoryReply::Page {
+            vault_id: self.info.vault_id.clone(),
+            sweep_id,
+            sequence,
+            entries: page.entries,
+            next_cursor,
+        })
+    }
 }
 impl Documents {
     #[cfg(target_os = "linux")]
@@ -141,11 +425,19 @@ impl Documents {
                 .map_err(|error| error.to_string())?,
             display_path,
         };
-        *self.vault.lock().map_err(|_| "Vault session unavailable")? =
-            Some(Arc::new(VaultSession {
-                info: info.clone(),
-                vault,
-            }));
+        let mut current = self.vault.lock().map_err(|_| "Vault session unavailable")?;
+        if let Some(previous) = current.as_ref() {
+            previous.replaced.store(true, Ordering::SeqCst);
+            if let Ok(mut slot) = previous.inventory.lock() {
+                slot.finish();
+            }
+        }
+        *current = Some(Arc::new(VaultSession {
+            info: info.clone(),
+            vault,
+            inventory: Mutex::default(),
+            replaced: AtomicBool::new(false),
+        }));
         Ok(Some(info))
     }
     #[cfg(target_os = "linux")]
@@ -297,27 +589,28 @@ pub async fn vault_inventory(
     app: AppHandle,
     window: WebviewWindow,
     host: tauri::State<'_, Host>,
-    vault_id: String,
-) -> Result<VaultInventory, String> {
+    input: VaultInventoryInput,
+) -> Result<VaultInventoryReply, String> {
+    // Correctly shaped child/foreign-window requests fail authorization first.
     let docs = editor(&app, &window, &host)?;
-    let operation = operation(&app, docs.clone())?;
+    // Retirement drops only already-owned cursor resources. It needs no new
+    // filesystem operation and remains available during close/update exclusion.
+    let operation = if input.is_retire() {
+        None
+    } else {
+        Some(operation(&app, docs.clone())?)
+    };
     #[cfg(target_os = "linux")]
-    let captured = docs.capture_vault(&vault_id)?;
+    let captured = docs.capture_vault(input.vault_id())?;
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         #[cfg(target_os = "linux")]
         {
-            Ok(VaultInventory {
-                vault_id: captured.info.vault_id.clone(),
-                entries: captured
-                    .vault
-                    .inventory()
-                    .map_err(|error| error.to_string())?,
-            })
+            captured.handle_inventory(input, std::time::Instant::now())
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (docs, vault_id);
+            let _ = (docs, input);
             Err("Native vaults currently require Linux".into())
         }
     })
@@ -1466,5 +1759,289 @@ mod tests {
             docs.dirty.load(Ordering::SeqCst),
             "Dirty confirmation remains required"
         );
+    }
+    fn inventory_request(input: serde_json::Value) -> VaultInventoryInput {
+        serde_json::from_value(input).unwrap()
+    }
+    fn inventory_page(
+        session: &Arc<VaultSession>,
+        input: serde_json::Value,
+        now: std::time::Instant,
+    ) -> serde_json::Value {
+        serde_json::to_value(
+            session
+                .handle_inventory(inventory_request(input), now)
+                .unwrap(),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn inventory_pages_rotate_cursors_reject_replay_and_retire_idempotently() {
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "payload").unwrap();
+        }
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let now = std::time::Instant::now();
+        let first = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            now,
+        );
+        assert_eq!(first["sequence"], 0);
+        assert!(first["entries"].as_array().unwrap().len() <= 256);
+        let sid = first["sweepId"].as_str().unwrap();
+        let cursor = first["nextCursor"].as_str().unwrap();
+        let next = inventory_page(
+            &session,
+            serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":sid,"cursor":cursor}),
+            now,
+        );
+        assert_eq!(next["sequence"], 1);
+        assert_ne!(next["nextCursor"], first["nextCursor"]);
+        assert!(session.handle_inventory(inventory_request(serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":sid,"cursor":cursor})), now).is_err());
+        for _ in 0..2 {
+            let retired = inventory_page(
+                &session,
+                serde_json::json!({"action":"retire","vaultId":info.vault_id,"sweepId":sid}),
+                now,
+            );
+            assert_eq!(
+                retired,
+                serde_json::json!({"status":"retired","vaultId":info.vault_id,"sweepId":sid})
+            );
+        }
+        assert!(session.inventory.lock().unwrap().active.is_none());
+    }
+    #[test]
+    fn inventory_expiry_checks_current_deadline_and_generation_and_releases_streams() {
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "x").unwrap();
+        }
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let now = std::time::Instant::now();
+        let first = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            now,
+        );
+        let sid = first["sweepId"].as_str().unwrap();
+        let _next = inventory_page(
+            &session,
+            serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":sid,"cursor":first["nextCursor"]}),
+            now + std::time::Duration::from_secs(10),
+        );
+        assert!(!session.expire_inventory(sid, now + INVENTORY_IDLE_TTL));
+        assert!(session.inventory.lock().unwrap().active.is_some());
+        let second = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            now + std::time::Duration::from_secs(11),
+        );
+        assert!(!session.expire_inventory(sid, now + std::time::Duration::from_secs(100)));
+        assert!(session.inventory.lock().unwrap().active.is_some());
+        assert!(session.expire_inventory(
+            second["sweepId"].as_str().unwrap(),
+            now + std::time::Duration::from_secs(100)
+        ));
+        let slot = session.inventory.lock().unwrap();
+        assert!(slot.active.is_none());
+        assert!(slot.timer.is_none());
+    }
+    #[test]
+    fn inventory_input_is_closed_and_replacement_retires_the_old_capture() {
+        for bad in [
+            serde_json::json!({"action":"start","vaultId":"known","path":"/etc"}),
+            serde_json::json!({"action":"continue","vaultId":"known","sweepId":"id"}),
+            serde_json::json!({"action":"retire","vaultId":"known","sweepId":"id","cursor":"extra"}),
+        ] {
+            assert!(serde_json::from_value::<VaultInventoryInput>(bad).is_err());
+        }
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "x").unwrap();
+        }
+        let replacement = VaultFixture::new();
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let old = docs.capture_vault(&info.vault_id).unwrap();
+        let first = inventory_page(
+            &old,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            std::time::Instant::now(),
+        );
+        docs.activate_vault(Some(replacement.selected())).unwrap();
+        assert!(old.inventory.lock().unwrap().active.is_none());
+        assert!(old.handle_inventory(inventory_request(serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":first["sweepId"],"cursor":first["nextCursor"]})), std::time::Instant::now()).is_err());
+    }
+    fn inventory_fds(root: &std::path::Path) -> usize {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .filter(|path| path.starts_with(root))
+            .count()
+    }
+    #[test]
+    fn inventory_real_timer_callback_expires_idle_streams_without_a_next_request() {
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "x").unwrap();
+        }
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let baseline = inventory_fds(&fixture.0);
+        let expired =
+            std::time::Instant::now() - INVENTORY_IDLE_TTL - std::time::Duration::from_secs(1);
+        let first = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            expired,
+        );
+        let sid = first["sweepId"].as_str().unwrap();
+        assert!(inventory_fds(&fixture.0) > baseline);
+        let context = webkit2gtk::glib::MainContext::new();
+        let source = session.inventory_expiry_source(sid, std::time::Duration::ZERO);
+        {
+            let mut slot = session.inventory.lock().unwrap();
+            slot.timer.take().unwrap().1.destroy();
+            source.attach(Some(&context));
+            slot.timer = Some((sid.to_owned(), source.clone()));
+        }
+        assert!(context.iteration(false));
+        assert!(source.is_destroyed());
+        assert!(session.inventory.lock().unwrap().active.is_none());
+        assert!(session.inventory.lock().unwrap().timer.is_none());
+        assert_eq!(inventory_fds(&fixture.0), baseline);
+    }
+    #[test]
+    fn inventory_terminal_page_releases_streams_and_unknown_cursors_cannot_retire_live_work() {
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "x").unwrap();
+        }
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let baseline = inventory_fds(&fixture.0);
+        let now = std::time::Instant::now();
+        let mut page = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            now,
+        );
+        let sid = page["sweepId"].as_str().unwrap().to_owned();
+        let foreign = "f".repeat(32);
+        for bad in [
+            serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":sid,"cursor":foreign}),
+            serde_json::json!({"action":"retire","vaultId":info.vault_id,"sweepId":foreign}),
+            serde_json::json!({"action":"retire","vaultId":"foreign-vault","sweepId":sid}),
+        ] {
+            assert!(session
+                .handle_inventory(inventory_request(bad), now)
+                .is_err());
+        }
+        let timer = session
+            .inventory
+            .lock()
+            .unwrap()
+            .timer
+            .as_ref()
+            .unwrap()
+            .1
+            .clone();
+        let mut count = 1;
+        while !page["nextCursor"].is_null() {
+            page = inventory_page(
+                &session,
+                serde_json::json!({"action":"continue","vaultId":info.vault_id,"sweepId":sid,"cursor":page["nextCursor"]}),
+                now,
+            );
+            assert_eq!(page["sequence"], count);
+            count += 1;
+            assert!(count <= native_documents::MAX_INVENTORY_PAGES);
+        }
+        assert!(timer.is_destroyed());
+        assert_eq!(inventory_fds(&fixture.0), baseline);
+        assert!(session.inventory.lock().unwrap().active.is_none());
+        assert_eq!(
+            inventory_page(
+                &session,
+                serde_json::json!({"action":"retire","vaultId":info.vault_id,"sweepId":sid}),
+                now
+            )["status"],
+            "retired"
+        );
+    }
+    #[test]
+    fn inventory_retirement_requires_no_new_operation_during_close_and_update_exclusion() {
+        let fixture = VaultFixture::new();
+        for n in 0..700 {
+            std::fs::write(fixture.0.join(format!("{n}.md")), "x").unwrap();
+        }
+        let docs = Arc::new(Documents::default());
+        docs.close_gate
+            .lock()
+            .unwrap()
+            .enable(1, "epoch".into(), GuardBusy::default())
+            .unwrap();
+        let info = docs
+            .activate_vault(Some(fixture.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let now = std::time::Instant::now();
+        let page = inventory_page(
+            &session,
+            serde_json::json!({"action":"start","vaultId":info.vault_id}),
+            now,
+        );
+        let installing = AtomicBool::new(true);
+        assert!(Operation::new(docs.clone(), &installing).is_err());
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
+        let retire = inventory_request(
+            serde_json::json!({"action":"retire","vaultId":info.vault_id,"sweepId":page["sweepId"]}),
+        );
+        assert!(retire.is_retire());
+        assert!(matches!(
+            session.handle_inventory(retire, now),
+            Ok(VaultInventoryReply::Retired { .. })
+        ));
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
+        {
+            let mut gate = docs.close_gate.lock().unwrap();
+            gate.close(Some("request".into()), GuardBusy::default());
+            gate.resolve(
+                "epoch",
+                "request",
+                GuardAction::Commit,
+                GuardBusy::default(),
+            )
+            .unwrap();
+        }
+        assert!(Operation::new(docs.clone(), &AtomicBool::new(false)).is_err());
+        assert!(matches!(session.handle_inventory(inventory_request(serde_json::json!({"action":"retire","vaultId":info.vault_id,"sweepId":page["sweepId"]})), now), Ok(VaultInventoryReply::Retired { .. })));
+        assert_eq!(docs.operations.load(Ordering::SeqCst), 0);
     }
 }

@@ -12,13 +12,22 @@ it('requests OS vault authorization without supplying a renderer path and retain
 });
 it('carries opaque vault identity through inventory and selected relative-source requests', async () => {
   const receipt = {
+    status: 'page',
+    sweepId: 'a'.repeat(32),
+    sequence: 0,
+    nextCursor: null,
     vaultId: 'origin-vault',
     entries: [{ logicalPath: 'a.mdx', bytes: 12 }],
   };
   invoke.mockResolvedValue(receipt);
-  expect(await nativeDocuments.vaultInventory('origin-vault')).toBe(receipt);
+  expect(
+    await nativeDocuments.vaultInventory({
+      action: 'start',
+      vaultId: 'origin-vault',
+    }),
+  ).toBe(receipt);
   expect(invoke).toHaveBeenLastCalledWith('vault_inventory', {
-    vaultId: 'origin-vault',
+    input: { action: 'start', vaultId: 'origin-vault' },
   });
   const opened = { status: 'acquired', vaultId: 'origin-vault', documents: [] };
   invoke.mockResolvedValue(opened);
@@ -93,4 +102,19 @@ it('leaves transport/publication rejections rejected even when their values look
   await expect(
     nativeDocuments.createVaultSource('origin', 'new.mdx', 'source'),
   ).rejects.toBe(uncertain);
+});
+
+it('carries only native-owned sweep/cursor tokens through continuation and retirement', async () => {
+  for (const input of [
+    {
+      action: 'continue',
+      vaultId: 'v',
+      sweepId: 'a'.repeat(32),
+      cursor: 'b'.repeat(32),
+    },
+    { action: 'retire', vaultId: 'v', sweepId: 'a'.repeat(32) },
+  ] as const) {
+    await nativeDocuments.vaultInventory(input);
+    expect(invoke).toHaveBeenLastCalledWith('vault_inventory', { input });
+  }
 });

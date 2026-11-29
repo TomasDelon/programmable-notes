@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../../helpers/nativeInventory';
 import { createRoot } from 'react-dom/client';
 import { StrictMode } from 'react';
 import { createNativeWorkspace } from '../../../src/application/nativeWorkspace';
@@ -106,7 +107,7 @@ function acquire(logicalPath: string) {
   };
 }
 const workspace = createNativeWorkspace(
-  {
+  inventoryPorts({
     chooseVault: async () => ({
       vaultId: 'synthetic-vault',
       displayPath: '/synthetic-vault',
@@ -149,7 +150,7 @@ const workspace = createNativeWorkspace(
     close: async (id) => {
       if (!grants.delete(id)) throw Error('Synthetic grant missing.');
     },
-  },
+  }),
   () => `browser-session-${++sequence}`,
 );
 const application = createNativeProduct(workspace, {

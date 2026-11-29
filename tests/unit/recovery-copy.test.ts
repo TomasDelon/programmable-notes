@@ -1,3 +1,7 @@
+import {
+  inventoryPorts,
+  type InventoryFixturePorts,
+} from '../helpers/nativeInventory';
 import { expect, it, vi } from 'vitest';
 import { decodeRecoveryCatalog } from '../../src/desktop/nativeRecoveryCatalog';
 import { createNativeProductServices } from '../../src/desktop/nativeProductServices';
@@ -40,7 +44,7 @@ function fixture(guarded = false) {
     ['other.md', 'other'],
   ]);
   let sequence = 0;
-  const ports: NativeWorkspacePorts = {
+  const ports: InventoryFixturePorts = {
     chooseVault: vi.fn(async () => ({
       vaultId: 'vault',
       displayPath: 'Selected vault',
@@ -92,7 +96,10 @@ function fixture(guarded = false) {
   }
   const read = vi.fn(async () => source);
   const protect = vi.fn(async () => {});
-  const workspace = createNativeWorkspace(ports, () => `session-${++sequence}`);
+  const workspace = createNativeWorkspace(
+    inventoryPorts(ports),
+    () => `session-${++sequence}`,
+  );
   const app = createNativeProduct(workspace, {
     closeGuard: guarded
       ? {

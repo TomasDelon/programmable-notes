@@ -6,6 +6,28 @@ Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
+## Phase5 bounded inventory paging — checked source, installed gate pending
+
+The existing active native command and all callers now use start/continue/retire
+with private native cursors and complete-sweep publication. Actual traversal and
+verification work is paged256units; total4096entries/16levels/4096pathbytes remain.
+MAX370pages follows the charged-work proof and deepest-dense real filesystem test.
+Partial/unstable sweeps retain last-good metadata, Source/history/focus and grants.
+Completed metadata uses deterministic UTF-8 order; no legacy wire fallback or new
+native command, dependency, source payload read or generic authority was added.
+
+Focused320frontend/fourtooling/strictTS passed. Complete native135document tests
+reportedsevenignored;41backend tests passed. Those counts are not installed or
+new retention-failure-injection acceptance. Browser18existing pluscorrectednew
+later-pagefailure/retry checks passed. Finalfullcheck55451 exited0: formatting,
+lint, strictTS,1290units/106files,315tooling/0skips,172browser,9Pages and4D1.
+The separate product-browser witness passed13checks; all2069 captured inputs
+stayed unchanged through both runs. Fresh required CI remains pending. Earlier
+updater CI46217466854 native passed/check failed one strictflaky CtrlK case; its
+public-readiness test correction passedfocusedthreecases and requiresfreshCI.
+OS authentication, installed paging and remaining5.8–5.10 context/scale acceptance
+remain pending. Phase5 is incomplete.
+
 ## Phase12 inactive updater — checked source, not distribution acceptance
 
 Shared Settings consumes the existing native updater with private tickets,

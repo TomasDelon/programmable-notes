@@ -100,7 +100,10 @@ test('actual probe checks correctly shaped editor registration controls before s
   const { calls, running } = await editorProbe();
   await assert.rejects(running, /END_EDITOR_PHASE/);
   assert.deepEqual(calls.slice(1, 4), [
-    { command: 'vault_inventory', args: { vaultId: 'forged-vault' } },
+    {
+      command: 'vault_inventory',
+      args: { input: { action: 'start', vaultId: 'forged-vault' } },
+    },
     {
       command: 'open_vault_sources',
       args: { vaultId: 'forged-vault', paths: ['note.mdx'] },

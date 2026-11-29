@@ -173,6 +173,15 @@ test('new document accepts keyboard input when click animation work is deferred'
   await expect(source).toBeFocused();
   await page.keyboard.type('Immediate new document input');
   await expect(source).toHaveText('Immediate new document input');
+  // DOM text can precede input admission. Keep creation frames held while the
+  // existing public Storage state confirms the positive navigation prerequisite.
+  await expect(
+    page
+      .locator('.web-inspector-detail-section .web-details dt')
+      .filter({ hasText: /^Storage$/ })
+      .locator('..')
+      .locator('dd'),
+  ).toHaveText('Saved in this browser');
   await page.keyboard.press('Control+k');
   const search = page.getByRole('textbox', {
     name: 'Search commands and notes',

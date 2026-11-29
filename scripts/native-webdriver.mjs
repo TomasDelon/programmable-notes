@@ -50,7 +50,10 @@ try {
   // Correct-shaped editor calls must reach the registered handlers and their
   // token validation. Unknown-command/ACL errors cannot substitute for this.
   for (const [command, args] of [
-    ['vault_inventory', { vaultId: 'forged-vault' }],
+    [
+      'vault_inventory',
+      { input: { action: 'start', vaultId: 'forged-vault' } },
+    ],
     ['open_vault_sources', { vaultId: 'forged-vault', paths: ['note.mdx'] }],
     [
       'create_vault_source',
@@ -191,19 +194,24 @@ try {
     'recovery_draft',
   ])
     denied(
-      await invoke(command, {
-        html: counter,
-        action: 'restore',
-        id: 'forged',
-        vaultId: 'forged-vault',
-        paths: ['../outside.mdx'],
-        path: '../outside.mdx',
-        revision: 'forged',
-        source: 'malicious overwrite',
-        name: 'note.mdx',
-        dirty: false,
-        busy: false,
-      }),
+      await invoke(
+        command,
+        command === 'vault_inventory'
+          ? { input: { action: 'start', vaultId: 'forged-vault' } }
+          : {
+              html: counter,
+              action: 'restore',
+              id: 'forged',
+              vaultId: 'forged-vault',
+              paths: ['../outside.mdx'],
+              path: '../outside.mdx',
+              revision: 'forged',
+              source: 'malicious overwrite',
+              name: 'note.mdx',
+              dirty: false,
+              busy: false,
+            },
+      ),
     );
   await verifyPreviewObservationCommands(invoke);
   console.log('IPC_PREVIEW_OBSERVATION_DENIED');

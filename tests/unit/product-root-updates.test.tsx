@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import {
   act,
   cleanup,
@@ -92,7 +93,7 @@ async function fixture(
     },
   );
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault: async () => ({
         vaultId: prefix,
         displayPath: '/synthetic/Notes',
@@ -126,7 +127,7 @@ async function fixture(
         return { revision: `disk-${++revision}`, durable: true };
       },
       close: async () => {},
-    },
+    }),
     () => `${prefix}-session-${++revision}`,
   );
   const nativeInstall = vi.fn(async () => {

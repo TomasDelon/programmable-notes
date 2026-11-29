@@ -113,7 +113,7 @@ mod vault;
 use linux::AuthorizedFile;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
-pub use vault::Vault;
+pub use vault::{InventoryPage, InventorySweep, Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES};
 fn random_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes)

@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import { expect, it, vi } from 'vitest';
 import {
   createGuardedNativeProductHost,
@@ -150,7 +151,10 @@ it('negotiates before constructing a guarded host and never invokes storage duri
         release = resolve;
       }),
   );
-  const pending = createGuardedNativeProductHost(ports, closePorts);
+  const pending = createGuardedNativeProductHost(
+    inventoryPorts(ports),
+    closePorts,
+  );
   expect(closePorts.enable).toHaveBeenCalledExactlyOnceWith(1);
   for (const port of Object.values(ports)) expect(port).not.toHaveBeenCalled();
   let constructed = false;
@@ -178,7 +182,10 @@ it('captures storage and close bindings before delayed negotiation and uses the 
         release = resolve;
       }),
   );
-  const pending = createGuardedNativeProductHost(ports, closePorts);
+  const pending = createGuardedNativeProductHost(
+    inventoryPorts(ports),
+    closePorts,
+  );
   ports.dirty = vi.fn(async () => {
     throw Error('replaced dirty');
   });
@@ -203,7 +210,7 @@ it('does not fall back to an unguarded host or issue storage IPC after failed ne
     closePorts = closeBootstrapPorts();
   closePorts.enable.mockRejectedValueOnce(Error('private detail'));
   await expect(
-    createGuardedNativeProductHost(ports, closePorts),
+    createGuardedNativeProductHost(inventoryPorts(ports), closePorts),
   ).rejects.toThrow('Native close negotiation failed.');
   for (const port of Object.values(ports)) expect(port).not.toHaveBeenCalled();
   expect(closePorts.read).not.toHaveBeenCalled();

@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
 import {
-  createNativeWorkspace,
-  type NativeWorkspacePorts,
-} from '../../src/application/nativeWorkspace';
+  inventoryPorts,
+  type InventoryFixtureReader,
+} from '../helpers/nativeInventory';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
 import type {
   NativeProductServices,
@@ -65,12 +66,12 @@ function fixture() {
   };
   const save = vi.fn(async () => ({ revision: 'disk-1', durable: true }));
   const close = vi.fn(async () => {});
-  const inventory = vi.fn<NativeWorkspacePorts['vaultInventory']>(async () => ({
+  const inventory = vi.fn<InventoryFixtureReader>(async () => ({
     vaultId: 'vault',
     entries: [{ logicalPath: 'note.md', bytes: source.length }],
   }));
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault: async () => ({
         vaultId: 'vault',
         displayPath: '/synthetic',
@@ -96,7 +97,7 @@ function fixture() {
       },
       save,
       close,
-    },
+    }),
     () => 'session',
   );
   const app = createNativeProduct(workspace, services);
@@ -571,8 +572,7 @@ it.each(['success', 'failure', 'retired owner'] as const)(
     const h = fixture();
     const id = await h.open();
     await h.app.checkForUpdates!();
-    const metadata =
-      deferred<Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>>();
+    const metadata = deferred<Awaited<ReturnType<InventoryFixtureReader>>>();
     const installer = deferred<unknown>();
     h.inventory.mockReturnValueOnce(metadata.promise);
     h.install.mockReturnValueOnce(installer.promise);

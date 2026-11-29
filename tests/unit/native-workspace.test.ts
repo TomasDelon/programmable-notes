@@ -1,3 +1,7 @@
+import {
+  inventoryPorts,
+  type InventoryFixtureReader,
+} from '../helpers/nativeInventory';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createNativeWorkspace,
@@ -39,12 +43,10 @@ function setup() {
       vaultId: 'vault-a',
       displayPath: '/label/a',
     })),
-    vaultInventory: vi.fn<NativeWorkspacePorts['vaultInventory']>(
-      async (vaultId) => ({
-        vaultId,
-        entries: [{ logicalPath: 'a.mdx', bytes: 12 }],
-      }),
-    ),
+    vaultInventory: vi.fn<InventoryFixtureReader>(async (vaultId) => ({
+      vaultId,
+      entries: [{ logicalPath: 'a.mdx', bytes: 12 }],
+    })),
     openVaultSources: vi.fn<NativeWorkspacePorts['openVaultSources']>(
       async (vaultId, paths) => ({
         vaultId,
@@ -67,7 +69,10 @@ function setup() {
   };
   return {
     ports,
-    workspace: createNativeWorkspace(ports, () => `session-${++sequence}`),
+    workspace: createNativeWorkspace(
+      inventoryPorts(ports),
+      () => `session-${++sequence}`,
+    ),
   };
 }
 
@@ -523,7 +528,7 @@ describe('bounded manual inventory refresh', () => {
     vaultId: 'vault-a',
     entries,
   });
-  type Inventory = Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>;
+  type Inventory = Awaited<ReturnType<InventoryFixtureReader>>;
 
   it('retains last-good navigation while a refresh is held and after permission refusal', async () => {
     const { ports, workspace: w } = setup();
@@ -724,7 +729,15 @@ describe('bounded manual inventory refresh', () => {
     }));
     ports.vaultInventory.mockResolvedValueOnce(inventory(entries) as Inventory);
     await w.refreshInventory();
-    expect(w.state().inventory?.entries).toEqual(entries);
+    expect(w.state().inventory?.entries).toEqual(
+      entries.toSorted((left, right) =>
+        left.logicalPath < right.logicalPath
+          ? -1
+          : left.logicalPath > right.logicalPath
+            ? 1
+            : 0,
+      ),
+    );
     entries[0]!.logicalPath = 'mutated.mdx';
     expect(w.state().inventory?.entries[0]?.logicalPath).toBe('0.MdX');
     expect(w.state().sessions).toHaveLength(0);
@@ -1097,7 +1110,7 @@ it.each(['open', 'create'] as const)(
 );
 
 describe('passive inventory reconciliation', () => {
-  type Inventory = Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>;
+  type Inventory = Awaited<ReturnType<InventoryFixtureReader>>;
   const reply = (name: string): Inventory => ({
     vaultId: 'vault-a',
     entries: [{ logicalPath: name + '.mdx', bytes: 1 }],
@@ -1454,8 +1467,7 @@ describe('reserved inventory handoff', () => {
       const { ports, workspace: w } = setup();
       await w.choose();
       const before = w.state();
-      const held =
-        deferred<Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>>();
+      const held = deferred<Awaited<ReturnType<InventoryFixtureReader>>>();
       ports.vaultInventory.mockReturnValueOnce(held.promise);
       const passive = w.reconcileInventory(new AbortController().signal);
       await tick();

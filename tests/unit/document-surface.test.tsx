@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import {
   act,
   fireEvent,
@@ -179,7 +180,7 @@ async function nativeHost() {
     }),
   );
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault: async () => ({ vaultId: 'vault', displayPath: '/label' }),
       vaultInventory: async () => ({
         vaultId: 'vault',
@@ -195,7 +196,7 @@ async function nativeHost() {
       },
       save,
       close: async () => {},
-    },
+    }),
     () => `session-${++sequence}`,
   );
   await workspace.choose();

@@ -1,5 +1,53 @@
 # Programmable Notes implementation status
 
+## Bounded inventory paging — checked source, installed gate pending
+
+The active existing inventory command now advances a native-owned metadata sweep
+through scoped start, continue and retire requests. Each call advances at most
+256 charged traversal/verification units; the existing 4,096-entry, 16-level and
+4,096-byte relative-path bounds remain. Persistent iterator/frame state and final
+identity/stamp verification avoid an eager full scan before paging. The derived
+370-page ceiling was exercised by a deepest dense 4,096-directory fixture. This is
+an observational sweep, not a filesystem-atomic snapshot.
+
+Stable retirement identities and rotating one-use cursors stay private. One
+bounded active sweep per authorized vault expires after idle time; the actual
+GLib callback, renewed deadlines, stale generations and descriptor release have
+headless controls. These do not establish installed GTK behavior. Retirement adds
+no filesystem authority, and authorization still precedes all active modes.
+
+The existing frontend lane owns each entire sweep and known retirement. Partial
+pages remain private; only complete, current metadata replaces the last-good list.
+Cross-page validation rejects duplicates, wrong identities, sequence gaps and bad
+bounds. Completed paths use the previous deterministic UTF-8 order. Logical
+metadata failures remain separate from raw RPC failures used by update quiescence.
+No source payloads, document grants or additional source/history owner are added.
+All active callers and well-formed authorization probes use the new protocol;
+there is no production fallback to the old wire shape.
+
+Focused validation passed 320 frontend tests, four tooling controls and strict
+TypeScript. Complete native suites passed 135 document tests with seven reported
+ignored cases and 41 backend tests with no skips. Existing ignored-helper and
+failure-injection evidence retain their earlier exact scope; new Recovery-set
+crash/fsync injection is unexecuted. Matching-browser testing passed 18 existing
+cases; the new later-page failure/retry case passed after correcting its assertion
+of a deliberately hidden sidebar warning. It still checks unchanged Source DOM,
+focus, exact bytes, history and grants. Fullcheck55451 exited zero: formatting,
+lint, strict TypeScript, 1,290 unit tests across 106 files, 315 tooling controls
+with zero skips, 172 browser cases, nine Pages and four storage cases. The separate
+product-browser witness passed 13 checks. All 2,069 captured inputs stayed unchanged
+through both runs; only result documentation changed afterward. Fresh required CI
+and installed paging acceptance remain pending.
+
+Required CI46217466854 for the preceding updater head passed native-check but
+failed the strict browser flaky gate. The retained trace and controlled probe show
+Ctrl+K arriving during publicly pending Source input. Its positive focus test now
+waits for public input admission while preserving immediate typing, held creation
+callbacks and both focus assertions. Focused three-case checks passed; no production
+shortcut timing or retry policy changed. This does not attribute every historical
+Ctrl+K observation. Fresh CI is required. Paging, restored context and A05/A06
+installed acceptance are not yet complete; no new installed result is claimed.
+
 ## Shared inactive updater — checked source, installed gate pending
 
 The existing native updater is now exposed through the shared application's

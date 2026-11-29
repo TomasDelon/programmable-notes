@@ -1,3 +1,7 @@
+import type {
+  NativeVaultInventoryInput,
+  NativeVaultInventoryReply,
+} from './inventoryProtocol';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   SnapshotInput,
@@ -16,6 +20,10 @@ export interface NativeVaultInventory {
   vaultId: string;
   entries: { logicalPath: string; bytes: number }[];
 }
+export type {
+  NativeVaultInventoryInput,
+  NativeVaultInventoryReply,
+} from './inventoryProtocol';
 export interface NativeVaultDocuments {
   status: 'acquired';
   vaultId: string;
@@ -45,8 +53,8 @@ export type NativeVaultCreateOutcome =
   NativeVaultCreated | NativeVaultCreateRefused;
 export const nativeDocuments = {
   chooseVault: () => invoke<NativeVaultInfo | null>('choose_vault'),
-  vaultInventory: (vaultId: string) =>
-    invoke<NativeVaultInventory>('vault_inventory', { vaultId }),
+  vaultInventory: (input: NativeVaultInventoryInput) =>
+    invoke<NativeVaultInventoryReply>('vault_inventory', { input }),
   openVaultSources: (vaultId: string, paths: string[]) =>
     invoke<NativeVaultOpenOutcome>('open_vault_sources', { vaultId, paths }),
   createVaultSource: (vaultId: string, path: string, source: string) =>

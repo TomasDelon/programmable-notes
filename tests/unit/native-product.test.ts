@@ -1,18 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
 import {
-  createNativeWorkspace,
-  type NativeWorkspacePorts,
-} from '../../src/application/nativeWorkspace';
+  inventoryPorts,
+  type InventoryFixtureReader,
+  type InventoryFixturePorts,
+} from '../helpers/nativeInventory';
+import { describe, expect, it, vi } from 'vitest';
+import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
 import type { NativeProductServices } from '../../src/product/productApplication';
 
-function setup(observation: Partial<NativeWorkspacePorts> = {}) {
+function setup(observation: Partial<InventoryFixturePorts> = {}) {
   let sequence = 0;
   const disk = new Map([
     ['plain.md', '\uFEFF# Plain\r\n'],
     ['component.mdx', '# Component'],
   ]);
-  const ports: NativeWorkspacePorts = {
+  const ports: InventoryFixturePorts = {
     chooseVault: vi.fn(async () => ({
       vaultId: 'vault',
       displayPath: '/display/vault',
@@ -64,7 +66,10 @@ function setup(observation: Partial<NativeWorkspacePorts> = {}) {
     setCloseState: vi.fn(async () => {}),
     preserveAttempt: vi.fn(async () => ({ durable: true })),
   };
-  const workspace = createNativeWorkspace(ports, () => `session-${++sequence}`);
+  const workspace = createNativeWorkspace(
+    inventoryPorts(ports),
+    () => `session-${++sequence}`,
+  );
   return {
     ports,
     services,
@@ -227,9 +232,7 @@ describe('native inventory observation ownership', () => {
     vi.useFakeTimers();
     const h = setup();
     let unsubscribe = () => {};
-    let finish!: (
-      value: Awaited<ReturnType<NativeWorkspacePorts['vaultInventory']>>,
-    ) => void;
+    let finish!: (value: Awaited<ReturnType<InventoryFixtureReader>>) => void;
     try {
       await h.app.chooseVault();
       unsubscribe = h.app.subscribe(() => {});

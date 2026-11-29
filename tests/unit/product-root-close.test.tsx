@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import {
   act,
   fireEvent,
@@ -89,7 +90,7 @@ async function fixture(
       (async () => ({ revision: `disk-${++sequence}`, durable: true })),
   );
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault:
         options.choose ??
         (async () => ({
@@ -132,7 +133,7 @@ async function fixture(
         })),
       save,
       close: async () => {},
-    },
+    }),
     () => `${prefix}-session-${++sequence}`,
   );
   const application = createNativeProduct(workspace, {

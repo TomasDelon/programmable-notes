@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import type { NativeDocument } from '../../src/documents/workspace';
@@ -42,7 +43,10 @@ function setup() {
   };
   return {
     ports,
-    workspace: createNativeWorkspace(ports, () => `session-${++sequence}`),
+    workspace: createNativeWorkspace(
+      inventoryPorts(ports),
+      () => `session-${++sequence}`,
+    ),
   };
 }
 const tick = async () => {

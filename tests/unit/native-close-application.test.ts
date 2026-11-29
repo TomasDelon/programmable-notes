@@ -1,3 +1,4 @@
+import { inventoryPorts } from '../helpers/nativeInventory';
 import { expect, it, vi } from 'vitest';
 import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
@@ -49,7 +50,7 @@ function fixture() {
   };
   const save = vi.fn(async () => ({ revision: 'disk-1', durable: true }));
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault: async () => ({
         vaultId: 'vault',
         displayPath: '/synthetic',
@@ -78,7 +79,7 @@ function fixture() {
       },
       save,
       close: async () => {},
-    },
+    }),
     () => `session-${++sequence}`,
   );
   const app = createNativeProduct(workspace, services);

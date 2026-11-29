@@ -5,6 +5,36 @@ draft; no release, distribution, paid service, guest or global-policy changes.
 General native React remains disabled. Phases1–3 are delivered; later product gates
 remain incomplete. Private ledger: .superpowers/sdd/approved-plan/progress.md.
 
+## Current paging candidate
+
+Phase5 active inventory now uses native-owned start/continue/retire sweeps. Work
+is bounded256units/page with existing4096entries/16levels/4096pathbytes;MAX370pages
+has a charged-work proof and deepest dense actual-filesystem control. Opaque sweep
+and rotating one-use cursor IDs stay private. GLib idle cleanup has actual callback,
+FD-release, renewed-deadline and stale-generation controls; installed GTK is unproved.
+The same lane owns the whole sweep/retirement. Only complete/current metadata is
+published, sorted in previous UTF-8 order; failed later pages keep last-good rows
+and Source/history/focus/grants. No payload reads/new commands/dependencies or
+production legacy-wire fallback. All active callers/probes migrated.
+
+Native Cargo full135passed/7reportedignored and backend41passed0ignored. Existing
+ignored helper/CI injection scope remains distinct; new Recovery-set crash/fsync
+injection is unexecuted. Front320affected14files/fourtooling/strictTS passed.
+Native-entry browser18passed; newcase initially required visibility inside hidden
+navigation. Trace proved correct warning rendered; hidden-aware exacttext/clearance
+checks nowpass with original Source assertions. Fullcheck55451 exited0: formatting,
+lint, strictTS,1290units/106files,315tooling/0skips,172browser,9Pages and4D1.
+The separate product-browser witness passed13checks. All2069 captured inputs
+stayed unchanged through both runs; only result documentation changed afterward.
+Fresh required CI and installed paging acceptance remain pending.
+
+Updater CI46217466854 actuallypassednative-check butFAILEDcheck understrict1flaky/
+171pass browser gate. Actualtrace+controlledprobe identify transient publicpending
+Sourceinput beforeCtrlK. Parentadded9testlines waitingpublicStorageSaved before
+positivepaletteaction; immediatetyping/heldcreationframes/bothfocus assertions and
+timeouts unchanged. Focused3pass. No productiontimingchange or rerunwaiver; no claim
+that ALL historical CtrlK observations are explained. RawCI/artifacts/probe retained.
+
 ## Checked shared updater candidate
 
 Current shared Settings uses the existing native updater through NativeProduct.
@@ -26,7 +56,7 @@ inputs stayed unchanged through both runs. Independent review and actual rendere
 feedback drove retained regressions for blank terminal display, Recovery readiness
 notification and pending-native-inventory handoff. Six final handoff controls and
 234affected units passed;75UIcontrols passed. Final result documentation is
-formatted; required CI for the forthcoming checked updater head remains pending.
+formatted. Its requiredCI46217466854 nativepassed/checkfailed as described above.
 No current installed A13 proof.
 
 ## Earlier source and retained package scopes
@@ -47,8 +77,11 @@ The readonly EA26/34db inventory package belongs to961fd0c, not the updater cand
 Exact paths/hashes: .cache/local-acceptance/phase5-auto-inventory-package-identity.json.
 Its immutable13-file observer /tmp/pn-shared-observer-EfNYzI passed metadata admission,
 not execution. Manifest: .cache/local-acceptance/phase5-installed-inventory-manifest.json.
-A fresh optimized updater package, if built, must use OTHER src-tauri/target and
-retain its own source/artifact identity. Compilation cannot establish native behavior.
+Checked updater e15672e package is retained readonly in
+.cache/local-acceptance/phase12-updater-candidate-5slwz5v1/: DEB22459797… and
+packagedELF927b571f…;301appinputs stayed unchanged. Exact source/identity record:
+.cache/local-acceptance/phase12-updater-package-identity.json. It is NOT the paging
+candidate and is NOT installed. Compilation cannot establish native behavior.
 
 ## Pending installation and native data
 
@@ -79,7 +112,7 @@ Next independent Phase5 paging briefs:
 .cache/local-acceptance/phase5-pagination-implementation-brief.md
 .cache/local-acceptance/phase5-pagination-consumer-brief.md. Use bounded actual
 traversal, private complete-sweep assembly, stable retirement identity and rotating
-single-use cursors. No paging code exists yet. No feed/key/upgrade activation.
+single-use cursors. Paging code now exists as the uncommitted candidate described above. No feed/key/upgrade activation.
 
 ## Validation ownership
 

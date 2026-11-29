@@ -1,3 +1,7 @@
+import {
+  inventoryPorts,
+  type InventoryFixtureReader,
+} from '../helpers/nativeInventory';
 import { StrictMode } from 'react';
 import {
   act,
@@ -58,7 +62,7 @@ function fixture(
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
-    vaultInventory?: NativeWorkspacePorts['vaultInventory'];
+    vaultInventory?: InventoryFixtureReader;
   } = {},
 ) {
   const files = options.files ?? {
@@ -73,7 +77,7 @@ function fixture(
       (async () => ({ revision: `disk-${++sequence}`, durable: true })),
   );
   const workspace = createNativeWorkspace(
-    {
+    inventoryPorts({
       chooseVault: async () => ({
         vaultId: 'vault',
         displayPath: '/label/Notes',
@@ -125,7 +129,7 @@ function fixture(
       save,
       close: async () => {},
       ...options.observation,
-    },
+    }),
     () => 'session-' + ++sequence,
   );
   const application = createNativeProduct(workspace, {
