@@ -44,7 +44,7 @@ external observation and conflict reconciliation; general native React stays off
 
 ## External observation core — installed background acceptance passed
 
-The uncommitted Phase3 candidate now passed the strengthened installed journey on
+The delivered Phase3 candidate passed the strengthened installed journey on
 production V3 ELF827ce097…: independent direct/rename writes, three background
 revisions, four exact Undo/four Redo steps including physical-only line endings,
 five no-echo checks, unaffected other-note bytes/mode and fresh-process chooser

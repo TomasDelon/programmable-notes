@@ -84,6 +84,7 @@ for (const [name, firstPrefix, continuation, selector] of [
     const link = paragraph.getByRole('button', { name: 'Other', exact: true });
     await link.click();
     await expect(title).toHaveText('Other');
+    await open.click();
     const backlinks = sidebar.getByRole('region', { name: 'Backlinks' });
     await backlinks.getByRole('button', { name: /^Alpha/ }).click();
     await expect(title).toHaveText('Alpha');

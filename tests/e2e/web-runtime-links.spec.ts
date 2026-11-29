@@ -61,6 +61,7 @@ test('real wikilinks navigate, derive backlinks, and survive an atomic note rena
   await expect(
     page.getByRole('heading', { name: 'Document title', exact: true }),
   ).toHaveText('Beta');
+  await connections(page);
   const backlinks = panel.getByRole('region', { name: 'Backlinks' });
   await expect(backlinks.getByRole('button', { name: /^Alpha/ })).toBeVisible();
   await command(page, 'Edit source');
@@ -82,6 +83,7 @@ test('real wikilinks navigate, derive backlinks, and survive an atomic note rena
   await expect(page.getByRole('textbox', { name: 'MDX source' })).toContainText(
     '[[Gamma|Open beta]]',
   );
+  await connections(page);
   await expect(
     outgoing.getByRole('button', { name: 'Open beta', exact: true }),
   ).toHaveAttribute('title', 'Open Gamma');

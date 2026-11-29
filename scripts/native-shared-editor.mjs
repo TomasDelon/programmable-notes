@@ -87,6 +87,7 @@ let externalResult = null;
 let external;
 let profile;
 let profileResult = null;
+let readabilityResult = null;
 let interruptionState = 'not_started';
 const absence = (error) => error.code === 'ENOENT' || error.code === 'ESRCH';
 function classifyAssertion(error) {
@@ -310,6 +311,97 @@ function actionableButton(name) {
   );
   return candidates.length === 1 ? candidates[0] : null;
 }
+// Fixed read-only observation, never source or filesystem authority.
+function readableText(selector, expected) {
+  const { document, innerWidth, innerHeight, getComputedStyle, NodeFilter } =
+    globalThis;
+  const targets = [...document.querySelectorAll(selector)].filter(
+    (element) => element.textContent === expected,
+  );
+  if (targets.length !== 1) return false;
+  const target = targets[0];
+  if (target.closest('[inert]')) return false;
+  for (let element = target; element; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if (
+      style.display === 'none' ||
+      style.visibility !== 'visible' ||
+      Number(style.opacity) === 0 ||
+      style.color === 'transparent' ||
+      /^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(style.color)
+    )
+      return false;
+  }
+  const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+  let glyphs = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (
+      let element = node.parentElement;
+      element && element !== target;
+      element = element.parentElement
+    ) {
+      const style = getComputedStyle(element);
+      if (
+        style.display === 'none' ||
+        style.visibility !== 'visible' ||
+        Number(style.opacity) === 0 ||
+        style.color === 'transparent' ||
+        /^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(style.color)
+      )
+        return false;
+    }
+    let offset = 0;
+    for (const glyph of node.textContent ?? '') {
+      const start = offset;
+      offset += glyph.length;
+      if (!glyph.trim()) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, offset);
+      const rect = range.getBoundingClientRect();
+      if (
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        rect.left < 0 ||
+        rect.top < 0 ||
+        rect.right > innerWidth ||
+        rect.bottom > innerHeight
+      )
+        return false;
+      const hit = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      );
+      if (!hit || (hit !== target && !target.contains(hit))) return false;
+      glyphs++;
+    }
+  }
+  return glyphs > 0;
+}
+async function editorViewport() {
+  let width = 800,
+    height = 600;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await protocol.wd(`/session/${protocol.session}/window/rect`, {
+      width,
+      height,
+    });
+    const actual = await sync('return {width:innerWidth,height:innerHeight}');
+    assert(
+      Number.isSafeInteger(actual?.width) &&
+        Number.isSafeInteger(actual?.height),
+      'Actual viewport required',
+    );
+    if (actual.width === 800 && actual.height === 600) return;
+    width += 800 - actual.width;
+    height += 600 - actual.height;
+    assert(
+      width >= 640 && width <= 1600 && height >= 480 && height <= 1200,
+      'Viewport adjustment bounded',
+    );
+  }
+  assert.fail('Actual 800x600 viewport required');
+}
 async function clickButton(name) {
   let reference;
   await waitFor(async () => {
@@ -429,7 +521,22 @@ async function chooseAndOpen(name = 'primary.mdx') {
       [name],
     ),
   );
-  await clickButton('Open ' + name);
+  if (journey === 'editor') {
+    const row = await sync(
+      `return (${actionableButton.toString()})(arguments[0])`,
+      ['Open ' + name],
+    );
+    assert(row, 'Actionable note row required');
+    await sync('arguments[0].focus()', [row]);
+    assert.equal(
+      await sync('return document.activeElement === arguments[0]', [row]),
+      true,
+      'Note row owns keyboard focus',
+    );
+    await keys([down('\uE007'), up('\uE007')]);
+  } else {
+    await clickButton('Open ' + name);
+  }
   await waitFor(() =>
     sync(`return Boolean(document.querySelector('[aria-label="MDX source"]'))`),
   );
@@ -556,6 +663,16 @@ try {
   }
   stage = 'installed_startup';
   const first = await start();
+  if (journey === 'editor') {
+    await editorViewport();
+    readabilityResult = {
+      viewport800x600: true,
+      keyboardSourceFocus: false,
+      title: false,
+      source: false,
+      preview: false,
+    };
+  }
   await screenshot('screenshot-startup.png');
   stage = 'authorized_vault_chooser';
   await chooseAndOpen();
@@ -614,7 +731,26 @@ try {
   } else {
     stage = 'source_autosave';
     sourcePhase = 'focus';
-    await source();
+    await waitFor(() =>
+      sync(
+        `const field=document.querySelector('[aria-label="MDX source"]');return Boolean(field?.contains(document.activeElement));`,
+      ),
+    );
+    readabilityResult.keyboardSourceFocus = true;
+    for (const [key, selector, expected] of [
+      ['title', '[aria-label="Document title"]', 'primary.mdx'],
+      ['source', '[aria-label="MDX source"] .cm-line', '# Shared editor'],
+    ]) {
+      await waitFor(() =>
+        sync(`return (${readableText.toString()})(arguments[0],arguments[1])`, [
+          selector,
+          expected,
+        ]),
+      );
+      readabilityResult[key] = true;
+    }
+    await checkpoint('actual-800x600-readable-title-source-keyboard-open');
+    await screenshot('screenshot-readable-source-800.png');
     sourcePhase = 'end';
     await chord('\uE010');
     sourcePhase = 'type';
@@ -642,6 +778,15 @@ try {
         `return Boolean(document.querySelector('[aria-label="Editable document"]'))`,
       ),
     );
+    await waitFor(() =>
+      sync(`return (${readableText.toString()})(arguments[0],arguments[1])`, [
+        '[aria-label="Editable document"] h1',
+        'Shared editor',
+      ]),
+    );
+    readabilityResult.preview = true;
+    await checkpoint('actual-800x600-readable-preview');
+    await screenshot('screenshot-readable-preview-800.png');
     stage = 'preview_caret_autosave';
     await click(
       await sync(
@@ -681,6 +826,7 @@ try {
     await waitFor(() =>
       sync(`return !document.querySelector('[aria-label="MDX source"]')`),
     );
+    await clickButton('Open navigation');
     await clickButton('Open primary.mdx');
     await sourceShows(visualSaved);
     await bytes(visualSaved);
@@ -703,6 +849,7 @@ try {
     stage = 'fresh_launch_reopen';
     const second = await start();
     assert.notEqual(second, first);
+    await editorViewport();
     await chooseAndOpen();
     await sourceShows(visualSaved);
     await bytes(visualSaved);
@@ -782,6 +929,7 @@ try {
         recovery: recoveryResult,
         external: externalResult,
         profile: profileResult,
+        readability: readabilityResult,
         binarySha256,
         checkpoints,
         cleanupVerified,

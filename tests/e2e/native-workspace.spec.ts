@@ -1,4 +1,49 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from '@playwright/test';
+
+// DOM visibility alone does not detect an overlay covering the document text.
+async function expectReadableText(target: Locator) {
+  await expect(target).toBeVisible();
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let characters = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? '';
+          for (let offset = 0; offset < text.length; offset++) {
+            if (!text.charAt(offset).trim()) continue;
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, offset + 1);
+            const box = range.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            if (
+              box.width <= 0 ||
+              box.height <= 0 ||
+              x < 0 ||
+              y < 0 ||
+              x >= innerWidth ||
+              y >= innerHeight ||
+              !hit ||
+              !element.contains(hit)
+            )
+              return false;
+            characters++;
+          }
+        }
+        return characters > 0;
+      }),
+    )
+    .toBe(true);
+}
 
 // Actual main-entry/shared-product browser coverage with simulated native IPC.
 // This does not establish WebKitGTK, OS dialogs, real disk I/O or native sandboxing.
@@ -461,10 +506,25 @@ async function mode(page: Page, name: 'Source' | 'Preview') {
   await page.mouse.move(width * 0.65, height * 0.65);
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
 }
+async function navigation(page: Page) {
+  const open = page.getByRole('button', {
+    name: 'Open navigation',
+    exact: true,
+  });
+  if (await open.isVisible()) await open.click();
+}
+async function dismissNavigation(page: Page) {
+  const close = page.getByRole('button', {
+    name: 'Close navigation',
+    exact: true,
+  });
+  if (await close.isVisible()) await close.click();
+}
 async function openNote(page: Page) {
   await page
     .getByRole('button', { name: 'Choose local vault', exact: true })
     .click();
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open math/note.mdx', exact: true })
     .click();
@@ -503,9 +563,7 @@ for (const profile of [
     }, info) => {
       await nativeEntry(page);
       await openNote(page);
-      await page
-        .getByRole('button', { name: 'Close navigation', exact: true })
-        .click();
+      await dismissNavigation(page);
       const source = page.getByRole('textbox', { name: 'MDX source' });
       await source.focus();
       await page.keyboard.press('Control+End');
@@ -556,6 +614,114 @@ for (const profile of [
     });
   });
 }
+
+test('opening a native note with Enter transfers keyboard focus to its readable source', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await nativeEntry(page);
+  await page
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  const note = page.getByRole('button', {
+    name: 'Open math/note.mdx',
+    exact: true,
+  });
+  await note.focus();
+  await page.keyboard.press('Enter');
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await expectReadableText(
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  );
+  await expect(source).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Keyboard open edit.');
+  await saved(page, original + 'Keyboard open edit.');
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+});
+
+test('opening and creating native notes leaves readable document text at 800 pixels', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await nativeEntry(page);
+  await openNote(page);
+  const title = page.getByRole('heading', {
+    name: 'Document title',
+    exact: true,
+  });
+  await expectReadableText(title);
+  const source = page.getByRole('textbox', { name: 'MDX source' });
+  const line = source.locator('.cm-line').filter({ hasText: '# First title' });
+  await expectReadableText(line);
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' source');
+  await saved(page, original.replace('# First title', '# First title source'));
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await mode(page, 'Preview');
+  const heading = page
+    .getByRole('textbox', { name: 'Editable document' })
+    .locator('h1');
+  await expectReadableText(heading);
+  await heading.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' preview');
+  const edited = original.replace('# First title', '# First title preview');
+  await saved(page, edited);
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await page.keyboard.press('Control+Shift+z');
+  await saved(page, edited);
+  await mode(page, 'Source');
+  await expectReadableText(
+    source.locator('.cm-line').filter({ hasText: '# First title preview' }),
+  );
+  await page.keyboard.press('Control+z');
+  await saved(page, original);
+  await capture(page, info, 'native-readable-open-800');
+
+  await page
+    .getByRole('button', { name: 'Open navigation', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  const dialog = page.getByRole('dialog', {
+    name: 'New document',
+    exact: true,
+  });
+  await dialog
+    .getByRole('textbox', { name: 'Vault-relative filename' })
+    .fill('readable.mdx');
+  await dialog
+    .getByRole('button', { name: 'Create document', exact: true })
+    .click();
+  await expect(title).toHaveText('readable.mdx');
+  await expectReadableText(title);
+  await expect(source).toBeFocused();
+  await page.keyboard.type('# Created readable');
+  await expect
+    .poll(async () => (await fixture(page)).files['readable.mdx'])
+    .toBe('# Created readable');
+  const createdLine = source
+    .locator('.cm-line')
+    .filter({ hasText: '# Created readable' });
+  await expectReadableText(createdLine);
+  await createdLine.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('Edited ');
+  await expect
+    .poll(async () => (await fixture(page)).files['readable.mdx'])
+    .toBe('Edited # Created readable');
+  await page.keyboard.press('Control+z');
+  await expect
+    .poll(async () => (await fixture(page)).files['readable.mdx'])
+    .toBe('# Created readable');
+  expect((await fixture(page)).files['math/note.mdx']).toBe(original);
+  expect((await fixture(page)).browserStorageOpens).toBe(0);
+  await capture(page, info, 'native-readable-created-800');
+});
 
 test('actual native entry uses the shared editor, autosaves scoped grants and preserves history without browser persistence', async ({
   page,
@@ -630,10 +796,12 @@ test('actual native entry uses the shared editor, autosaves scoped grants and pr
   await expect(heading).toHaveText('First title revised');
   expect((await fixture(page)).files).toEqual(beforeFormUndo.files);
   expect((await fixture(page)).saves).toEqual(beforeFormUndo.saves);
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open other.mdx', exact: true })
     .click();
   await expect(editor.locator('h1')).toHaveText('Other title');
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open math/note.mdx', exact: true })
     .click();
@@ -657,6 +825,7 @@ test('actual native entry uses the shared editor, autosaves scoped grants and pr
   await expect
     .poll(async () => (await fixture(page)).closed)
     .toContain('note-grant-1');
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open math/note.mdx', exact: true })
     .click();
@@ -790,9 +959,7 @@ test('shared native candidate keeps two document modes, autosave and navigation 
     await expect(
       page.getByRole('button', { name: 'Open math/note.mdx', exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole('button', { name: 'Close navigation', exact: true })
-      .click();
+    await dismissNavigation(page);
     await page.mouse.move(width * 0.65, height * 0.7);
     await expect
       .poll(() =>
@@ -862,10 +1029,18 @@ test('native recovery explicitly creates a lossless new copy and preserves origi
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
   }
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize({ width: 800, height: 600 });
   await dialog.getByRole('button', { name: 'Create recovered copy' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('textbox', { name: 'MDX source' })).toBeVisible();
+  await expectReadableText(
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  );
+  await expectReadableText(
+    page
+      .getByRole('textbox', { name: 'MDX source' })
+      .locator('.cm-line')
+      .filter({ hasText: '# First title' }),
+  );
   await page.keyboard.press('Control+End');
   await page.keyboard.type('Recovered typing.');
   await expect
@@ -962,6 +1137,7 @@ test('recovery modal owns shortcuts while filename native undo and the closed-mo
   await page.keyboard.type('Modal history witness.');
   const revised = original + 'Modal history witness.';
   await saved(page, revised);
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Recover a copy', exact: true })
     .click();
@@ -1097,9 +1273,7 @@ test('failed save confirms current recovery only after the published snapshot re
 }, info) => {
   await nativeEntry(page);
   await openNote(page);
-  await page
-    .getByRole('button', { name: 'Close navigation', exact: true })
-    .click();
+  await dismissNavigation(page);
   await page.evaluate(() => {
     const host = window as unknown as { __nativeFixture: NativeFixture };
     host.__nativeFixture.failSaves = true;
@@ -1146,9 +1320,7 @@ test('automatically observes external source and preserves keyboard history and 
 }, info) => {
   await nativeEntry(page);
   await openNote(page);
-  await page
-    .getByRole('button', { name: 'Close navigation', exact: true })
-    .click();
+  await dismissNavigation(page);
   const editor = page.getByRole('textbox', { name: 'MDX source' });
   await editor.click();
   await page.keyboard.press('Control+End');
@@ -1182,9 +1354,7 @@ test('keeps source visible and writing paused while the external file is missing
 }, info) => {
   await nativeEntry(page);
   await openNote(page);
-  await page
-    .getByRole('button', { name: 'Close navigation', exact: true })
-    .click();
+  await dismissNavigation(page);
   const editor = page.getByRole('textbox', { name: 'MDX source' });
   await page.evaluate(() => {
     delete (window as unknown as { __nativeFixture: NativeFixture })
@@ -1213,9 +1383,7 @@ test('keeps each background external revision and earlier typing as separate key
 }, info) => {
   await nativeEntry(page);
   await openNote(page);
-  await page
-    .getByRole('button', { name: 'Close navigation', exact: true })
-    .click();
+  await dismissNavigation(page);
   let editor = page.getByRole('textbox', { name: 'MDX source' });
   await editor.click();
   await page.keyboard.press('Control+End');
@@ -1225,6 +1393,7 @@ test('keeps each background external revision and earlier typing as separate key
   await page
     .getByRole('button', { name: 'Open navigation', exact: true })
     .click();
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open other.mdx', exact: true })
     .click();
@@ -1252,12 +1421,11 @@ test('keeps each background external revision and earlier typing as separate key
       .toBe(true);
     await expect(editor).toContainText('Other title');
   }
+  await navigation(page);
   await page
     .getByRole('button', { name: 'Open math/note.mdx', exact: true })
     .click();
-  await page
-    .getByRole('button', { name: 'Close navigation', exact: true })
-    .click();
+  await dismissNavigation(page);
   editor = page.getByRole('textbox', { name: 'MDX source' });
   await expect(editor).toContainText('External three 🌱');
   await editor.click();

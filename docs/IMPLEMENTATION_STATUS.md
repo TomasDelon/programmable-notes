@@ -1,8 +1,34 @@
 # Programmable Notes implementation status
 
+## Shared navigation readability and keyboard focus — validation in progress
+
+Confirmed note opens now dismiss the existing navigation overlay at every window
+width. Creation and recovery-copy focus use the same guarded handoff. Keyboard
+navigation transfers focus to the newly mounted visible Source/Preview editor,
+with the workspace as a fallback; stale requests, changed scopes and newer dialog
+focus cannot take that handoff. This extends the shared application under UX-01
+and EDIT-01 without changing source ownership or native file permissions.
+
+Chromium regressions check actual glyph hit-testing at 800×600, keyboard Enter,
+Source/Preview edits, exact physical source and Undo/Redo. The two browser suites
+passed 25 cases; the two focus unit suites passed 42 cases. Independent production
+review found no material issues. The first full check retained one obsolete unit
+expectation that successful navigation leaves the old button focused; the revised
+case requires new-editor focus and still rejects stale creation focus. A separate
+earlier intermittent Ctrl+K browser failure remains unexplained and is not claimed
+fixed by subsequent passes. A subsequent full run passed 1,144 units and 305
+tooling controls, then exposed seven link/tree fixtures addressing the now-closed
+navigation. Five explicit reopen actions preserve all existing assertions; the
+12 affected cases passed. The fresh full check then passed formatting, lint,
+strict types, 1,144 units, 305 tooling controls with zero skips, 168 browser cases,
+nine Pages cases and four local-storage cases. The production package passed
+inspection without security-test; installed acceptance is waiting for the owner’s
+OS authentication dialog. This is a checked source candidate, not completed
+native visual acceptance. This packet completes neither Phase 9 nor the twelve-phase milestone.
+
 ## External observation core — installed background acceptance passed
 
-The uncommitted Phase3 candidate now passed the strengthened installed journey on
+The delivered Phase3 candidate passed the strengthened installed journey on
 production V3 ELF827ce097…: independent direct/rename writes, three background
 revisions, four exact Undo/four Redo steps including physical-only line endings,
 five no-echo checks, unaffected other-note bytes/mode and fresh-process chooser

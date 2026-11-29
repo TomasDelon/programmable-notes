@@ -140,6 +140,7 @@ test('moves folders with their documents and preserves data and nested hierarchy
   await addFolder(page, 'A');
   await addFolder(page, 'B');
   await addNote(page, 'A');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
   const sourceBox = page
     .locator('.folder-tree-row')
     .filter({ has: page.locator('.left-folder-title[title="A"]') });

@@ -112,6 +112,7 @@ for (const [kind, conjunction] of [
     await expect(outgoing).toBeEnabled();
     await wikilink.click();
     await expect(title).toHaveText('Other');
+    await connections(page);
     const backlink = panel
       .getByRole('region', { name: 'Backlinks' })
       .getByRole('button', { name: /^Alpha/ });

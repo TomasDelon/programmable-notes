@@ -306,9 +306,7 @@ export function ProductRoot({
     sourcePanel,
     documentScroll,
     commands,
-    onOpened: () => {
-      if (window.innerWidth <= 720) setLeftOpen(false);
-    },
+    onOpened: () => setLeftOpen(false),
     isCurrentSource: (key, text) => {
       const sessionId = application
         .snapshot()
@@ -626,7 +624,11 @@ export function ProductRoot({
           <p>Choose a local folder to open your notes.</p>
         )}
       </aside>
-      <main className="main-panel" aria-label="Document workspace">
+      <main
+        className="main-panel"
+        aria-label="Document workspace"
+        tabIndex={-1}
+      >
         <div className="main-scroll" ref={documentScroll}>
           <div className="document-wrap">
             {document && metadata && id ? (

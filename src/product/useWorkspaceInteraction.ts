@@ -23,6 +23,7 @@ export interface WorkspaceInteractionInput {
   sourcePanel: RefObject<HTMLDivElement | null>;
   documentScroll: RefObject<HTMLDivElement | null>;
   commands: RefObject<EditorCommands>;
+  /** Confirmed navigation or accepted new-document focus, never a stale request. */
   onOpened?: () => void;
   isCurrentSource(id: string, snapshot: string): boolean;
   onError(reason: unknown): void;
@@ -39,6 +40,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     scope: object | undefined;
     request: number;
     initiator: Element | null;
+    mode: 'source' | 'preview';
   } | null>(null);
   useLayoutEffect(() => {
     latest.current = input;
@@ -76,19 +78,30 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       target.scope !== input.scope ||
       target.request !== navigationRequest.current ||
       input.selected !== target.id ||
-      input.mode !== 'source'
+      input.mode !== target.mode
     )
       return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== target.initiator)
       return;
-    input.sourcePanel.current
-      ?.querySelector<HTMLElement>('.cm-content')
-      ?.focus();
+    const source =
+      input.sourcePanel.current?.querySelector<HTMLElement>('.cm-content');
+    const rendered = input.documentScroll.current?.querySelector<HTMLElement>(
+      '.rendered-editor .ProseMirror',
+    );
+    const editor = (
+      target.mode === 'source' ? [source, rendered] : [rendered, source]
+    ).find((element) => element && !element.closest('[hidden]'));
+    const destination =
+      editor ?? input.documentScroll.current?.closest<HTMLElement>('main');
+    destination?.focus();
+    if (destination && document.activeElement === destination)
+      latest.current.onOpened?.();
   });
-  function focusCreatedDocument(
+  function requestDocumentFocus(
     id: string,
-    initiator: Element | null = document.activeElement,
+    initiator: Element | null,
+    mode: 'source' | 'preview',
   ) {
     pendingLocation.current = null;
     pendingFocus.current = {
@@ -97,8 +110,15 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       scope: latest.current.scope,
       request: ++navigationRequest.current,
       initiator,
+      mode,
     };
     setFocusRequest((value) => value + 1);
+  }
+  function focusCreatedDocument(
+    id: string,
+    initiator: Element | null = document.activeElement,
+  ) {
+    requestDocumentFocus(id, initiator, 'source');
   }
   useEffect(() => {
     const target = pendingLocation.current;
@@ -144,6 +164,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     const current = latest.current;
     const path = current.documentPath(id);
     if (!path || !current.canLeave()) return;
+    const initiator = document.activeElement;
     pendingLocation.current = null;
     const request = ++navigationRequest.current;
     const selecting = current.selectDocument(id);
@@ -172,7 +193,28 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       ].slice(-40);
       return { entries, cursor: entries.length - 1 };
     });
-    latest.current.onOpened?.();
+    const active = document.activeElement;
+    if (
+      !active ||
+      active === document.body ||
+      active === initiator ||
+      latest.current.documentScroll.current?.contains(active)
+    ) {
+      latest.current.onOpened?.();
+      // A row that is becoming inert cannot remain the keyboard destination.
+      // The same mount/scope/focus guard used by creation owns this transfer.
+      if (
+        !active ||
+        active === document.body ||
+        active === initiator ||
+        latest.current.selected !== opened
+      )
+        requestDocumentFocus(
+          opened,
+          active ?? initiator,
+          isMdxSource(path) ? latest.current.mode : 'source',
+        );
+    }
     latest.current.documentScroll.current?.scrollTo?.({
       top: 0,
       behavior: 'instant',

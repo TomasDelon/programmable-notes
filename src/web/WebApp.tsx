@@ -542,9 +542,7 @@ function WorkspaceBody({
     sourcePanel,
     documentScroll,
     commands,
-    onOpened: () => {
-      if (window.innerWidth <= 720) setLeftOpen(false);
-    },
+    onOpened: () => setLeftOpen(false),
     isCurrentSource: model.isCurrentSource,
     onError: (reason) =>
       setToast(
@@ -603,7 +601,6 @@ function WorkspaceBody({
         const entries = [...history.entries.slice(0, history.cursor + 1), key];
         return { entries, cursor: entries.length - 1 };
       });
-      if (window.innerWidth <= 720) setLeftOpen(false);
       return;
     }
     openLeft();
@@ -671,7 +668,6 @@ function WorkspaceBody({
         const entries = [...history.entries.slice(0, history.cursor + 1), key];
         return { entries, cursor: entries.length - 1 };
       });
-      if (window.innerWidth <= 720) setLeftOpen(false);
     }
     setNewItem(null);
   };
@@ -1740,7 +1736,11 @@ function WorkspaceBody({
           </div>
         </footer>
       </aside>
-      <main className="main-panel" aria-label="Document workspace">
+      <main
+        className="main-panel"
+        aria-label="Document workspace"
+        tabIndex={-1}
+      >
         <div className="main-scroll" ref={documentScroll}>
           <div className="document-wrap">
             <div className="document-heading">

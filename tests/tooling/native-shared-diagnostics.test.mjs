@@ -215,6 +215,7 @@ test('failure catch records a safe category and receipt exposes only derived fie
     recoveryResult: null,
     externalResult: null,
     profileResult: null,
+    readabilityResult: null,
     interruptionState: 'not_started',
     binarySha256: 'a'.repeat(64),
     checkpoints: [],
@@ -396,4 +397,207 @@ test('native button click waits for on-screen, painted, uniquely hit-tested targ
   );
   await clickButton('Open other.mdx');
   assert.equal(clickedAt, 3);
+});
+
+test('readable text requires every glyph to be painted, in viewport and unobstructed', () => {
+  let kind = 'valid';
+  const ancestor = { parentElement: null };
+  const node = { textContent: 'Short note' };
+  const span = { parentElement: null };
+  const target = {
+    textContent: 'Short note',
+    parentElement: ancestor,
+    closest: () => null,
+    contains: (hit) => hit === target,
+  };
+  span.parentElement = target;
+  node.parentElement = span;
+  let offset = 0;
+  const context = {
+    innerWidth: 800,
+    innerHeight: 600,
+    NodeFilter: { SHOW_TEXT: 4 },
+    getComputedStyle: (element) => ({
+      display: 'block',
+      visibility: 'visible',
+      opacity:
+        kind === 'transparent-ancestor' && element === ancestor ? '0' : '1',
+      color:
+        kind === 'transparent-text' ||
+        (kind === 'transparent-descendant' && element === span)
+          ? 'rgba(0, 0, 0, 0)'
+          : 'rgb(0, 0, 0)',
+    }),
+    document: {
+      querySelectorAll: () =>
+        kind === 'missing'
+          ? []
+          : kind === 'duplicate'
+            ? [target, target]
+            : [target],
+      createTreeWalker: () => {
+        let visited = false;
+        return { nextNode: () => (visited ? null : ((visited = true), node)) };
+      },
+      createRange: () => ({
+        setStart: (_node, value) => {
+          offset = value;
+        },
+        setEnd: () => {},
+        getBoundingClientRect: () => ({
+          left: kind === 'offscreen' && offset === 4 ? -2 : 100 + offset * 10,
+          right: 110 + offset * 10,
+          top: 100,
+          bottom: kind === 'clipped' && offset === 4 ? 601 : 120,
+          width: kind === 'zero-range' ? 0 : 10,
+          height: 20,
+        }),
+      }),
+      elementFromPoint: () =>
+        kind === 'null-hit'
+          ? null
+          : kind === 'overlay' && offset === 4
+            ? {}
+            : target,
+    },
+  };
+  const readable = runInNewContext(
+    `${declaration('readableText')}\nreadableText`,
+    context,
+  );
+  for (kind of [
+    'missing',
+    'duplicate',
+    'transparent-ancestor',
+    'transparent-text',
+    'transparent-descendant',
+    'offscreen',
+    'clipped',
+    'zero-range',
+    'null-hit',
+    'overlay',
+  ])
+    assert.equal(readable('.fixture', 'Short note'), false, kind);
+  kind = 'valid';
+  assert.equal(readable('.fixture', 'Different text'), false);
+  node.textContent = target.textContent = '   ';
+  assert.equal(readable('.fixture', '   '), false);
+  node.textContent = target.textContent = 'Short note';
+  assert.equal(readable('.fixture', 'Short note'), true);
+});
+
+test('editor viewport observes inner dimensions and bounds window adjustments', async () => {
+  const resize = declaration('editorViewport');
+  const requested = [];
+  const sizes = [
+    { width: 800, height: 560 },
+    { width: 800, height: 600 },
+  ];
+  const resizeViewport = runInNewContext(`${resize}\neditorViewport`, {
+    assert,
+    protocol: {
+      session: 'fixed-session',
+      wd: async (path, dimensions) => {
+        assert.equal(path, '/session/fixed-session/window/rect');
+        requested.push(dimensions);
+      },
+    },
+    sync: async () => sizes.shift(),
+  });
+  await resizeViewport();
+  assert.deepEqual(JSON.parse(JSON.stringify(requested)), [
+    { width: 800, height: 600 },
+    { width: 800, height: 640 },
+  ]);
+  for (const actual of [
+    { width: 0, height: 0 },
+    { width: 801, height: 600 },
+  ]) {
+    let calls = 0;
+    const refused = runInNewContext(`${resize}\neditorViewport`, {
+      assert,
+      protocol: {
+        session: 'fixed-session',
+        wd: async () => {
+          calls++;
+        },
+      },
+      sync: async () => actual,
+    });
+    await assert.rejects(refused());
+    assert(calls <= 3);
+  }
+});
+
+test('editor acquisition uses the actual row and Enter while other journeys retain pointer selection', async () => {
+  for (const journey of ['editor', 'external', 'recovery']) {
+    const actions = [];
+    const row = { opaqueElement: 'fixed-row' };
+    const acquire = runInNewContext(
+      `${declaration('chooseAndOpen')}\nchooseAndOpen`,
+      {
+        journey,
+        assert,
+        vault: '/synthetic/vault',
+        rootPid: async () => 123,
+        dialog: (...args) => actions.push(['dialog', ...args]),
+        clickButton: async (name) => actions.push(['click', name]),
+        waitFor: async (observe) =>
+          assert.equal(Boolean(await observe()), true),
+        actionableButton: () => {},
+        sync: async (script, args) => {
+          if (script.includes('return (')) return row;
+          if (script === 'arguments[0].focus()') {
+            assert.equal(args[0], row);
+            actions.push(['row-focus']);
+            return;
+          }
+          return true;
+        },
+        down: (value) => ({ type: 'keyDown', value }),
+        up: (value) => ({ type: 'keyUp', value }),
+        keys: async (values) =>
+          actions.push(['keys', JSON.parse(JSON.stringify(values))]),
+      },
+    );
+    await acquire();
+    assert.deepEqual(actions.slice(0, 2), [
+      ['click', 'Choose local vault'],
+      [
+        'dialog',
+        123,
+        'choose-folder',
+        'Choose local vault',
+        '/synthetic/vault',
+      ],
+    ]);
+    assert.deepEqual(
+      actions.slice(2),
+      journey === 'editor'
+        ? [
+            ['row-focus'],
+            [
+              'keys',
+              [
+                { type: 'keyDown', value: '\uE007' },
+                { type: 'keyUp', value: '\uE007' },
+              ],
+            ],
+          ]
+        : [['click', 'Open primary.mdx']],
+    );
+  }
+  const firstEdit = source.slice(
+    source.indexOf("stage = 'source_autosave';"),
+    source.indexOf("stage = 'undo_redo';"),
+  );
+  assert(
+    !firstEdit.includes('await source()'),
+    'Initial click must not mask keyboard focus',
+  );
+  assert(
+    firstEdit.indexOf('field?.contains(document.activeElement)') <
+      firstEdit.indexOf('await type(appended)'),
+    'Observe keyboard focus before typing',
+  );
 });

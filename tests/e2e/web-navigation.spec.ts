@@ -1,5 +1,44 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+
+// DOM visibility alone does not detect an overlay covering the document text.
+async function expectReadableText(target: Locator) {
+  await expect(target).toBeVisible();
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let characters = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? '';
+          for (let offset = 0; offset < text.length; offset++) {
+            if (!text.charAt(offset).trim()) continue;
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, offset + 1);
+            const box = range.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            if (
+              box.width <= 0 ||
+              box.height <= 0 ||
+              x < 0 ||
+              y < 0 ||
+              x >= innerWidth ||
+              y >= innerHeight ||
+              !hit ||
+              !element.contains(hit)
+            )
+              return false;
+            characters++;
+          }
+        }
+        return characters > 0;
+      }),
+    )
+    .toBe(true);
+}
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -54,6 +93,47 @@ async function createNote(page: Page, title: string) {
     page.getByRole('textbox', { name: 'MDX source', exact: true }),
   ).toBeVisible();
 }
+
+test('opening and creating web notes leaves readable document text at 800 pixels', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await launch(page);
+  await documentTools(page);
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  const title = page.getByRole('heading', {
+    name: 'Document title',
+    exact: true,
+  });
+  await expectReadableText(title);
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await expect(source).toBeFocused();
+  await page.keyboard.type('# Readable web note');
+  const line = source
+    .locator('.cm-line')
+    .filter({ hasText: '# Readable web note' });
+  await expectReadableText(line);
+  await line.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('Edited ');
+  await expect(source).toHaveText('Edited # Readable web note');
+  await page.keyboard.press('Control+z');
+  await expect(source).toHaveText('# Readable web note');
+  await saved(page);
+  await navigation(page);
+  await page
+    .locator('.left-folder-list')
+    .getByRole('button', { name: 'Open Welcome', exact: true })
+    .click();
+  await expect(title).toHaveText('Welcome');
+  await expectReadableText(title);
+  await chooseMode(page, 'Preview');
+  await expectReadableText(
+    page
+      .locator('.rendered-editor .ProseMirror')
+      .getByText('Your notes, with room to think.', { exact: true }),
+  );
+});
 
 test('new document accepts keyboard input when click animation work is deferred', async ({
   page,
@@ -327,15 +407,18 @@ test('Recent preserves insertion order, removes shortcuts only, and survives rel
   await createNote(page, 'Alpha');
   await createNote(page, 'Beta');
   await createNote(page, 'Gamma');
+  await navigation(page);
   const recent = page
     .getByRole('region', { name: 'Recent documents' })
     .locator('.recent-open');
   await expect(recent).toHaveText(['Welcome', 'Alpha', 'Beta', 'Gamma']);
 
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Alpha', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Alpha', 'Beta', 'Gamma']);
   await page
     .locator('.recent-row')
@@ -354,19 +437,23 @@ test('Recent preserves insertion order, removes shortcuts only, and survives rel
   ).toHaveText('Alpha');
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma']);
 
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Alpha', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
   await saved(page);
   await page.reload();
   await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Beta', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
 });
 
@@ -409,6 +496,7 @@ test('Trash restores exact source after an explicit rename with spaces', async (
   await dialog
     .getByRole('button', { name: 'Close Settings', exact: true })
     .click();
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', {

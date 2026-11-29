@@ -57,6 +57,7 @@ function fixture(
     files?: Record<string, string>;
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
+    openVaultSources?: NativeWorkspacePorts['openVaultSources'];
   } = {},
 ) {
   const files = options.files ?? {
@@ -83,23 +84,26 @@ function fixture(
           bytes: files[logicalPath]!.length,
         })),
       }),
-      openVaultSources: async (_vaultId, paths) => ({
-        status: 'acquired',
-        vaultId: 'vault',
-        documents: paths.map((logicalPath) => {
-          const count = (grants.get(logicalPath) ?? 0) + 1;
-          grants.set(logicalPath, count);
-          return {
-            id: 'private-grant-' + logicalPath + (count > 1 ? '-' + count : ''),
-            revision: 'disk-0',
-            logicalPath,
-            name: logicalPath,
-            displayPath: '/label/Notes/' + logicalPath,
-            source: files[logicalPath]!,
-            durabilityWarning: false,
-          };
-        }),
-      }),
+      openVaultSources:
+        options.openVaultSources ??
+        (async (_vaultId, paths) => ({
+          status: 'acquired',
+          vaultId: 'vault',
+          documents: paths.map((logicalPath) => {
+            const count = (grants.get(logicalPath) ?? 0) + 1;
+            grants.set(logicalPath, count);
+            return {
+              id:
+                'private-grant-' + logicalPath + (count > 1 ? '-' + count : ''),
+              revision: 'disk-0',
+              logicalPath,
+              name: logicalPath,
+              displayPath: '/label/Notes/' + logicalPath,
+              source: files[logicalPath]!,
+              durabilityWarning: false,
+            };
+          }),
+        })),
       createVaultSource:
         options.createVaultSource ??
         (async (_vaultId, path, source) => ({
@@ -145,16 +149,218 @@ function fixture(
 async function chooseAndOpen(path = 'note.md') {
   fireEvent.click(screen.getByRole('button', { name: 'Choose local vault' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open ' + path }));
-  return await screen.findByRole('textbox', { name: 'MDX source' });
+  const source = await screen.findByRole('textbox', { name: 'MDX source' });
+  await waitFor(() => expect(source).toHaveFocus());
+  return source;
 }
 async function mode(value: 'Source' | 'Preview') {
   fireEvent.click(screen.getByRole('button', { name: 'Show document modes' }));
   fireEvent.click(screen.getByRole('button', { name: value }));
 }
 
+function openNavigation() {
+  const trigger = screen.queryByRole('button', { name: 'Open navigation' });
+  if (trigger) fireEvent.click(trigger);
+}
+
+function expectNavigationClosed() {
+  expect(
+    screen.getByRole('button', { name: 'Open navigation' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    screen.queryByRole('complementary', { name: 'Document navigation' }),
+  ).toBeNull();
+}
+
+it('exposes a confirmed opened note and retains its canonical history when revisiting', async () => {
+  vi.stubGlobal('innerWidth', 800);
+  const mounted = fixture();
+  const source = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  const editor = EditorView.findFromDOM(source)!;
+  act(() =>
+    editor.dispatch({
+      changes: { from: editor.state.doc.length, insert: 'Retained edit.' },
+      userEvent: 'input.type',
+    }),
+  );
+  await waitFor(() =>
+    expect(mounted.application.documents.state(id).autosave.status).toBe(
+      'saved',
+    ),
+  );
+  expectNavigationClosed();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'Open other.mdx' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: 'Document title' }),
+    ).toHaveTextContent('other.mdx'),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'MDX source' })).toHaveFocus(),
+  );
+  expectNavigationClosed();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'Open note.md' }));
+  await waitFor(() =>
+    expect(mounted.application.snapshot().selectedSessionId).toBe(id),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'MDX source' })).toHaveFocus(),
+  );
+  expectNavigationClosed();
+  const returned = EditorView.findFromDOM(
+    screen.getByRole('textbox', { name: 'MDX source' }),
+  )!;
+  expect(mounted.application.session(id).witness.source).toBe(
+    original + 'Retained edit.',
+  );
+  act(() => {
+    expect(undo(returned)).toBe(true);
+  });
+  expect(mounted.application.session(id).witness.source).toBe(original);
+});
+
+it('hands a focused navigation row activation to the existing source editor for immediate typing', async () => {
+  vi.stubGlobal('innerWidth', 800);
+  const mounted = fixture();
+  await chooseAndOpen();
+  const originalId = mounted.application.snapshot().selectedSessionId!;
+  openNavigation();
+  const row = screen.getByRole('button', { name: 'Open other.mdx' });
+  row.focus();
+  expect(row).toHaveFocus();
+  // A keyboard-activated native button emits click with detail zero. The browser
+  // regression owns actual Enter activation; this test owns the focus handoff.
+  fireEvent.click(row, { detail: 0 });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: 'Document title' }),
+    ).toHaveTextContent('other.mdx'),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'MDX source' })).toHaveFocus(),
+  );
+  expectNavigationClosed();
+  const source = screen.getByRole('textbox', { name: 'MDX source' });
+  const editor = EditorView.findFromDOM(source)!;
+  const id = mounted.application.snapshot().selectedSessionId!;
+  expect(mounted.application.loadedDocument(id).logicalPath).toBe('other.mdx');
+  const before = mounted.application.session(id).witness.source;
+  act(() =>
+    editor.dispatch({
+      changes: {
+        from: editor.state.doc.length,
+        insert: 'Immediate row input.',
+      },
+      userEvent: 'input.type',
+    }),
+  );
+  expect(mounted.application.session(id).witness.source).toBe(
+    before + 'Immediate row input.',
+  );
+  expect(mounted.application.session(originalId).witness.source).toBe(original);
+  expect(source).toHaveFocus();
+});
+
+it('keeps navigation and the selected canonical note when opening another file is refused', async () => {
+  const mounted = fixture({
+    openVaultSources: async (_vaultId, paths) => {
+      if (paths.includes('other.mdx'))
+        return { status: 'refused', vaultId: 'vault', paths, code: 'io' };
+      return {
+        status: 'acquired',
+        vaultId: 'vault',
+        documents: [
+          {
+            id: 'private-grant-note.md',
+            revision: 'disk-0',
+            logicalPath: 'note.md',
+            name: 'note.md',
+            displayPath: '/label/Notes/note.md',
+            source: original,
+            durabilityWarning: false,
+          },
+        ],
+      };
+    },
+  });
+  const editor = await chooseAndOpen();
+  const id = mounted.application.snapshot().selectedSessionId!;
+  openNavigation();
+  const other = screen.getByRole('button', { name: 'Open other.mdx' });
+  other.focus();
+  fireEvent.click(other);
+  await screen.findByText('The operation could not finish.');
+  expect(mounted.application.snapshot().selectedSessionId).toBe(id);
+  expect(mounted.application.session(id).witness.source).toBe(original);
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(editor);
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  expect(other).toHaveFocus();
+});
+
+it('preserves newer navigation search focus when a held file open completes', async () => {
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const mounted = fixture({
+    openVaultSources: async (_vaultId, paths) => {
+      if (paths.includes('other.mdx')) await held;
+      return {
+        status: 'acquired',
+        vaultId: 'vault',
+        documents: paths.map((logicalPath) => ({
+          id: 'private-grant-' + logicalPath,
+          revision: 'disk-0',
+          logicalPath,
+          name: logicalPath,
+          displayPath: '/label/Notes/' + logicalPath,
+          source: logicalPath === 'note.md' ? original : '# Other\n',
+          durabilityWarning: false,
+        })),
+      };
+    },
+  });
+  await chooseAndOpen();
+  const first = mounted.application.snapshot().selectedSessionId!;
+  openNavigation();
+  const other = screen.getByRole('button', { name: 'Open other.mdx' });
+  other.focus();
+  fireEvent.click(other);
+  await waitFor(() =>
+    expect(mounted.application.snapshot().operation).toBe('open'),
+  );
+  const search = screen.getByRole('textbox', { name: 'Search documents' });
+  search.focus();
+  await act(async () => {
+    finish();
+    await held;
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: 'Document title' }),
+    ).toHaveTextContent('other.mdx'),
+  );
+  expect(search).toHaveFocus();
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  expect(mounted.application.session(first).witness.source).toBe(original);
+  expect(
+    mounted.application.loadedDocument(
+      mounted.application.snapshot().selectedSessionId!,
+    ).logicalPath,
+  ).toBe('other.mdx');
+});
+
 it('hands a confirmed new native document to the source editor for immediate typing', async () => {
   const mounted = fixture();
   await chooseAndOpen();
+  openNavigation();
   const create = screen.getByRole('button', { name: 'New document' });
   create.focus();
   fireEvent.click(create);
@@ -170,6 +376,7 @@ it('hands a confirmed new native document to the source editor for immediate typ
   );
   const id = mounted.application.snapshot().selectedSessionId!;
   expect(mounted.application.loadedDocument(id).logicalPath).toBe('new.mdx');
+  expectNavigationClosed();
   const editor = EditorView.findFromDOM(
     screen.getByRole('textbox', { name: 'MDX source' }),
   )!;
@@ -210,6 +417,7 @@ it.each(['cancelled', 'replaced', 'newer focus'] as const)(
       },
     });
     await chooseAndOpen();
+    openNavigation();
     const create = screen.getByRole('button', { name: 'New document' });
     create.focus();
     fireEvent.click(create);
@@ -239,7 +447,12 @@ it.each(['cancelled', 'replaced', 'newer focus'] as const)(
       fireEvent.click(
         await screen.findByRole('button', { name: 'Open note.md' }),
       );
-      await screen.findByRole('textbox', { name: 'MDX source' });
+      await waitFor(() =>
+        expect(
+          screen.getByRole('textbox', { name: 'MDX source' }),
+        ).toHaveFocus(),
+      );
+      openNavigation();
       fireEvent.click(screen.getByRole('button', { name: 'New document' }));
     }
     await act(async () => {
@@ -249,6 +462,9 @@ it.each(['cancelled', 'replaced', 'newer focus'] as const)(
     await waitFor(() =>
       expect(mounted.application.snapshot().operation).toBeNull(),
     );
+    expect(
+      screen.getByRole('button', { name: 'Close navigation' }),
+    ).toHaveAttribute('aria-expanded', 'true');
     if (outcome === 'cancelled' || outcome === 'newer focus') {
       expect(
         screen.queryByRole('dialog', { name: 'New document' }),
@@ -273,6 +489,7 @@ it('keeps a refused native creation dialog and source ownership intact', async (
   });
   const oldEditor = await chooseAndOpen();
   const oldId = mounted.application.snapshot().selectedSessionId;
+  openNavigation();
   fireEvent.click(screen.getByRole('button', { name: 'New document' }));
   fireEvent.click(screen.getByRole('button', { name: 'Create document' }));
   await waitFor(() =>
@@ -284,6 +501,9 @@ it('keeps a refused native creation dialog and source ownership intact', async (
   expect(
     screen.getByRole('textbox', { name: 'Vault-relative filename' }),
   ).toHaveFocus();
+  expect(
+    screen.getByRole('button', { name: 'Close navigation' }),
+  ).toHaveAttribute('aria-expanded', 'true');
   expect(mounted.application.snapshot().selectedSessionId).toBe(oldId);
   expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(oldEditor);
 });
@@ -341,6 +561,7 @@ it('retains loaded syntax identity, selected text and navigation when refreshed 
     await mounted.application.refreshInventory();
   });
   expect(mounted.application.loadedDocument(id).logicalPath).toBe('plain.md');
+  openNavigation();
   expect(screen.getByRole('button', { name: 'Open plain.md' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -364,12 +585,14 @@ it('blocks changing notes synchronously while the document owns an IME draft', a
   const id = mounted.application.snapshot().selectedSessionId!;
   fireEvent.compositionStart(editor);
   expect(mounted.application.documents.state(id).unapplied).toBe(true);
+  openNavigation();
   fireEvent.click(screen.getByRole('button', { name: 'Open other.mdx' }));
   expect(mounted.application.snapshot().selectedSessionId).toBe(id);
   fireEvent.compositionEnd(editor);
   await waitFor(() =>
     expect(mounted.application.documents.state(id).unapplied).toBe(false),
   );
+  openNavigation();
   fireEvent.click(screen.getByRole('button', { name: 'Open other.mdx' }));
   await waitFor(() =>
     expect(
@@ -472,6 +695,7 @@ it('closes a saved session through the supported command and reopens a fresh ide
   await waitFor(() =>
     expect(mounted.application.snapshot().selectedSessionId).toBeNull(),
   );
+  openNavigation();
   fireEvent.click(screen.getByRole('button', { name: 'Open note.md' }));
   await waitFor(() =>
     expect(mounted.application.snapshot().selectedSessionId).not.toBeNull(),
@@ -591,6 +815,7 @@ it('recovery dialog creates a saved independent copy through the actual native p
   await waitFor(() =>
     expect(screen.getByRole('textbox', { name: 'MDX source' })).toHaveFocus(),
   );
+  expectNavigationClosed();
   expect(create).toHaveBeenCalledExactlyOnceWith(
     'vault',
     'recovered.md',
@@ -759,6 +984,9 @@ it.each(['cancelled', 'newer focus'] as const)(
     });
     await waitFor(() => expect(h.application.snapshot().operation).toBeNull());
     expect(screen.queryByRole('dialog', { name: 'Recover a copy' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Close navigation' }),
+    ).toHaveAttribute('aria-expanded', 'true');
     expect(
       screen.getByRole('textbox', { name: 'MDX source' }),
     ).not.toHaveFocus();
@@ -1217,6 +1445,7 @@ it('keeps each background external adoption in genuine Source history before ear
     });
     const id = h.application.snapshot().selectedSessionId!;
     const local = original + 'Local';
+    openNavigation();
     fireEvent.click(screen.getByRole('button', { name: 'Open other.mdx' }));
     await waitFor(() =>
       expect(
@@ -1234,6 +1463,7 @@ it('keeps each background external adoption in genuine Source history before ear
       });
       expect(h.application.session(id).witness.source).toBe(source);
     }
+    openNavigation();
     fireEvent.click(screen.getByRole('button', { name: 'Open note.md' }));
     await waitFor(() =>
       expect(

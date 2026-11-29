@@ -82,12 +82,24 @@ it('does not replace a newer dialog focus with creation focus', () => {
 
 it('retires creation focus when a newer document navigation wins', () => {
   const view = fixture();
+  const originalEditor = screen.getByRole('textbox', { name: 'MDX source' });
   act(() => {
     view.interaction.focusCreatedDocument('two.mdx');
     void view.interaction.openDocument('three.mdx');
   });
   view.mounted.rerender(<view.Workspace selected="three.mdx" />);
-  expect(screen.getByRole('button', { name: 'New document' })).toHaveFocus();
+  const navigationEditor = screen.getByRole('textbox', { name: 'MDX source' });
+  expect(navigationEditor).not.toBe(originalEditor);
+  expect(navigationEditor).toHaveFocus();
+
+  const newer = screen.getByRole('textbox', { name: 'Newer dialog' });
+  newer.focus();
+  // A late creation selection cannot revive its superseded focus request.
+  view.mounted.rerender(<view.Workspace selected="two.mdx" />);
+  const creationEditor = screen.getByRole('textbox', { name: 'MDX source' });
+  expect(creationEditor).not.toBe(navigationEditor);
+  expect(creationEditor).not.toHaveFocus();
+  expect(newer).toHaveFocus();
 });
 
 it('retires creation focus when the workspace owner changes', () => {
