@@ -1,10 +1,18 @@
 # Project state
 
-Updated 29 November 2026. Continue the approved plan locally; preserve source,
-Recovery stores, synthetic fixtures, retained packages and all failed evidence.
-Private operational ledger: `.superpowers/sdd/approved-plan/progress.md`.
+Updated 30 November 2026. The approved Linux finish plan remains in progress.
+The approved working branch is fix/preview-markdown-input. Preserve all local
+edits, retained fixtures, Recovery records and failed receipts.
 
-## Current packet — inactive retained-publication preparation
+## Current Linux implementation
+
+Review changes and Save my version as a copy use the canonical session and an editor-only, grant-free exclusive-create operation. A lost acknowledgement keeps the original paused and gates retries on read-only inspection. Copy choices are bound to the displayed session, local witness, observed revision and vault. The installed writer journey verified both exact files after restart. The installed Settings journey verified undo across a Mathematics toggle and correction of invalid TeX on the document surface. See the [dated receipts](docs/security-evidence/2026-11-30-conflict-copy/README.md).
+
+Safe conflict replacement remains gated. An ordinary writer can change the original after the final check or continue through an unlinked descriptor. Retained preparation has no verified bounded lifetime for such a displaced inode. Item 4 has read-only grant provenance and endpoint checks. Publishing a move still needs scoped reservations and recovery after uncertainty, before link rewriting or Trash can use it. Item 8 requires the reviewed 8 GiB guest plus host overhead. General native React remains disabled. The inactive updater has synthetic Debian identity and downgrade tests. Configured distribution and recovery of a PackageKit transaction after application process death remain open.
+
+The private task ledger is `.superpowers/sdd/approved-plan/progress.md`. Native relocation and copy tests use a private checkout-local TMPDIR when the host tmpfs is full. The earlier full native run failed during unrelated inventory fixture creation with ENOSPC. Source inspection, synthetic control checks and installed receipts have separate scopes.
+
+## Previous packet — inactive retained-publication preparation
 
 Baseline is pushed 0a295a0cb45d82576ec8ef8b79069a4f42b7a920. The new packet is
 library-only preparation under DATA-01 / EDIT-01, A04 / A05 / A07 and approved

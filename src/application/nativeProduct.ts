@@ -514,6 +514,9 @@ export function createNativeProduct(
       operation: state.operation,
       error: state.error ?? localError,
       unresolvedCleanup: state.unresolvedCleanup,
+      ...(state.uncertainConflictCopy
+        ? { uncertainConflictCopy: state.uncertainConflictCopy }
+        : {}),
       closing,
       closeRequestId: closeActive
         ? capturedCloseRequest
@@ -1047,6 +1050,21 @@ export function createNativeProduct(
   void protect().catch(() => {});
   return {
     snapshot: () => refresh(false),
+    ...(workspace.saveConflictCopy && workspace.inspectConflictCopy
+      ? {
+          saveConflictCopy(expected, path) {
+            const generation = structuralGeneration;
+            const witness = { ...expected, local: { ...expected.local } };
+            return perform(() => {
+              if (generation !== structuralGeneration)
+                throw Error('The selected note changed.');
+              return workspace.saveConflictCopy!(witness, path);
+            });
+          },
+          inspectConflictCopy: () =>
+            perform(() => workspace.inspectConflictCopy!()),
+        }
+      : {}),
     ...(updatePort ? { checkForUpdates, installUpdate } : {}),
     ...(contextPort
       ? {

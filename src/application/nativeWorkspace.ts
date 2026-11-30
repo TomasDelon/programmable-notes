@@ -1,3 +1,9 @@
+import {
+  decodeConflictCopy,
+  type ConflictCopyWitness,
+  type ConflictCopyResult,
+  type ConflictCopyRequest,
+} from '../documents/conflictCopy';
 import { createNativeSessions } from '../documents/nativeSessions';
 import type { NativeDocument } from '../documents/workspace';
 import type {
@@ -23,7 +29,9 @@ export type NativeWorkspacePorts = Pick<
   | 'close'
 > &
   Partial<NativeObservationPorts> &
-  Partial<Pick<typeof nativeDocuments, 'createVaultDirectory'>>;
+  Partial<
+    Pick<typeof nativeDocuments, 'createVaultDirectory' | 'conflictCopy'>
+  >;
 export interface NativeWorkspaceObservationScope {
   readonly sessionId: string;
   readonly vaultId: string;
@@ -46,6 +54,7 @@ export interface NativeWorkspaceState {
   readonly operation: Operation | null;
   readonly error: string | null;
   readonly unresolvedCleanup: number;
+  readonly uncertainConflictCopy?: { sessionId: string; path: string };
 }
 type Listener = (state: NativeWorkspaceState) => void;
 
@@ -289,6 +298,7 @@ export function createNativeWorkspace(
     openVaultSources,
     createVaultSource,
     createVaultDirectory,
+    conflictCopy,
     save,
     close,
     observe,
@@ -339,10 +349,17 @@ export function createNativeWorkspace(
   const unresolvedGrants = new Set<string>();
   let uncertainResponses = 0;
   const uncertainDirectoryOperations = new Set<string>();
+  let copySequence = 0;
+  let copyInFlight = false;
+  let uncertainCopy: {
+    sessionId: string;
+    request: ConflictCopyRequest;
+  } | null = null;
   const cleanupCount = () =>
     unresolvedGrants.size +
     uncertainResponses +
-    uncertainDirectoryOperations.size;
+    uncertainDirectoryOperations.size +
+    Number(!!uncertainCopy);
   const listeners = new Set<{ listener: Listener }>();
   const pendingListeners = new Set<{ listener: Listener }>();
   let notificationPending = false;
@@ -362,6 +379,14 @@ export function createNativeWorkspace(
       operation,
       error,
       unresolvedCleanup: cleanupCount(),
+      ...(uncertainCopy
+        ? {
+            uncertainConflictCopy: {
+              sessionId: uncertainCopy.sessionId,
+              path: uncertainCopy.request.path,
+            },
+          }
+        : {}),
     };
   }
   function notify(initial?: { listener: Listener }) {
@@ -658,6 +683,8 @@ export function createNativeWorkspace(
     if (!associations.has(sessionId))
       throw Error('Document session is not in this workspace.');
     if (selected === sessionId) return;
+    if (copyInFlight || uncertainCopy)
+      throw Error('Inspect the pending copy before switching notes.');
     if (uncertainDirectoryOperations.size)
       throw new DirectoryCreationUncertain();
     if (!canLeaveSelection())
@@ -714,6 +741,42 @@ export function createNativeWorkspace(
       // future work; never infer no side effects from native error message strings.
       uncertainResponses++;
       throw new UncertainAcquisition(kind);
+    }
+  }
+  async function dispatchCopy(
+    sessionId: string,
+    request: ConflictCopyRequest,
+  ): Promise<ConflictCopyResult> {
+    copyInFlight = true;
+    try {
+      let response: unknown;
+      try {
+        response = await conflictCopy!(request);
+      } catch {
+        // The exclusive create may already have published its destination.
+      }
+      const result = decodeConflictCopy(request, response);
+      if (result.status === 'uncertain') {
+        uncertainCopy = { sessionId, request };
+      } else {
+        uncertainCopy = null;
+        if (
+          result.status === 'created' ||
+          result.status === 'matching' ||
+          result.status === 'different'
+        ) {
+          // Get actual membership and metadata through the existing scoped inventory.
+          try {
+            await index(request.vaultId);
+          } catch {
+            /* index records stale metadata */
+          }
+        }
+      }
+      return result;
+    } finally {
+      copyInFlight = false;
+      notify();
     }
   }
   async function index(vaultId: string) {
@@ -1113,6 +1176,71 @@ export function createNativeWorkspace(
             }),
         }
       : {}),
+    ...(conflictCopy
+      ? {
+          saveConflictCopy: (expected: ConflictCopyWitness, path: string) =>
+            run('create', async () => {
+              const vaultId = requireVault();
+              const association = associations.get(expected.sessionId);
+              if (
+                !association ||
+                selected !== association.sessionId ||
+                vaultId !== association.vaultId ||
+                vault?.displayPath !== expected.vaultLabel
+              )
+                throw Error('The selected note or vault changed.');
+              const current = controller.state(association.sessionId);
+              if (
+                current.phase !== 'open' ||
+                !sessions
+                  .get(association.sessionId)
+                  ?.isCurrent(expected.local) ||
+                !current.externalObservation?.observed ||
+                current.externalObservation.issue ||
+                current.externalObservation.observed.diskRevision !==
+                  expected.diskRevision ||
+                current.unapplied ||
+                current.retainedFailures.length
+              )
+                throw Error(
+                  'Review the current versions before saving a copy.',
+                );
+              if (
+                !validPath(path) ||
+                path === association.logicalPath ||
+                [...associations.values()].some(
+                  (entry) => entry.logicalPath === path,
+                )
+              ) {
+                return {
+                  status: 'refused',
+                  path,
+                  message: 'Choose an unused vault-relative filename.',
+                } satisfies ConflictCopyResult;
+              }
+              return dispatchCopy(association.sessionId, {
+                vaultId,
+                path,
+                source: expected.local.source,
+                copy: { action: 'publish', operationId: ++copySequence },
+              });
+            }),
+          inspectConflictCopy: () =>
+            run('index', async () => {
+              if (
+                !uncertainCopy ||
+                selected !== uncertainCopy.sessionId ||
+                vault?.vaultId !== uncertainCopy.request.vaultId
+              )
+                throw Error('No pending copy to inspect in this note.');
+              const { sessionId, request } = uncertainCopy;
+              return dispatchCopy(sessionId, {
+                ...request,
+                copy: { ...request.copy, action: 'inspect' },
+              });
+            }),
+        }
+      : {}),
     create: (path: string, source: string) =>
       run('create', async () => {
         if (!validPath(path) || typeof source !== 'string')
@@ -1154,6 +1282,8 @@ export function createNativeWorkspace(
       }),
     close: (sessionId: string) =>
       run('close', async () => {
+        if (uncertainCopy?.sessionId === sessionId)
+          throw Error('Inspect the pending copy before closing this note.');
         if (!associations.has(sessionId))
           throw Error('Document session is not in this workspace.');
         await controller.close(sessionId);

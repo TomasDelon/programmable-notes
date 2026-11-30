@@ -31,7 +31,7 @@ assert.notEqual(
 assert.equal(process.argv.length, 2, 'No command-line options');
 const journey = process.env.NATIVE_SHARED_JOURNEY ?? 'editor';
 assert(
-  ['editor', 'recovery', 'external'].includes(journey),
+  ['editor', 'recovery', 'external', 'review'].includes(journey),
   'Fixed installed journey required',
 );
 const installed = '/usr/bin/programmable-notes';
@@ -44,8 +44,14 @@ await chmod(fixture, 0o700);
 const vault = join(fixture, 'vault');
 await mkdir(vault, { mode: 0o700 });
 const file = join(vault, 'primary.mdx');
+const pluginWitness =
+  journey === 'editor' &&
+  process.env.NATIVE_LOCAL_PROFILE === 'run-private-xdg-v1';
+const body = pluginWitness ? 'Body. Value $x^2$.' : 'Body.';
 const original =
-  '\uFEFFimport React from "react"\r\n\r\n{/* synthetic retained comment */}\n<NeverExecute value={{ text: "Café 😀" }} />\r\n\r\n# Shared editor\r\n\r\nBody.\r\n';
+  '\uFEFFimport React from "react"\r\n\r\n{/* synthetic retained comment */}\n<NeverExecute value={{ text: "Café 😀" }} />\r\n\r\n# Shared editor\r\n\r\n' +
+  body +
+  '\r\n';
 const appended = 'Appended.';
 const saved = original + appended;
 const visualSaved = saved.replace('Appended.', 'Appended.&#32;Visual.');
@@ -883,6 +889,215 @@ async function openContextSettings() {
   );
   stage = before;
 }
+async function pluginCheckbox(name) {
+  const checkbox = await sync(
+    `const labels = [...document.querySelectorAll('[role="dialog"][aria-label="Settings"] label')];
+     return labels.find(label => label.querySelector('strong')?.textContent === arguments[0])
+       ?.querySelector('input[type="checkbox"]') ?? null`,
+    [name],
+  );
+  assert(checkbox, 'Core plugin setting required');
+  return checkbox;
+}
+async function requirePluginSettings(mathEnabled) {
+  const math = await pluginCheckbox('Mathematics');
+  const react = await pluginCheckbox('React components');
+  assert.equal(await sync('return arguments[0].checked', [math]), mathEnabled);
+  assert.equal(await sync('return arguments[0].checked', [react]), true);
+  return math;
+}
+async function requireMathPresentation(enabled) {
+  await waitFor(() =>
+    sync(
+      `const host = document.querySelector('[aria-label="Editable document"] .rendered-math-host');
+       const raw = host?.querySelector('.rendered-math-source');
+       const rendered = host?.querySelector('.rendered-math-render');
+       return raw?.textContent === '$x^2$' && raw.hidden === arguments[0] &&
+         rendered?.hidden === !arguments[0] && Boolean(rendered?.querySelector('.katex')) === arguments[0]`,
+      [enabled],
+    ),
+  );
+}
+// WebDriver supplies ordinary keyboard and pointer input on the installed editor.
+// The page-side observations below only read the focused surface and selection.
+async function verifyMathCorrection() {
+  stage = 'math_baseline';
+  const preview = '[aria-label="Editable document"]';
+  const formulas = () =>
+    sync(
+      `return [...document.querySelectorAll(arguments[0] + ' .rendered-math-host .rendered-math-source')].map(raw => raw.textContent)`,
+      [preview],
+    );
+  const baseline = await formulas();
+  assert.deepEqual(baseline, ['$x^2$']);
+  const tail = await sync(
+    `return [...document.querySelectorAll(arguments[0] + ' p')].at(-1) ?? null`,
+    [preview],
+  );
+  await click(tail);
+  await chord('\uE010');
+  async function requireDocumentCaret() {
+    await waitFor(() =>
+      sync(
+        `const editor = document.querySelector(arguments[0]), selection = document.getSelection();
+         return editor && editor === document.activeElement && selection?.isCollapsed &&
+           editor.contains(selection.anchorNode) && !editor.querySelector('textarea,input,.cm-editor,[contenteditable="true"]');`,
+        [preview],
+      ),
+    );
+  }
+  stage = 'math_unfinished_dollar';
+  await type('$');
+  stage = 'math_unfinished_caret';
+  await requireDocumentCaret();
+  stage = 'math_unfinished_presentation';
+  await waitFor(() =>
+    sync(
+      `const p = [...document.querySelectorAll(arguments[0] + ' p')].at(-1);
+       return p?.textContent.endsWith('Visual.$');`,
+      [preview],
+    ),
+  );
+  assert.deepEqual(
+    await formulas(),
+    baseline,
+    'Unfinished dollar stays ordinary prose',
+  );
+  // Ordinary typed dollars are escaped in Markdown until a closing delimiter pairs them.
+  stage = 'math_unfinished_disk';
+  await bytes(visualSaved + '\\$');
+  stage = 'math_invalid_closed';
+  await type('x^$');
+  stage = 'math_invalid_disk';
+  await bytes(visualSaved + '$x^$');
+  stage = 'math_invalid_caret';
+  await requireDocumentCaret();
+  stage = 'math_invalid_presentation';
+  assert.deepEqual(await formulas(), [...baseline, '$x^$']);
+  const invalidRaw = preview + ' .rendered-math-invalid .rendered-math-source';
+  await waitFor(() =>
+    sync(
+      `const raw = document.querySelector(arguments[0]);
+       return raw?.textContent === '$x^$' && !raw.hidden && raw.getClientRects().length > 0 &&
+         getComputedStyle(raw).color !== getComputedStyle(raw.closest('p')).color;`,
+      [invalidRaw],
+    ),
+  );
+  // Place the caret before the closing dollar with real arrows from the clicked offset.
+  stage = 'math_correct_in_document';
+  const raw = await sync('return document.querySelector(arguments[0])', [
+    invalidRaw,
+  ]);
+  await click(raw);
+  const caretOffset = () =>
+    sync(
+      `const raw = document.querySelector(arguments[0]), selection = document.getSelection();
+     if (!raw || !selection?.rangeCount || !selection.isCollapsed || !raw.contains(selection.anchorNode)) return null;
+     const range = selection.getRangeAt(0).cloneRange();
+     range.setStart(raw, 0);
+     return range.toString().length;`,
+      [invalidRaw],
+    );
+  const offset = await caretOffset();
+  assert(
+    Number.isInteger(offset) && offset >= 0 && offset <= 4,
+    'Pointer placed the caret in the formula',
+  );
+  const target = '$x^'.length;
+  const arrow = offset < target ? '\uE014' : '\uE012';
+  for (let step = 0; step < Math.abs(target - offset); step++)
+    await keys([down(arrow), up(arrow)]);
+  assert.equal(await caretOffset(), target);
+  await type('3');
+  stage = 'math_corrected_caret';
+  await requireDocumentCaret();
+  stage = 'math_corrected_disk';
+  await bytes(visualSaved + '$x^3$');
+  await click(
+    await sync('return document.querySelector(arguments[0] + " h1")', [
+      preview,
+    ]),
+  );
+  stage = 'math_corrected_presentation';
+  await waitFor(() =>
+    sync(
+      `const p = [...document.querySelectorAll(arguments[0] + ' p')].at(-1);
+       const host = [...(p?.querySelectorAll('.rendered-math-host') ?? [])].at(-1);
+       return host?.querySelector('.rendered-math-source[hidden]')?.textContent === '$x^3$' &&
+         Boolean(host.querySelector('.rendered-math-render:not([hidden]) .katex')) &&
+         !host.classList.contains('rendered-math-invalid');`,
+      [preview],
+    ),
+  );
+  assert.deepEqual(await formulas(), [...baseline, '$x^3$']);
+  stage = 'math_undo_to_original';
+  // Keystroke grouping may vary. Each undo must reach an earlier exact authored
+  // state, including the unchanged mixed line endings and opaque JSX elsewhere.
+  const states = ['', '\\$', '\\$x', '\\$x^', '$x^$', '$x^3$'].map(
+    (suffix) => visualSaved + suffix,
+  );
+  let position = states.length - 1;
+  while (position > 0) {
+    await chord('z');
+    let previous;
+    await waitFor(async () => {
+      previous = states.indexOf(await readFile(file, 'utf8'));
+      return previous >= 0 && previous < position;
+    });
+    position = previous;
+    await bytes(states[position]);
+  }
+  assert.deepEqual(await formulas(), baseline);
+  await checkpoint(
+    'actual-preview-unfinished-invalid-corrected-math-undo-exact-file',
+  );
+}
+async function verifyPluginHistory() {
+  stage = 'plugin_toggle';
+  await requireMathPresentation(true);
+  const before = await stat(file, { bigint: true });
+  await openContextSettings();
+  await click(await requirePluginSettings(true));
+  await requirePluginSettings(false);
+  await clickButton('Close Settings');
+  await requireMathPresentation(false);
+  await bytes(visualSaved);
+  const after = await stat(file, { bigint: true });
+  for (const key of ['dev', 'ino', 'mtimeNs'])
+    assert.equal(after[key], before[key]);
+
+  stage = 'plugin_preview_history';
+  await click(
+    await sync(
+      `return [...document.querySelectorAll('[aria-label="Editable document"] p')].at(-1) ?? null`,
+    ),
+  );
+  await chord('\uE010');
+  await type('Z');
+  await bytes(visualSaved + 'Z');
+  await chord('z');
+  await bytes(visualSaved);
+  await chord('z');
+  await bytes(saved);
+  await chord('z', true);
+  await bytes(visualSaved);
+  await requireMathPresentation(false);
+  await checkpoint(
+    'actual-math-toggle-exact-file-preview-edit-and-history-across-settings',
+  );
+}
+async function verifyPluginReopened() {
+  stage = 'plugin_fresh_process';
+  await mode('Preview');
+  await requireMathPresentation(false);
+  await openContextSettings();
+  await requirePluginSettings(false);
+  await clickButton('Close Settings');
+  await bytes(visualSaved);
+  await checkpoint(
+    'actual-math-disabled-after-fresh-authorization-react-enabled-exact-file',
+  );
+}
 async function prepareContextRestart() {
   contextResult = {
     settingsChanged: false,
@@ -1148,7 +1363,46 @@ try {
     });
     directoryResult = await directoryWitness.run();
   }
-  if (external) {
+  if (journey === 'review') {
+    const { verifyInstalledConflictReview } =
+      await import('./native-shared-external.mjs');
+    const verifyCopy = await verifyInstalledConflictReview({
+      fixture,
+      original,
+      clickButton,
+      source,
+      sync,
+      waitFor,
+      chord,
+      type,
+      press: (key) => keys([down(key), up(key)]),
+      setStage: (value) => {
+        stage = value;
+      },
+      checkpoint,
+    });
+    // The writer deliberately left a pending conflict in this disposable profile.
+    await interrupt(first);
+    stage = 'review_copy_restart';
+    const reopened = await start();
+    await chooseAndOpen();
+    if (
+      !(await sync(
+        `return document.querySelector('[aria-label="Close navigation"]')?.getAttribute('aria-expanded') === 'true'`,
+      ))
+    ) {
+      await chord('\\');
+    }
+    await clickButton('Open ' + verifyCopy.name);
+    await waitFor(() =>
+      sync(
+        `return document.querySelector('[aria-label="Document title"]')?.textContent === arguments[0]`,
+        [verifyCopy.name],
+      ),
+    );
+    await verifyCopy.afterRestart();
+    await normalClose(reopened);
+  } else if (external) {
     externalResult = await external.run({
       first,
       setStage: (value) => {
@@ -1284,6 +1538,10 @@ try {
     await bytes(visualSaved);
     await checkpoint('actual-preview-keyboard-undo-redo-autosave');
     await screenshot('screenshot-preview.png');
+    if (pluginWitness) {
+      await verifyMathCorrection();
+      await verifyPluginHistory();
+    }
     await mode('Source');
     await sourceShows(visualSaved);
     await bytes(visualSaved);
@@ -1333,6 +1591,10 @@ try {
     await directoryWitness?.restart();
     await checkpoint('fresh-process-chooser-reopen-exact-file');
     stage = 'final_os_close';
+    if (pluginWitness) {
+      await verifyPluginReopened();
+      stage = 'final_os_close';
+    }
     execFileSync(
       '/usr/bin/python3',
       ['-I', 'scripts/native-close-window.py', String(second)],
@@ -1460,11 +1722,13 @@ try {
         cleanupVerified,
         forcedCleanup,
         scope:
-          journey === 'external'
-            ? 'Installed external direct/rename writer, exact source/history/autosave/restart and sampled latency; no React or containment acceptance'
-            : journey === 'recovery'
-              ? 'Installed shared editor save failure, interruption and explicit new-copy recovery; no React or containment acceptance'
-              : 'Installed shared editor, real chooser/keyboard/autosave/close/reopen; no React or containment acceptance',
+          journey === 'review'
+            ? 'Installed conflict inspection, keyboard history and independent disk readback'
+            : journey === 'external'
+              ? 'Installed external direct/rename writer, exact source/history/autosave/restart and sampled latency; no React or containment acceptance'
+              : journey === 'recovery'
+                ? 'Installed shared editor save failure, interruption and explicit new-copy recovery; no React or containment acceptance'
+                : 'Installed shared editor, real chooser/keyboard/autosave/close/reopen; no React or containment acceptance',
       },
       null,
       2,

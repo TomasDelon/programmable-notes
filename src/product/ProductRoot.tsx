@@ -2,6 +2,7 @@ import type {
   ProductPreferences,
   ProductPreferenceServices,
 } from './productPreferences';
+import { ConflictReviewDialog } from './ConflictReviewDialog';
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
 import { ProductUpdates } from './ProductUpdates';
 import {
@@ -134,6 +135,18 @@ export function ProductRoot({
     vaultLabel: string | null;
   } | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [reviewOwner, setReviewOwner] = useState<{
+    application: ProductApplication;
+    id: string;
+    vaultLabel: string | null;
+  } | null>(null);
+  const reviewOpen =
+    !!reviewOwner &&
+    reviewOwner.application === application &&
+    reviewOwner.id === id &&
+    reviewOwner.vaultLabel === snapshot.vaultLabel &&
+    !!document;
+  if (reviewOwner && !reviewOpen) setReviewOwner(null);
   const creationRequest = useRef(0);
   const [filename, setFilename] = useState('Untitled.md');
   const [query, setQuery] = useState('');
@@ -492,7 +505,8 @@ export function ProductRoot({
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
       // Recovery's modal controls own keyboard input, including native undo.
       // Do not dispatch background document commands or open another overlay.
-      if ((recoveryOpen && snapshot.recovery) || folderOpen) return;
+      if ((recoveryOpen && snapshot.recovery) || folderOpen || reviewOpen)
+        return;
       if (
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'k' &&
@@ -872,6 +886,24 @@ export function ProductRoot({
                     <span role="status" aria-label="Document save status">
                       {saveLabel}
                     </span>
+                    {(document.externalObservation ||
+                      snapshot.uncertainConflictCopy?.sessionId === id) && (
+                      <button
+                        type="button"
+                        className="web-button"
+                        onClick={() =>
+                          setReviewOwner({
+                            application,
+                            id,
+                            vaultLabel: snapshot.vaultLabel,
+                          })
+                        }
+                      >
+                        {document.externalObservation
+                          ? 'Review changes'
+                          : 'Inspect pending copy'}
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="editor-section">
@@ -1027,6 +1059,29 @@ export function ProductRoot({
             interaction.runCommand(result, () => setCommandOpen(false), action)
           }
           onClose={() => setCommandOpen(false)}
+        />
+      )}
+      {reviewOpen && document && (
+        <ConflictReviewDialog
+          application={application}
+          snapshot={snapshot}
+          session={document}
+          shouldRestoreFocus={() => {
+            const active = globalThis.document.activeElement;
+            return (
+              mounted.current &&
+              latest.current.application === application &&
+              application.snapshot().selectedSessionId === reviewOwner.id &&
+              application.snapshot().vaultLabel === reviewOwner.vaultLabel &&
+              interaction.shouldRestoreDialogFocus() &&
+              (!active ||
+                active === globalThis.document.body ||
+                !!active.closest(
+                  '[role="dialog"][aria-label="Review changes"]',
+                ))
+            );
+          }}
+          onClose={() => setReviewOwner(null)}
         />
       )}
       {recoveryOpen && snapshot.recovery && (

@@ -279,6 +279,96 @@ try {
   assert.equal(failed.status, 'blocked');
   results.push('retry-cas-preserves-external-writer');
 
+  const reviewPage = await browser.newPage();
+  reviewPage.on('pageerror', (error) => errors.push(error.message));
+  await reviewPage.goto(page.url() + '?observe', {
+    waitUntil: 'domcontentloaded',
+  });
+  await reviewPage.getByRole('button', { name: 'Choose local vault' }).click();
+  await reviewPage
+    .getByRole('button', { name: 'Open primary.md', exact: true })
+    .click();
+  const longText = Array.from({ length: 120 }, (_, i) => 'Line ' + i).join(
+    '\n',
+  );
+  const foreign = longText + '\r\n<script>inert</script>';
+  await reviewPage.evaluate(() =>
+    globalThis.productBrowserFixture.failNextSave(),
+  );
+  const reviewSource = reviewPage.getByRole('textbox', { name: 'MDX source' });
+  await reviewSource.click();
+  await reviewPage.keyboard.press('Control+End');
+  await reviewPage.keyboard.insertText(longText);
+  const local = await reviewPage.evaluate(
+    () => globalThis.productBrowserFixture.read('primary.md').canonical,
+  );
+  assert.ok(local.includes('Line 119') && local.startsWith(original));
+  await expect
+    .poll(() =>
+      reviewPage.evaluate(
+        () => globalThis.productBrowserFixture.read('primary.md').status,
+      ),
+    )
+    .toBe('blocked');
+  await reviewPage.evaluate((text) => {
+    globalThis.productBrowserFixture.externalWrite(text);
+    globalThis.dispatchEvent(new Event('focus'));
+  }, foreign);
+  const review = reviewPage.getByRole('button', {
+    name: 'Review changes',
+    exact: true,
+  });
+  await review.focus();
+  await reviewPage.keyboard.press('Enter');
+  await expect(
+    reviewPage.getByRole('dialog', { name: 'Review changes' }),
+  ).toBeVisible();
+  assert.equal(
+    await reviewPage.getByLabel('Your accepted text').textContent(),
+    local,
+  );
+  assert.equal(
+    await reviewPage.getByLabel('Last observed on disk').textContent(),
+    foreign,
+  );
+  await expect(reviewPage.getByRole('dialog').locator('script')).toHaveCount(0);
+  for (const label of ['Your accepted text', 'Last observed on disk']) {
+    await reviewPage.keyboard.press('Tab');
+    const pane = reviewPage.getByLabel(label);
+    await expect(pane).toBeFocused();
+    await reviewPage.keyboard.press('PageDown');
+    await expect
+      .poll(() => pane.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0);
+  }
+  await reviewPage.keyboard.press('Escape');
+  await expect(review).toBeFocused();
+  await reviewPage.keyboard.press('Control+z');
+  await expect
+    .poll(() =>
+      reviewPage.evaluate(
+        () => globalThis.productBrowserFixture.read('primary.md').canonical,
+      ),
+    )
+    .toBe(original);
+  await reviewPage.keyboard.press('Control+Shift+z');
+  await expect
+    .poll(() =>
+      reviewPage.evaluate(
+        () => globalThis.productBrowserFixture.read('primary.md').canonical,
+      ),
+    )
+    .toBe(local);
+  await expect(
+    reviewPage.getByRole('status', { name: 'Document save status' }),
+  ).toContainText('Saving paused');
+  const reviewed = await reviewPage.evaluate(() =>
+    globalThis.productBrowserFixture.read('primary.md'),
+  );
+  assert.equal(reviewed.disk, foreign);
+  assert.equal(reviewed.saveCalls, 1);
+  results.push('paused-review-preserves-exact-text-and-focus');
+
   const heldPage = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });

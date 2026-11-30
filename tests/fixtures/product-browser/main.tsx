@@ -148,6 +148,25 @@ const workspace = createNativeWorkspace(
       file.revision = `disk-${++sequence}`;
       return { revision: file.revision, durable: true };
     },
+    ...(new URLSearchParams(location.search).has('observe')
+      ? {
+          observe: async (grant: string, revision: string) => {
+            const file = files.get(grants.get(grant)!);
+            if (!file) throw Error('Synthetic grant missing.');
+            return file.revision === revision
+              ? { status: 'unchanged' as const, revision }
+              : {
+                  status: 'changed' as const,
+                  baselineRevision: revision,
+                  revision: file.revision,
+                  source: file.source,
+                };
+          },
+          watch: async () => 'c'.repeat(32),
+          pollWatch: async () => false,
+          unwatch: async () => {},
+        }
+      : {}),
     close: async (id) => {
       if (!grants.delete(id)) throw Error('Synthetic grant missing.');
     },

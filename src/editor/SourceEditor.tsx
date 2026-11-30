@@ -55,6 +55,7 @@ import {
   type RenderedCommands,
   type RenderedCompositionPhase,
 } from './rendered/RenderedEditor';
+import { corePluginEnabled } from '../plugins/coreRegistry';
 import type { RenderedRuntimeContext } from './rendered/RenderedRuntime';
 import {
   sameSourceWitness,
@@ -207,6 +208,20 @@ export function SourceEditor({
   const [compositionSettled, setCompositionSettled] = useState(0);
   const [draft, setDraft] = useState<MathDraft | null>(null);
   const path = sourcePath ?? documentKey ?? 'note.mdx';
+  const mathEnabled = corePluginEnabled(rendered?.corePlugins, 'mathematics');
+  const reactEnabled = corePluginEnabled(rendered?.corePlugins, 'react');
+  const previousPlugins = useRef({ mathEnabled, reactEnabled });
+  useLayoutEffect(() => {
+    const previous = previousPlugins.current;
+    if (
+      previous.mathEnabled !== mathEnabled ||
+      previous.reactEnabled !== reactEnabled
+    ) {
+      // Typing on either side of a Settings change belongs to separate undo steps.
+      view.current?.dispatch({ annotations: isolateHistory.of('full') });
+      previousPlugins.current = { mathEnabled, reactEnabled };
+    }
+  }, [mathEnabled, reactEnabled]);
   const renderedCommands = useRef<RenderedCommands | null>(null);
   const renderedActive = useRef(Boolean(rendered?.active));
   const renderedMounted = useRef(Boolean(rendered));

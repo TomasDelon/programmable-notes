@@ -418,3 +418,170 @@ fn competing_creators_have_one_exact_winner_and_no_temporary_leftovers() {
     assert_eq!(entries(&f.0), ["note.mdx"]);
     assert_eq!(fds(&f.0), 0);
 }
+
+#[test]
+fn conflict_copy_is_private_exclusive_and_inspection_never_replays_a_lost_reply() {
+    use native_documents::{
+        CopyAction::*,
+        CopyContents::{Absent, Different, Match, NotDispatched},
+        CopyOutcome::*,
+        CopyRefusal,
+    };
+    let f = Fixture::new();
+    let original = f.file("original.md", "external");
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    let local = "\u{feff}# mine\r\n<Exact />\n";
+    assert_eq!(
+        vault.conflict_copy(1, "original.md", local, Publish),
+        Refused {
+            code: CopyRefusal::Conflict
+        }
+    );
+    let path = "copy.md";
+    let copy = |id, action| vault.conflict_copy(id, path, local, action);
+    assert_eq!(
+        copy(2, Publish),
+        Created {
+            durability_warning: false
+        }
+    );
+    let target = f.0.join(path);
+    assert_eq!(fs::read(&target).unwrap(), local.as_bytes());
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(copy(2, Inspect), Inspected { contents: Match });
+    fs::write(&target, "another writer").unwrap();
+    assert_eq!(
+        copy(2, Inspect),
+        Inspected {
+            contents: Different
+        }
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"another writer");
+    fs::rename(&target, f.0.join("moved.md")).unwrap();
+    assert_eq!(copy(2, Inspect), Inspected { contents: Absent });
+    assert_eq!(copy(2, Publish), Uncertain);
+    assert!(!target.exists());
+    assert_eq!(
+        copy(3, Inspect),
+        Inspected {
+            contents: NotDispatched
+        }
+    );
+    assert_eq!(copy(3, Publish), Uncertain);
+    assert!(!target.exists());
+    assert_eq!(
+        copy(4, Publish),
+        Created {
+            durability_warning: false
+        }
+    );
+    assert_eq!(fs::read(original).unwrap(), b"external");
+}
+
+#[test]
+fn conflict_copy_refuses_foreign_scope_paths_ids_and_unsafe_entries() {
+    use native_documents::{
+        CopyAction::*, CopyContents::NotDispatched, CopyOutcome::*, CopyRefusal,
+    };
+    let f = Fixture::new();
+    let outside = Fixture::new();
+    let foreign = outside.file("foreign.md", "secret");
+    symlink(&foreign, f.0.join("link.md")).unwrap();
+    symlink(&outside.0, f.0.join("outside")).unwrap();
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    let copy = |id, path: &str, source: &str, action| vault.conflict_copy(id, path, source, action);
+    for path in [
+        "../foreign.md",
+        ".programmable-notes/file.md",
+        "/ungranted.md",
+        "bad.txt",
+    ] {
+        assert_eq!(
+            copy(1, path, "local", Publish),
+            Refused {
+                code: CopyRefusal::Rejected
+            }
+        );
+    }
+    for id in [0, 1u64 << 53] {
+        assert_eq!(
+            copy(id, "copy.md", "local", Publish),
+            Refused {
+                code: CopyRefusal::Rejected
+            }
+        );
+    }
+    assert_eq!(
+        copy(1, "big.md", &"x".repeat(MAX_SOURCE_BYTES + 1), Publish),
+        Refused {
+            code: CopyRefusal::Rejected
+        }
+    );
+    assert!(!f.0.join("big.md").exists());
+    assert!(matches!(
+        copy(2, "outside/foreign.md", "local", Publish),
+        Refused { .. }
+    ));
+    assert!(matches!(
+        copy(3, "link.md", "local", Publish),
+        Refused { .. }
+    ));
+    assert_eq!(
+        copy(3, "link.md", "local", Inspect),
+        Inspected {
+            contents: native_documents::CopyContents::Refused
+        }
+    );
+    assert_eq!(
+        copy(4, "copy.md", "local", Publish),
+        Created {
+            durability_warning: false
+        }
+    );
+    assert_eq!(copy(4, "link.md", "local", Inspect), Uncertain);
+    assert_eq!(copy(4, "copy.md", "other", Inspect), Uncertain);
+    assert_eq!(copy(3, "link.md", "local", Inspect), Uncertain);
+    let other_vault = Vault::select_authorized(&outside.0).unwrap();
+    assert_eq!(
+        other_vault.conflict_copy(4, "copy.md", "local", Inspect),
+        Inspected {
+            contents: NotDispatched
+        }
+    );
+    assert_eq!(fs::read(foreign).unwrap(), b"secret");
+}
+
+#[test]
+fn conflict_copy_lost_collision_reply_can_clear_without_reading_or_replacing_the_occupant() {
+    use native_documents::{CopyAction, CopyContents, CopyOutcome};
+    let f = Fixture::new();
+    let elsewhere = Fixture::new();
+    let secret = elsewhere.file("private.md", "unrelated bytes");
+    fs::create_dir(f.0.join("directory.md")).unwrap();
+    symlink(&secret, f.0.join("symlink.md")).unwrap();
+    let vault = Vault::select_authorized(&f.0).unwrap();
+    for (id, name) in [(1, "directory.md"), (2, "symlink.md")] {
+        assert!(matches!(
+            vault.conflict_copy(id, name, "mine", CopyAction::Publish),
+            CopyOutcome::Refused { .. }
+        ));
+        assert_eq!(
+            vault.conflict_copy(id, name, "mine", CopyAction::Inspect),
+            CopyOutcome::Inspected {
+                contents: CopyContents::Refused
+            }
+        );
+    }
+    assert_eq!(fs::read(secret).unwrap(), b"unrelated bytes");
+    assert!(f.0.join("directory.md").is_dir());
+    assert!(f.0.join("symlink.md").is_symlink());
+    assert_eq!(
+        vault.conflict_copy(3, "fresh.md", "mine", CopyAction::Publish),
+        CopyOutcome::Created {
+            durability_warning: false
+        }
+    );
+}

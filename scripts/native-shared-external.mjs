@@ -1950,3 +1950,204 @@ export async function prepareInstalledDirectories({
     },
   };
 }
+
+/** Exercise an actual failed local save followed by an independent disk publication. */
+export async function verifyInstalledConflictReview(ctx) {
+  const { fixture, original, setStage, sync, waitFor, press, chord } = ctx;
+  const { file } = await scopedFile(fixture);
+  const vault = join(fixture, 'vault');
+  const base = Array.from({ length: 120 }, (_, i) => 'Review line ' + i).join(
+    '\r\n',
+  );
+  const local = base + 'x';
+  const foreign = base.replace('Review line 0', '<External />!');
+
+  setStage('review_base');
+  await publishExternalSource(fixture, original, base, 'rename');
+  await waitFor(() =>
+    sync(
+      `return [...document.querySelectorAll('[aria-label="MDX source"] .cm-line')].some(line => line.textContent === 'Review line 0')`,
+    ),
+  );
+  await ctx.source();
+  await chord('\uE010');
+  setStage('review_pending_edit');
+  await chmod(vault, 0o500);
+  try {
+    await ctx.type('x');
+    await waitFor(() =>
+      sync(
+        `return [...document.querySelectorAll('[aria-label="MDX source"] .cm-line')].some(line => line.textContent === 'Review line 119x')`,
+      ),
+    );
+    assert.deepEqual(await readFile(file), Buffer.from(base));
+  } finally {
+    await chmod(vault, 0o700);
+  }
+
+  setStage('review_external_publication');
+  const receipt = await publishExternalSource(fixture, base, foreign, 'direct');
+  setStage('review_pause_observed');
+  const isPaused = () =>
+    sync(
+      `return document.querySelector('[aria-label="Document save status"]')?.textContent === 'File changed · Saving paused'`,
+    );
+  await waitFor(isPaused);
+  setStage('review_keyboard_entry');
+  const triggerFocused = () =>
+    sync(
+      `return document.activeElement?.tagName === 'BUTTON' && document.activeElement.textContent.trim() === 'Review changes'`,
+    );
+  async function reachTrigger() {
+    for (let tabs = 0; tabs < 40 && !(await triggerFocused()); tabs++)
+      await press('\uE004');
+    assert(await triggerFocused(), 'Keyboard reaches review action');
+  }
+  await reachTrigger();
+  async function open(expected) {
+    await press('\uE007');
+    await waitFor(() =>
+      sync(
+        `const dialog = document.querySelector('[role="dialog"][aria-label="Review changes"]');
+       return dialog?.querySelector('[aria-label="Your accepted text"]')?.textContent === arguments[0] &&
+              dialog?.querySelector('[aria-label="Last observed on disk"]')?.textContent === arguments[1]`,
+        [expected, foreign],
+      ),
+    );
+  }
+  async function dismiss() {
+    await press('\uE00C');
+    await waitFor(triggerFocused);
+    assert(await isPaused());
+    await assertExternalPublication(fixture, foreign, receipt);
+  }
+  await open(local);
+  for (const label of ['Your accepted text', 'Last observed on disk']) {
+    await press('\uE004');
+    assert(
+      await sync(
+        'return document.activeElement.getAttribute("aria-label") === arguments[0]',
+        [label],
+      ),
+    );
+    await press('\uE00F');
+    await waitFor(() => sync('return document.activeElement.scrollTop > 0'));
+  }
+  await dismiss();
+  setStage('review_retained_history');
+  await chord('z');
+  await open(base);
+  await dismiss();
+  await chord('z', true);
+  await open(local);
+  await dismiss();
+  await ctx.source();
+  await chord('\uE010');
+  await ctx.type('?');
+  await reachTrigger();
+  await open(local + '?');
+  await dismiss();
+  await ctx.checkpoint(
+    'conflict-both-panes-scroll-focus-undo-redo-external-bytes-retained',
+  );
+
+  setStage('review_copy_choices');
+  const name = 'review-copy.mdx';
+  const occupied = 'occupied.mdx';
+  const occupiedText = 'Independent occupied destination.';
+  await writeFile(join(vault, occupied), occupiedText, {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  const before = (await readdir(vault)).sort();
+  async function verifyExisting() {
+    assert.deepEqual(
+      await readFile(join(vault, occupied)),
+      Buffer.from(occupiedText),
+    );
+    await assertExternalPublication(fixture, foreign, receipt);
+  }
+  async function activate(name) {
+    const focused = () =>
+      sync(
+        `return document.activeElement?.tagName === 'BUTTON' && document.activeElement.textContent.trim() === arguments[0]`,
+        [name],
+      );
+    for (let tabs = 0; tabs < 12 && !(await focused()); tabs++)
+      await press('\uE004');
+    assert(await focused(), 'Requested copy control reachable by keyboard');
+    await press('\uE007');
+  }
+  async function filename(path) {
+    const focused = () =>
+      sync(
+        `return document.activeElement?.tagName === 'INPUT' && document.activeElement.labels[0]?.textContent.includes('New vault-relative filename')`,
+      );
+    for (let tabs = 0; tabs < 12 && !(await focused()); tabs++)
+      await press('\uE004');
+    assert(await focused(), 'Copy filename reachable by keyboard');
+    await chord('a');
+    await ctx.type(path);
+    assert(
+      await sync('return document.activeElement.value === arguments[0]', [
+        path,
+      ]),
+      'Copy filename entered exactly',
+    );
+  }
+  await open(local + '?');
+  setStage('review_copy_cancel');
+  await activate('Save my version as a copy');
+  await filename('cancelled.mdx');
+  await activate('Cancel');
+  assert.deepEqual((await readdir(vault)).sort(), before);
+  await activate('Save my version as a copy');
+  for (const [path, message] of [
+    ['primary.mdx', 'Choose an unused'],
+    [occupied, 'destination is occupied'],
+  ]) {
+    setStage(
+      path === occupied ? 'review_copy_occupied' : 'review_copy_original',
+    );
+    await filename(path);
+    await activate('Create copy');
+    await waitFor(() =>
+      sync(
+        `return document.querySelector('[role="dialog"]')?.textContent.includes(arguments[0])`,
+        [message],
+      ),
+    );
+    await verifyExisting();
+    assert.deepEqual((await readdir(vault)).sort(), before);
+  }
+  setStage('review_copy_unused');
+  await filename(name);
+  await activate('Create copy');
+  await waitFor(() =>
+    sync(
+      `return document.querySelector('[role="dialog"]')?.textContent.includes('Copy created.')`,
+    ),
+  );
+  assert(await isPaused());
+  async function verifyCopy() {
+    assert.deepEqual(
+      await readFile(join(vault, name)),
+      Buffer.from(local + '?'),
+    );
+    assert.equal((await lstat(join(vault, name))).mode & 0o777, 0o600);
+    assert.deepEqual((await readdir(vault)).sort(), [...before, name].sort());
+    await verifyExisting();
+  }
+  await verifyCopy();
+  await dismiss();
+  await ctx.checkpoint(
+    'cancel-original-occupied-refused-and-only-new-private-copy-created',
+  );
+  return {
+    name,
+    async afterRestart() {
+      await verifyCopy();
+      await ctx.checkpoint('fresh-process-exact-copy-and-independent-original');
+    },
+  };
+}

@@ -494,15 +494,20 @@ fn select_root(root: &Path) -> Result<File, Error> {
 /// Trusted-host directory capability, never constructed from document runtime input.
 pub struct Vault {
     directory: File,
+    // Separate OS selections of the same directory have distinct origins.
+    pub(super) origin: std::sync::Arc<()>,
     // Original selection spelling is a label only; it may become stale after a rename.
     display_root: PathBuf,
+    pub(super) copy_attempt: std::sync::Mutex<Option<super::vault_copy::Attempt>>,
 }
 impl Vault {
     /// Call only after OS folder authorization; never expose this path-taking API as IPC.
     pub fn select_authorized(root: &Path) -> Result<Self, Error> {
         Ok(Self {
             directory: select_root(root)?,
+            origin: Default::default(),
             display_root: root.to_path_buf(),
+            copy_attempt: Default::default(),
         })
     }
 

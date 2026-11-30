@@ -1,0 +1,110 @@
+{
+  "packageSha256": "a8a87ea79ba67900e7c515fabdad9be8612521d16a25510a6ffae65d9f3e4062",
+  "installedExecutableSha256": "612f82308b30c3843d68c02066985739c0928d7b0a9fde335e06c5eebe893724",
+  "observations": {
+    "review": {
+      "result": "passed",
+      "checkpoints": [
+        "actual-vault-chooser-and-shared-source",
+        "conflict-both-panes-scroll-focus-undo-redo-external-bytes-retained",
+        "cancel-original-occupied-refused-and-only-new-private-copy-created",
+        "fresh-process-exact-copy-and-independent-original"
+      ],
+      "receiptSha256": "acfdb1e557410f7ebdbe4d8259643aaca1653ddeccf058cf971214b03ac08194",
+      "infrastructureSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f",
+      "cleanupVerified": true,
+      "residualProcesses": false
+    },
+    "editor": {
+      "result": "passed",
+      "checkpoints": [
+        "actual-initial-os-chooser-cancelled-empty",
+        "actual-vault-chooser-and-shared-source",
+        "actual-new-folder-cancel-private-create-collisions-primary-identity",
+        "actual-new-folder-note-keyboard-autosave-return-primary",
+        "actual-800x600-readable-title-source-keyboard-open",
+        "automatic-exact-bom-mixed-ending-jsx-bytes",
+        "actual-source-keyboard-undo-redo-autosave",
+        "invalid-source-autosave-and-undo-to-valid",
+        "actual-800x600-readable-preview",
+        "actual-preview-paragraph-caret-autosave-exact-bytes",
+        "actual-preview-keyboard-undo-redo-autosave",
+        "actual-preview-unfinished-invalid-corrected-math-undo-exact-file",
+        "actual-math-toggle-exact-file-preview-edit-and-history-across-settings",
+        "source-preview-switch-preserves-real-file",
+        "document-close-reopen-exact-disk",
+        "actual-context-settings-before-normal-close",
+        "actual-wm-close-and-observed-process-exit",
+        "actual-context-preview-restored-after-os-authorization",
+        "actual-context-source-focus-exact-keyboard-history",
+        "actual-new-folder-note-retained-after-fresh-os-authorization",
+        "fresh-process-chooser-reopen-exact-file",
+        "actual-math-disabled-after-fresh-authorization-react-enabled-exact-file"
+      ],
+      "receiptSha256": "14e721647ed76d23783020422d669c8bf8c4d299cecf19dcc23ce82527a8166b",
+      "infrastructureSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f",
+      "cleanupVerified": true,
+      "residualProcesses": false
+    },
+    "recovery": {
+      "result": "passed",
+      "checkpoints": [
+        "actual-vault-chooser-and-shared-source",
+        "real-save-failure-visible-text-and-original-bytes-retained",
+        "integrity-valid-app-snapshot-before-close-or-interruption",
+        "intentional-identity-checked-interruption-and-owned-descendants-gone",
+        "fresh-process-readonly-discovery-and-cancellation",
+        "invalid-sibling-warning-valid-version-discoverable-and-store-unchanged",
+        "exclusive-create-collision-refuses-original-overwrite",
+        "exclusive-new-copy-exact-bom-mixed-ending-jsx-private-mode",
+        "restored-copy-real-keyboard-undo-redo-autosave",
+        "restored-copy-normal-close-restart-reauthorize-exact-reopen"
+      ],
+      "receiptSha256": "7e147b3e26eb5810a3dd09a7dda914d76d7485552e837082718617f47b87c8d2",
+      "infrastructureSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f",
+      "cleanupVerified": true,
+      "residualProcesses": false
+    },
+    "external": {
+      "result": "passed",
+      "checkpoints": [
+        "actual-vault-chooser-and-shared-source",
+        "external-inventory-created-hidden-source-preserved",
+        "external-inventory-renamed-hidden-source-preserved",
+        "external-inventory-movedOut-hidden-source-preserved",
+        "external-direct-exact-visible-source",
+        "external-rename-exact-visible-source",
+        "external-next-keyboard-exact-save",
+        "external-and-local-keyboard-undo-redo-exact",
+        "external-three-background-checkpoints-and-prior-local-history",
+        "external-inventory-scale-exact4096",
+        "external-inventory-scale-original-two-restored",
+        "external-inventory-negative-deniedSubtree",
+        "external-inventory-negative-deniedRecovered",
+        "external-inventory-negative-symlinkRefused",
+        "external-inventory-negative-symlinkRecovered",
+        "external-fresh-process-chooser-exact-reopen"
+      ],
+      "receiptSha256": "e92863a1efe2fdf0d25e74227ae54f88f0d867865e02a6c1377124764a34e1a1",
+      "infrastructureSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f",
+      "cleanupVerified": true,
+      "residualProcesses": false
+    }
+  },
+  "observerFiles": {
+    "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+    "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+    "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+    "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+    "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+    "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+    "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+    "scripts/native-shared-editor.mjs": "9d0b7e52c15b54fd1e603b9a4bc755c227f87ee63a3b8e15b7591eefa69e9958",
+    "scripts/native-shared-external.mjs": "c292efc27b427e747503e167e6a1caf12a3b37246a0016ed87cb0b49677f520f",
+    "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+    "scripts/native-shared-recovery.mjs": "bc7e299d12e4843ad42906ac9366d5fff7fc7f99125f6640ea7e289855d6a85a",
+    "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+    "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+  },
+  "launcherSha256": "7b03a6a83e6358e0a2e0408aa15b5e8fdb416cec098f4f642a340f959b7a71c3"
+}

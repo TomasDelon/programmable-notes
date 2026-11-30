@@ -130,6 +130,27 @@ pub enum VaultCreated {
         code: AcquisitionRefusalCode,
     },
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConflictCopyInput {
+    action: native_documents::CopyAction,
+    operation_id: u64,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum CreateSourceReply {
+    Document(VaultCreated),
+    Copy {
+        #[serde(rename = "vaultId")]
+        vault_id: String,
+        path: String,
+        #[serde(rename = "operationId")]
+        operation_id: u64,
+        #[serde(flatten)]
+        outcome: native_documents::CopyOutcome,
+    },
+}
 #[cfg(target_os = "linux")]
 fn acquisition_refusal(error: native_documents::Error) -> Result<AcquisitionRefusalCode, String> {
     match error {
@@ -827,7 +848,8 @@ pub async fn create_vault_source(
     vault_id: String,
     path: String,
     source: String,
-) -> Result<VaultCreated, String> {
+    copy: Option<ConflictCopyInput>,
+) -> Result<CreateSourceReply, String> {
     let docs = editor(&app, &window, &host)?;
     let operation = operation(&app, docs.clone())?;
     #[cfg(target_os = "linux")]
@@ -836,12 +858,34 @@ pub async fn create_vault_source(
         let _operation = operation;
         #[cfg(target_os = "linux")]
         {
+            if let Some(copy) = copy {
+                // Serialize the check and publication with reauthorization. A queued
+                // worker cannot use a retired vault after another folder is selected.
+                let current = docs.vault.lock().map_err(|_| "Vault session unavailable")?;
+                if !current
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &captured))
+                {
+                    return Err("Conflict copy vault was replaced".into());
+                }
+                let outcome =
+                    captured
+                        .vault
+                        .conflict_copy(copy.operation_id, &path, &source, copy.action);
+                return Ok(CreateSourceReply::Copy {
+                    vault_id: captured.info.vault_id.clone(),
+                    path,
+                    operation_id: copy.operation_id,
+                    outcome,
+                });
+            }
             let result = store(&docs)?.create_vault(&captured.vault, &path, &source);
             vault_created_outcome(captured.info.vault_id.clone(), path, result)
+                .map(CreateSourceReply::Document)
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (docs, vault_id, path, source);
+            let _ = (docs, vault_id, path, source, copy);
             Err("Native vaults currently require Linux".into())
         }
     })
@@ -1521,6 +1565,32 @@ mod tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+    #[test]
+    fn conflict_copy_input_has_closed_shape_and_result_is_scope_bound_without_a_grant() {
+        let value = serde_json::json!({"action":"publish","operationId":9});
+        assert!(serde_json::from_value::<ConflictCopyInput>(value.clone()).is_ok());
+        for extra in ["path", "source", "grant", "root", "vaultId"] {
+            let mut wrong = value.clone();
+            wrong[extra] = serde_json::json!("unexpected");
+            assert!(serde_json::from_value::<ConflictCopyInput>(wrong).is_err());
+        }
+        let wrong = serde_json::json!({"action":"overwrite","operationId":9});
+        assert!(serde_json::from_value::<ConflictCopyInput>(wrong).is_err());
+        let reply = CreateSourceReply::Copy {
+            vault_id: "chosen".into(),
+            path: "copy.md".into(),
+            operation_id: 9,
+            outcome: native_documents::CopyOutcome::Created {
+                durability_warning: true,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(reply).unwrap(),
+            serde_json::json!({
+                "status":"created", "vaultId":"chosen", "path":"copy.md", "operationId":9, "durabilityWarning":true
+            })
+        );
     }
     const DIRECTORY_OPERATION: &str = "0123456789abcdef0123456789abcdef";
     fn directory_input(vault_id: &str, path: &str) -> VaultDirectoryInput {

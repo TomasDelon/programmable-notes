@@ -8,7 +8,7 @@ PATH=/usr/bin:/bin
 umask 077
 export PATH
 refuse() { printf 'NATIVE_SHARED_LOCAL_REFUSED %s\n' "$1" >&2; exit 2; }
-[[ $# == 6 || ( $# == 7 && ( ${7:-} == recovery || ${7:-} == external ) ) || ( $# == 8 && ${7:-} == registration && ${8:-} =~ ^[a-f0-9]{64}$ ) ]] || refuse arguments
+[[ $# == 6 || ( $# == 7 && ( ${7:-} == recovery || ${7:-} == external || ${7:-} == review ) ) || ( $# == 8 && ${7:-} == registration && ${8:-} =~ ^[a-f0-9]{64}$ ) ]] || refuse arguments
 pn_journey=${7:-editor}
 [[ $EUID == 0 ]] || refuse administrator-required
 pn_owner=$1 pn_payload=$2 pn_owner_home=$3 pn_app_hash=$4 pn_node_hash=$5 pn_driver_hash=$6
@@ -62,7 +62,7 @@ def admit_entry(path,owner,mode,directory=False):
     assert directory or value.st_nlink==1
     assert 'security.capability' not in os.listxattr(path,follow_symlinks=False)
 def admit_payload(root,journey,owner):
-    assert journey in ['editor','recovery','external','registration']
+    assert journey in ['editor','recovery','external','review','registration']
     scripts={'native-shared-editor.mjs','native-shared-recovery.mjs','native-shared-external.mjs',
       'native-observation-registration.mjs','native-observation-controls.mjs',
       'native-recovery-record.mjs','native-shared-profile.mjs','native-webdriver-lib.mjs','native-ui-lib.mjs',

@@ -2518,3 +2518,59 @@ for (const outcome of ['uncertain', 'lost'] as const)
     expect(state.opens).toHaveLength(1);
     expect(state.closed).toHaveLength(0);
   });
+
+test('Mathematics setting preserves mixed source and editing history across the toggle', async ({
+  page,
+}) => {
+  await nativeEntry(page);
+  await openNote(page);
+  await mode(page, 'Preview');
+  const editor = page.getByRole('textbox', { name: 'Editable document' });
+  const heading = editor.locator('h1');
+  const afterFirst = original.replace('First title', 'First title!');
+  const afterSecond = afterFirst.replace('First title!', 'First title!?');
+  await heading.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('!');
+  await saved(page, afterFirst);
+  const beforeToggle = await fixture(page);
+  const settings = await openSettings(page);
+  await settings.getByRole('checkbox', { name: 'Mathematics' }).uncheck();
+  await settings.getByRole('button', { name: 'Close Settings' }).click();
+  await expect(editor).toContainText('$x^2$');
+  expect((await fixture(page)).saves).toEqual(beforeToggle.saves);
+  await expect
+    .poll(async () => (await fixture(page)).context.display.corePlugins)
+    .toEqual({ math: false, react: true });
+  await heading.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('?');
+  await saved(page, afterSecond);
+  for (const expected of [afterFirst, original]) {
+    await page.keyboard.press('Control+z');
+    await saved(page, expected);
+  }
+  for (const expected of [afterFirst, afterSecond]) {
+    await page.keyboard.press('Control+Shift+z');
+    await saved(page, expected);
+  }
+  await page.keyboard.press('Control+k');
+  await page
+    .getByRole('textbox', { name: 'Search commands and notes' })
+    .fill('Close document');
+  await page
+    .getByRole('button', { name: /Close document Flush and close/ })
+    .click();
+  await expect
+    .poll(async () => (await fixture(page)).closed)
+    .toContain('note-grant-1');
+  await navigation(page);
+  await page
+    .getByRole('button', { name: 'Open math/note.mdx', exact: true })
+    .click();
+  await expect(heading).toHaveText('First title!?');
+  await saved(page, afterSecond);
+  await expect(
+    (await openSettings(page)).getByRole('checkbox', { name: 'Mathematics' }),
+  ).not.toBeChecked();
+});

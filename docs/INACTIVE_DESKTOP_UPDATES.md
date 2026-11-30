@@ -61,6 +61,8 @@ version comparisons. It does not exercise the system bus, real PackageKit/Polkit
 installation, a configured feed or an installed upgrade. Updates remain inactive;
 these controls do not satisfy A13.
 
+The 30 November suite passed 30 tests. Two cases built scriptless temporary Debian packages and exercised the production metadata checks, version ordering, architecture and package identity. A process restart with an unresolved PackageKit transaction still lacks a durable attempt record. Reopening must not turn a lost reply into proof of cancellation or authorize another installation.
+
 ## Free infrastructure options
 
 Checked against official provider documentation on 29 November 2026; no service

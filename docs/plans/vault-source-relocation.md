@@ -1,6 +1,6 @@
 # Single-source vault relocation: staged design and bounded TDD plan
 
-Status: revised after architecture review; **Store-wide write barrier rejected**. Only the read-only foundation below is proposed for the next implementation packet. Relocation and its uncertainty handling remain unimplemented and require another design review and authorization.
+Status: revised after architecture review; **Store-wide write barrier rejected**. The read-only foundation below has been implemented and exercised on local Linux. The approved finish plan includes real relocation. Publication still requires scoped reservations, interruption recovery and independent review.
 
 **Outcome:** advance DATA-02 without compromising DATA-01 autosave for unrelated notes.
 

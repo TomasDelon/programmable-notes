@@ -7,6 +7,8 @@ use futures_util::StreamExt;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{io::Write, time::Duration};
+#[cfg(all(test, target_os = "linux"))]
+mod deb_tests;
 mod tool;
 
 pub const MAX_PACKAGE_BYTES: usize = 25 * 1024 * 1024;
@@ -184,7 +186,11 @@ pub async fn fetch_manifest() -> Result<Vec<u8>, String> {
 pub async fn download(release: &Release) -> Result<Vec<u8>, String> {
     fetch(artifact_url(&release.url)?, MAX_PACKAGE_BYTES).await
 }
-fn inspect_deb(path: &std::path::Path, expected: &str) -> Result<String, String> {
+fn inspect_deb(
+    path: &std::path::Path,
+    expected: &str,
+    read_installed_version: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
     let output = tool::Tool::Inspect(path)
         .run()
         .map_err(|_| "The Debian package inspection tool is unavailable.")?;
@@ -197,7 +203,7 @@ fn inspect_deb(path: &std::path::Path, expected: &str) -> Result<String, String>
     {
         return Err("The signed package is not this application's expected Linux version.".into());
     }
-    let installed = installed_version()?;
+    let installed = read_installed_version()?;
     ensure_newer_installed(expected, &installed)?;
     Ok(installed)
 }
@@ -246,7 +252,7 @@ pub async fn install_with_packagekit(
             file.write_all(&bytes)
                 .and_then(|_| file.as_file().sync_all())
                 .map_err(|_| "The update could not finish staging on disk.")?;
-            let before = inspect_deb(file.path(), &expected)?;
+            let before = inspect_deb(file.path(), &expected, installed_version)?;
             Ok((file, before))
         },
     )

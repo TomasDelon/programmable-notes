@@ -1,5 +1,11 @@
 # Programmable Notes implementation status
 
+## Current Linux implementation
+
+Review changes and Save my version as a copy use the canonical session and an editor-only, grant-free exclusive-create operation. A lost acknowledgement keeps the original paused and gates retries on read-only inspection. Copy choices are bound to the displayed session, local witness, observed revision and vault. The installed writer journey verified both exact files after restart. The installed Settings journey verified undo across a Mathematics toggle and correction of invalid TeX on the document surface. See the [dated receipts](security-evidence/2026-11-30-conflict-copy/README.md).
+
+Safe conflict replacement remains gated. An ordinary writer can change the original after the final check or continue through an unlinked descriptor. Retained preparation has no verified bounded lifetime for such a displaced inode. Item 4 has read-only grant provenance and endpoint checks. Publishing a move still needs scoped reservations and recovery after uncertainty, before link rewriting or Trash can use it. Item 8 requires the reviewed 8 GiB guest plus host overhead. General native React remains disabled. The inactive updater has synthetic Debian identity and downgrade tests. Configured distribution and recovery of a PackageKit transaction after application process death remain open.
+
 ## Current work — inactive retained-publication preparation
 
 The native preparation library retains exact base/local copies and a closed,

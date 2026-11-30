@@ -113,12 +113,20 @@ pub struct CreatedDirectory {
 
 #[cfg(target_os = "linux")]
 pub mod context;
+mod copy_types;
 #[cfg(target_os = "linux")]
 pub mod draft;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+mod relocation;
+#[cfg(all(test, target_os = "linux"))]
+mod relocation_tests;
+#[cfg(target_os = "linux")]
 mod vault;
+#[cfg(target_os = "linux")]
+mod vault_copy;
+pub use copy_types::{CopyAction, CopyContents, CopyOutcome, CopyRefusal};
 #[cfg(target_os = "linux")]
 use linux::AuthorizedFile;
 use std::collections::HashMap;
@@ -137,6 +145,7 @@ pub fn new_vault_session_token() -> Result<String, Error> {
 }
 #[cfg(target_os = "linux")]
 struct Grant {
+    vault_origin: Option<std::sync::Arc<()>>,
     file: AuthorizedFile,
     revision: String,
     size: usize,
@@ -200,7 +209,7 @@ impl Store {
                 common = common.and_then(|p| p.parent().map(Path::to_path_buf));
             }
         }
-        self.publish(prepared, common.as_deref().unwrap_or(Path::new("/")))
+        self.publish(prepared, common.as_deref().unwrap_or(Path::new("/")), None)
     }
     /// Only native-dialog-selected roots may reach this method; never expose a path IPC.
     pub fn open_folder(&mut self, root: &Path) -> Result<Vec<Document>, Error> {
@@ -214,7 +223,7 @@ impl Store {
             .into_iter()
             .map(|(file, source)| Ok((random_id()?, random_id()?, file, source)))
             .collect::<Result<Vec<_>, Error>>()?;
-        self.publish(prepared, root)
+        self.publish(prepared, root, None)
     }
     /// Trusted-host relative selection from an existing vault capability; never a path IPC.
     /// Validate the entire batch before I/O and publish all grants only after every read succeeds.
@@ -229,12 +238,13 @@ impl Store {
             self.capacity(paths.len(), bytes, 0)?;
             prepared.push((random_id()?, random_id()?, file, source));
         }
-        self.publish(prepared, vault.display_root())
+        self.publish(prepared, vault.display_root(), Some(vault))
     }
     fn publish(
         &mut self,
         prepared: Vec<(String, String, AuthorizedFile, String)>,
         root: &Path,
+        vault: Option<&Vault>,
     ) -> Result<Vec<Document>, Error> {
         let mut documents = Vec::new();
         let mut grants = Vec::new();
@@ -264,6 +274,7 @@ impl Store {
             grants.push((
                 id,
                 Grant {
+                    vault_origin: vault.map(|v| v.origin.clone()),
                     size: d.source.len(),
                     logical_path: d.logical_path.clone(),
                     file,
@@ -335,14 +346,14 @@ impl Store {
         }
         self.capacity(1, source.len(), 0)?;
         let file = vault.prepare_create(path)?;
-        self.commit_authorized(file, source, Some(path))
+        self.commit_authorized(file, source, Some((vault, path)))
     }
 
     fn commit_authorized(
         &mut self,
         mut file: AuthorizedFile,
         source: &str,
-        logical_path: Option<&str>,
+        vault_path: Option<(&Vault, &str)>,
     ) -> Result<Document, Error> {
         if source.len() > MAX_SOURCE_BYTES {
             return Err(Error::Rejected("File exceeds 500 KB limit"));
@@ -361,7 +372,9 @@ impl Store {
         let d = Document {
             id: id.clone(),
             revision: revision.clone(),
-            logical_path: logical_path.unwrap_or(&name).to_owned(),
+            logical_path: vault_path
+                .map_or(name.as_str(), |(_, path)| path)
+                .to_owned(),
             display_path: file.path.to_string_lossy().into_owned(),
             name,
             source: source.into(),
@@ -370,6 +383,7 @@ impl Store {
         self.grants.insert(
             id,
             Grant {
+                vault_origin: vault_path.map(|(vault, _)| vault.origin.clone()),
                 file,
                 revision,
                 size: source.len(),

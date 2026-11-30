@@ -2,7 +2,7 @@
 use crate::{Error, MAX_SOURCE_BYTES};
 use sha2::{Digest, Sha256};
 use std::{
-    ffi::{CString, OsStr},
+    ffi::{CStr, CString, OsStr},
     fs::{File, Metadata, OpenOptions},
     io::{Read, Write},
     os::{
@@ -24,6 +24,30 @@ impl Snapshot {
         self.metadata.dev() == other.metadata.dev()
             && self.metadata.ino() == other.metadata.ino()
             && self.digest == other.digest
+    }
+
+    fn validate_observed_metadata(&self, current: &Metadata) -> Result<(), Error> {
+        check_observed_owner(&self.metadata, unsafe { libc::geteuid() })?;
+        check_observed_owner(current, unsafe { libc::geteuid() })?;
+        if self.metadata.dev() != current.dev()
+            || self.metadata.ino() != current.ino()
+            || self.metadata.mode() != current.mode()
+            || self.metadata.mtime() != current.mtime()
+            || self.metadata.mtime_nsec() != current.mtime_nsec()
+            || self.metadata.ctime() != current.ctime()
+            || self.metadata.ctime_nsec() != current.ctime_nsec()
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_observed_match(&self, current: &Self) -> Result<(), Error> {
+        self.validate_observed_metadata(&current.metadata)?;
+        if self.digest != current.digest {
+            return Err(Error::Conflict);
+        }
+        Ok(())
     }
 }
 pub(crate) struct AuthorizedFile {
@@ -94,7 +118,37 @@ fn read(file: &mut File) -> Result<(Snapshot, String), Error> {
         source,
     ))
 }
+fn read_pinned(pinned: &File) -> Result<(Snapshot, String), Error> {
+    if !pinned.metadata()?.is_file() {
+        return Err(Error::Rejected("Only regular source files are supported"));
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))?;
+    read(&mut file)
+}
 impl AuthorizedFile {
+    pub(super) fn endpoint(&self) -> Result<(u64, u64, &CStr), Error> {
+        let parent = self.directory.metadata()?;
+        Ok((parent.dev(), parent.ino(), &self.name))
+    }
+
+    /// Final metadata check against a name freshly resolved from its vault capability.
+    pub(super) fn validate_observed_name(&self, expected: &Snapshot) -> Result<(), Error> {
+        let pinned = at(&self.directory, &self.name, libc::O_PATH, 0)?;
+        expected.validate_observed_metadata(&pinned.metadata()?)
+    }
+
+    pub(super) fn entry_exists(&self) -> Result<bool, Error> {
+        // O_PATH | O_NOFOLLOW observes even a dangling symlink without opening its target.
+        match at(&self.directory, &self.name, libc::O_PATH, 0) {
+            Ok(_) => Ok(true),
+            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// A validated parent capability and absent-target intent; never reads the destination.
     /// Existing/racing entries are rejected by write's RENAME_NOREPLACE publication.
     pub(crate) fn missing_anchored(
@@ -165,14 +219,7 @@ impl AuthorizedFile {
         path: PathBuf,
         pinned: File,
     ) -> Result<(Self, String), Error> {
-        if !pinned.metadata()?.is_file() {
-            return Err(Error::Rejected("Only regular source files are supported"));
-        }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NONBLOCK)
-            .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))?;
-        let (snapshot, source) = read(&mut file)?;
+        let (snapshot, source) = read_pinned(&pinned)?;
         Ok((
             Self {
                 directory,
@@ -227,17 +274,9 @@ impl AuthorizedFile {
         check_observed_owner(&snapshot.metadata, unsafe { libc::geteuid() })?;
         // Reopen relative to the same capability to reject final-name replacement
         // during the first read. Both complete reads are bounded and strict UTF-8.
-        let (_, current) = self.current()?;
-        check_observed_owner(&current.metadata, unsafe { libc::geteuid() })?;
-        if !snapshot.matches(&current)
-            || snapshot.metadata.mode() != current.metadata.mode()
-            || snapshot.metadata.mtime() != current.metadata.mtime()
-            || snapshot.metadata.mtime_nsec() != current.metadata.mtime_nsec()
-            || snapshot.metadata.ctime() != current.metadata.ctime()
-            || snapshot.metadata.ctime_nsec() != current.metadata.ctime_nsec()
-        {
-            return Err(Error::Conflict);
-        }
+        let pinned = at(&self.directory, &self.name, libc::O_PATH, 0)?;
+        let (current, _) = read_pinned(&pinned)?;
+        snapshot.validate_observed_match(&current)?;
         self.require_current_parent()
     }
     pub(crate) fn observe(&self) -> Result<(Snapshot, String), Error> {

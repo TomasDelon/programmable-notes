@@ -1,4 +1,12 @@
 import type {
+  ConflictCopyResult,
+  ConflictCopyWitness,
+} from '../documents/conflictCopy';
+export type {
+  ConflictCopyResult,
+  ConflictCopyWitness,
+} from '../documents/conflictCopy';
+import type {
   DesktopContextRead,
   DesktopContextInput,
 } from '../documents/context';
@@ -73,6 +81,7 @@ export interface ProductUpdateState {
 }
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly uncertainConflictCopy?: { sessionId: string; path: string };
   readonly context?: {
     readonly warning: string | null;
     readonly writable: boolean;
@@ -94,6 +103,11 @@ export interface ProductSnapshot {
   readonly closeUncertain: boolean;
 }
 export interface ProductApplication {
+  saveConflictCopy?(
+    expected: ConflictCopyWitness,
+    path: string,
+  ): Promise<ConflictCopyResult>;
+  inspectConflictCopy?(): Promise<ConflictCopyResult>;
   /** Explicit read-only check; no automatic network request on startup or Settings open. */
   checkForUpdates?(): Promise<void>;
   /** Synchronously detach the actual clean editor; repeat calls must revalidate that same owner. */

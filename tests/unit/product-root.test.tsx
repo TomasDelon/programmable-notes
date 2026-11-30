@@ -62,6 +62,7 @@ function fixture(
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
     createVaultDirectory?: NativeWorkspacePorts['createVaultDirectory'];
+    conflictCopy?: NativeWorkspacePorts['conflictCopy'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
     vaultInventory?: InventoryFixtureReader;
   } = {},
@@ -114,6 +115,7 @@ function fixture(
           }),
         })),
       createVaultDirectory: options.createVaultDirectory,
+      conflictCopy: options.conflictCopy,
       createVaultSource:
         options.createVaultSource ??
         (async (_vaultId, path, source) => ({
@@ -1524,6 +1526,368 @@ it('reports paused external changes without claiming the file is saved or replac
   ).toHaveTextContent('File changed · Saving paused');
   expect(EditorView.findFromDOM(field)).toBe(view);
   expect(h.application.session(id).witness.source).toBe(original);
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it('review paused changes preserves both sources and restores focus on dismissal', async () => {
+  const h = fixture();
+  await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  const foreign = '\uFEFF# External\r\n<script>literal JSX</script>\n';
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    lease.retainExternal(h.application.session(id).witness, 'disk-0', {
+      source: foreign,
+      diskRevision: 'foreign',
+    });
+    lease.release();
+  });
+  const trigger = screen.getByRole('button', { name: 'Review changes' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(screen.getByLabelText('Your accepted text').textContent).toBe(
+    original,
+  );
+  expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+    foreign,
+  );
+  expect(screen.getByRole('dialog').querySelector('script')).toBeNull();
+  expect(screen.getByLabelText('Last observed on disk')).toHaveAttribute(
+    'tabindex',
+    '0',
+  );
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    lease.retainExternal(h.application.session(id).witness, 'disk-0', {
+      source: 'Newer observed text',
+      diskRevision: 'newer',
+    });
+    lease.release();
+  });
+  expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+    'Newer observed text',
+  );
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    lease.retainReadFailure(
+      h.application.session(id).witness,
+      'disk-0',
+      'missing',
+    );
+    lease.release();
+  });
+  expect(screen.getByText(/last successful observation/)).toBeVisible();
+  expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+    'Newer observed text',
+  );
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(h.application.session(id).witness.source).toBe(original);
+  expect(h.save).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole('status', { name: 'Document save status' }),
+  ).toHaveTextContent('File changed · Saving paused');
+});
+
+it('review paused changes dismisses on document changes and keeps unavailable text explicit', async () => {
+  const h = fixture();
+  await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  let other = '';
+  await act(async () => {
+    await h.application.open('other.mdx');
+    other = h.application.snapshot().selectedSessionId!;
+    const otherLease = h.workspace.controller.reserveObservation(other);
+    await otherLease.settled();
+    otherLease.retainReadFailure(
+      h.application.session(other).witness,
+      'disk-0',
+      'permission',
+    );
+    otherLease.release();
+    h.application.select(id);
+  });
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    lease.retainReadFailure(
+      h.application.session(id).witness,
+      'disk-0',
+      'missing',
+    );
+    lease.release();
+  });
+  const trigger = screen.getByRole('button', { name: 'Review changes' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(
+    screen.getByText('The file is unavailable. No disk text could be read.'),
+  ).toBeVisible();
+  expect(screen.queryByLabelText('Last observed on disk')).toBeNull();
+  await act(async () => {
+    await expect(h.application.chooseVault()).rejects.toThrow(
+      /Close all document sessions/,
+    );
+  });
+  expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeVisible();
+  act(() => h.application.select(other));
+  expect(
+    screen.getByRole('button', { name: 'Review changes' }),
+  ).not.toHaveFocus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  act(() => h.application.select(id));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+async function observeReviewConflict(
+  h: ReturnType<typeof fixture>,
+  revision: string,
+  foreign: string,
+) {
+  const id = h.application.snapshot().selectedSessionId!;
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    const current = h.workspace.controller.state(id);
+    lease.retainExternal(current.witness, current.autosave.diskRevision, {
+      source: foreign,
+      diskRevision: revision,
+    });
+    lease.release();
+  });
+}
+
+it('saves the displayed local version as a copy while the original conflict stays open', async () => {
+  const disk = new Map([['occupied.md', 'Occupied']]);
+  const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(
+    async ({ vaultId, path, source, copy }) => {
+      const receipt = { vaultId, path, operationId: copy.operationId };
+      expect(copy.action).toBe('publish');
+      if (disk.has(path))
+        return { ...receipt, status: 'refused', code: 'conflict' };
+      disk.set(path, source);
+      return { ...receipt, status: 'created', durabilityWarning: false };
+    },
+  );
+  const h = fixture({ conflictCopy: copy });
+  const editor = await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  await observeReviewConflict(h, 'foreign', 'External');
+  disk.set('note.md', 'External');
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  const begin = screen.getByRole('button', {
+    name: 'Save my version as a copy',
+  });
+  const choosePath = (value: string) =>
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'New vault-relative filename' }),
+      {
+        target: { value },
+      },
+    );
+  const create = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy' }));
+  fireEvent.click(begin);
+  choosePath('cancelled.md');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(begin).toHaveFocus();
+  expect(copy).not.toHaveBeenCalled();
+
+  fireEvent.click(begin);
+  choosePath('stale.md');
+  await observeReviewConflict(h, 'newer', 'Newer external');
+  disk.set('note.md', 'Newer external');
+  expect(screen.queryByRole('button', { name: 'Create copy' })).toBeNull();
+  expect(screen.getByText(/reviewed versions changed/)).toBeVisible();
+  expect(screen.getByLabelText('Last observed on disk')).toHaveTextContent(
+    'Newer external',
+  );
+  expect(copy).not.toHaveBeenCalled();
+
+  fireEvent.click(begin);
+  choosePath('before-local-edit.md');
+  const view = EditorView.findFromDOM(editor)!;
+  const local = original + 'Pending local edit.';
+  act(() =>
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: 'Pending local edit.' },
+      userEvent: 'input.type',
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Create copy' })).toBeNull(),
+  );
+  expect(screen.getByLabelText('Your accepted text').textContent).toBe(local);
+  expect(copy).not.toHaveBeenCalled();
+
+  fireEvent.click(begin);
+  choosePath('note.md');
+  create();
+  await screen.findByText(/Choose an unused vault-relative filename/);
+  expect(copy).not.toHaveBeenCalled();
+  choosePath('occupied.md');
+  create();
+  await screen.findByText(/destination is occupied/);
+  choosePath('new.md');
+  create();
+  await screen.findByText(/new\.md.*Copy created/);
+  expect(copy).toHaveBeenCalledTimes(2);
+  expect([...disk]).toEqual([
+    ['occupied.md', 'Occupied'],
+    ['note.md', 'Newer external'],
+    ['new.md', local],
+  ]);
+  expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBe(editor);
+  expect(h.application.snapshot().selectedSessionId).toBe(id);
+  expect(screen.getByLabelText('Your accepted text').textContent).toBe(local);
+  expect(
+    screen.getByRole('status', { name: 'Document save status' }),
+  ).toHaveTextContent('Saving paused');
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it('restores the uncertain copy inspection action after dismissing and reopening review', async () => {
+  const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(
+    async ({ vaultId, path, copy }) => {
+      if (copy.action === 'publish') throw Error('Lost acknowledgement');
+      return {
+        status: 'inspected',
+        contents: 'match',
+        vaultId,
+        path,
+        operationId: copy.operationId,
+      };
+    },
+  );
+  const h = fixture({ conflictCopy: copy });
+  await chooseAndOpen();
+  await observeReviewConflict(h, 'foreign', 'External');
+  const open = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  open();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Save my version as a copy' }),
+  );
+  fireEvent.change(screen.getByLabelText('New vault-relative filename'), {
+    target: { value: 'attempt.md' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create copy' }));
+  await screen.findByRole('button', { name: 'Inspect copy' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close Review changes' }));
+  // A clean note may accept a fresh disk observation while the copy receipt
+  // is unresolved. Its owner must still be able to inspect the destination.
+  const id = h.application.snapshot().selectedSessionId!;
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    const current = h.workspace.controller.state(id);
+    lease.adopt(
+      current.witness,
+      current.autosave.diskRevision,
+      current.externalObservation!.observed!,
+    );
+    lease.release();
+  });
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Inspect pending copy' }),
+  );
+  expect(screen.getByText(/no external changes awaiting review/)).toBeVisible();
+  expect(screen.getByText(/Inspect attempt\.md before/)).toBeVisible();
+  const begin = screen.getByRole('button', {
+    name: 'Save my version as a copy',
+  });
+  expect(begin).toBeDisabled();
+  expect(copy).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect copy' }));
+  await screen.findByText(/destination currently contains the exact text/);
+  expect(begin).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Inspect copy' })).toBeNull();
+  expect(copy.mock.calls[1]![0]).toEqual({
+    ...copy.mock.calls[0]![0],
+    copy: { ...copy.mock.calls[0]![0].copy, action: 'inspect' },
+  });
+  expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeVisible();
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it('requires scoped inspection of a lost copy request before an explicit new publication', async () => {
+  let publications = 0;
+  let inspections = 0;
+  const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(
+    async ({ vaultId, path, copy }) => {
+      const receipt = { vaultId, path, operationId: copy.operationId };
+      if (copy.action === 'publish') {
+        if (++publications === 1) throw Error('Request was never delivered');
+        return { ...receipt, status: 'created', durabilityWarning: false };
+      }
+      inspections++;
+      if (inspections === 1)
+        return {
+          ...receipt,
+          operationId: copy.operationId + 1,
+          status: 'inspected',
+          contents: 'not-dispatched',
+        };
+      if (inspections === 2) throw Error('Inspection unavailable');
+      return { ...receipt, status: 'inspected', contents: 'not-dispatched' };
+    },
+  );
+  const h = fixture({ conflictCopy: copy });
+  await chooseAndOpen();
+  await observeReviewConflict(h, 'foreign', 'External');
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  const begin = screen.getByRole('button', {
+    name: 'Save my version as a copy',
+  });
+  const submit = () => {
+    fireEvent.click(begin);
+    fireEvent.change(screen.getByLabelText('New vault-relative filename'), {
+      target: { value: 'local.md' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy' }));
+  };
+  submit();
+  const inspect = await screen.findByRole('button', { name: 'Inspect copy' });
+  for (const count of [1, 2]) {
+    await waitFor(() => expect(inspect).toBeEnabled());
+    fireEvent.click(inspect);
+    await waitFor(() => {
+      expect(inspections).toBe(count);
+      expect(inspect).toBeEnabled();
+    });
+    expect(begin).toBeDisabled();
+    expect(publications).toBe(1);
+    expect(h.application.snapshot().uncertainConflictCopy?.path).toBe(
+      'local.md',
+    );
+  }
+  fireEvent.click(inspect);
+  await waitFor(() => expect(begin).toBeEnabled());
+  expect(screen.queryByRole('button', { name: 'Inspect copy' })).toBeNull();
+  expect(publications).toBe(1);
+  expect(inspections).toBe(3);
+  const first = copy.mock.calls[0]![0];
+  for (const [request] of copy.mock.calls.slice(1)) {
+    expect(request).toEqual({
+      ...first,
+      copy: { ...first.copy, action: 'inspect' },
+    });
+  }
+
+  submit();
+  await screen.findByText(/local\.md.*Copy created/);
+  expect(publications).toBe(2);
+  const next = copy.mock.calls.at(-1)![0];
+  expect(next.copy.operationId).toBeGreaterThan(first.copy.operationId);
+  expect(next).toEqual({
+    ...first,
+    copy: { ...first.copy, operationId: next.copy.operationId },
+  });
   expect(h.save).not.toHaveBeenCalled();
 });
 
