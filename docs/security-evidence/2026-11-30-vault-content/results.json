@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "scope": "Linux read-only vault content search and backlinks; not whole-product acceptance",
+  "sourceInputs": {
+    "entries": 2263,
+    "sha256": "3cb175a2d2b188f0074177114859dfaf3d76a1159f05394bf30ee830912505fc",
+    "excludes": [
+      "PROJECT_STATE.md",
+      "docs/IMPLEMENTATION_STATUS.md",
+      "docs/plans/desktop-web-parity.md",
+      "docs/plans/unified-local-vault.md",
+      "this reporting directory"
+    ]
+  },
+  "production": {
+    "packageBytes": 13045898,
+    "packageSha256": "2b2e6f11ac7fb3fa0f6631a66c49ebcd9a61363ad7d0bd89a01befb3b213916f",
+    "binarySha256": "4f3f4e1a9391cfa8cda9841e3d319c704ae492b2f5780edcbc5331de1648fd73",
+    "systemInstalled": false
+  },
+  "checks": {
+    "focusedApplicationAndUI": 119,
+    "unit": 1529,
+    "unitFiles": 123,
+    "tooling": 455,
+    "toolingSkipped": 0,
+    "chromium": 190,
+    "localPages": 9,
+    "localD1": 4,
+    "productInjectedOSPorts": 14,
+    "nativeDocuments": 218,
+    "nativeDocumentsUnchangedIgnores": 7,
+    "tauri": 55,
+    "clippy": "strict library and vault_content integration target",
+    "nativeSourceReuse": "Native Rust and authority inputs unchanged after native gates; frontend changes have separate fresh checks."
+  },
+  "actualLocalJourney": {
+    "files": 300,
+    "explicitContinuation": true,
+    "realOSVaultChooser": true,
+    "bodyAndBacklinkInitiallyUnopened": true,
+    "exactCaretByRealTypingAndUndo": true,
+    "modePreservation": true,
+    "normalOSCloseAndProcessExit": true,
+    "engine": "local production WebKitGTK via external WebDriver, private X11/DBus/XDG",
+    "securityRuntime": false,
+    "sameSizeExternalChangeBeforeBacklinkJumpRefused": true
+  },
+  "retainedFailures": [
+    {
+      "kind": "tooling environment",
+      "count": 6,
+      "cause": "Long repository TMPDIR applied globally exceeded Unix socket paths and put a CommonJS fixture under an ESM package. Focused 10 cases and full suite passed with normal temporary-directory environment; no source or assertion change."
+    },
+    {
+      "kind": "GUI observer",
+      "cause": "Origin row below viewport in 300 files. Corrected probe uses normal path-search input before opening."
+    },
+    {
+      "kind": "GUI observer",
+      "cause": "Source DOM existed before automatic focus/navigation-close completed. Corrected probe waits for actual focus and settled visible control hit tests."
+    }
+  ],
+  "limits": [
+    "Installed owner upgrade not completed",
+    "No production namespace, network or resource-containment claim",
+    "General native React remains disabled",
+    "New owner dollar-escape/demotion requirement remains next work",
+    "Full A01-A12 and A13 remain unfinished"
+  ]
+}

@@ -1,5 +1,7 @@
 //! Only this editor-side module turns native picker selections into file grants.
 #[cfg(target_os = "linux")]
+pub mod content;
+#[cfg(target_os = "linux")]
 mod copy_recovery;
 #[cfg(target_os = "linux")]
 pub mod file_moves;

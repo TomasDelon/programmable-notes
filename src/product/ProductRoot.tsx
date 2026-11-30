@@ -3,6 +3,13 @@ import type {
   ProductPreferenceServices,
 } from './productPreferences';
 import { ConflictReviewDialog } from './ConflictReviewDialog';
+import { VaultConnections } from './VaultConnections';
+import { VaultContentCoverage } from './VaultContentCoverage';
+import { DocumentNavigationRow } from '../workspace/DocumentNavigationRow';
+import type {
+  VaultSearchHit,
+  VaultBacklinkHit,
+} from '../application/vaultContent';
 import { VaultDocumentTree } from './VaultDocumentTree';
 import { ProductDocumentDetails } from './ProductDocumentDetails';
 import { MoveDocumentDialog } from './MoveDocumentDialog';
@@ -170,6 +177,7 @@ export function ProductRoot({
   const creationRequest = useRef(0);
   const [filename, setFilename] = useState('Untitled.md');
   const [query, setQuery] = useState('');
+  const contentIntent = useRef(0);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [commandIndex, setCommandIndex] = useState(0);
@@ -204,15 +212,20 @@ export function ProductRoot({
   });
   const source = document?.witness.source ?? '';
   const sourcePath = document?.logicalPath;
-  const linkSpans = useMemo(() => {
-    if (!sourcePath || !isMdxSource(sourcePath)) return [];
+  const linkAnalysis = useMemo(() => {
+    if (!sourcePath || !isMdxSource(sourcePath))
+      return { spans: [], limited: false };
     try {
-      return parseSourceWikilinks(source, sourcePath);
+      return {
+        spans: parseSourceWikilinks(source, sourcePath, true),
+        limited: false,
+      };
     } catch {
       // Unparseable or over-budget source stays editable with no link targets.
-      return [];
+      return { spans: [], limited: true };
     }
   }, [source, sourcePath]);
+  const linkSpans = linkAnalysis.spans;
   const linkCatalog = useMemo(
     () =>
       buildLinkCatalog(
@@ -497,20 +510,29 @@ export function ProductRoot({
         null
       );
     },
-    selectDocument: (key) => {
+    selectDocument: (key, stillCurrent) => {
+      if (stillCurrent?.() === false) return;
       if (
         application
           .snapshot()
           .loadedDocuments.some((entry) => entry.sessionId === key)
       )
         application.select(key);
-      else return application.open(key);
+      else return application.open(key, stillCurrent);
     },
     setMode: (next) => changePreferences({ ...preferences, mode: next }),
     sourcePanel,
     documentScroll,
     commands,
     onOpened: () => setLeftOpen(false),
+    sourceWitness: (key) => {
+      const sessionId = application
+        .snapshot()
+        .loadedDocuments.find(
+          (item) => item.sessionId === key || item.logicalPath === key,
+        )?.sessionId;
+      return sessionId ? application.session(sessionId).witness : undefined;
+    },
     isCurrentSource: (key, text) => {
       const sessionId = application
         .snapshot()
@@ -663,6 +685,185 @@ export function ProductRoot({
     return merged;
   }, [snapshot.entries, snapshot.loadedDocuments]);
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
+  const supportsContent =
+    !!application.scanContent &&
+    !!application.currentContentHit &&
+    !!application.verifyContentHit &&
+    !!application.locateContentLink;
+  const contentQuery =
+    leftOpen && sidebarView === 'documents'
+      ? query.trim().toLocaleLowerCase()
+      : '';
+  const contentTarget =
+    leftOpen && sidebarView === 'connections' && selectedIsNote
+      ? (sourcePath ?? null)
+      : null;
+  const content =
+    !snapshot.inventoryStale &&
+    snapshot.content?.query === contentQuery &&
+    snapshot.content.targetPath === contentTarget
+      ? snapshot.content
+      : undefined;
+  useEffect(() => {
+    if (!supportsContent) return;
+    if (!contentQuery && !contentTarget) {
+      run(() => application.scanContent!('', null));
+      return;
+    }
+    const timer = setTimeout(
+      () => run(() => application.scanContent!(contentQuery, contentTarget)),
+      contentQuery ? 180 : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [
+    application,
+    supportsContent,
+    contentQuery,
+    contentTarget,
+    snapshot.vaultScope,
+    run,
+  ]);
+  useEffect(
+    () => () => {
+      if (supportsContent)
+        void application.scanContent?.('', null).catch(() => {});
+    },
+    [application, supportsContent],
+  );
+  function refreshContent() {
+    const intent = ++contentIntent.current;
+    const scope = snapshot.vaultScope;
+    run(async () => {
+      if (application.snapshot().inventoryStale)
+        await application.refreshInventory();
+      if (
+        mounted.current &&
+        latest.current.application === application &&
+        intent === contentIntent.current &&
+        application.snapshot().vaultScope === scope
+      )
+        await application.scanContent?.(contentQuery, contentTarget, true);
+    });
+  }
+  function contentClickGuard() {
+    const initiator = window.document.activeElement;
+    const intent = ++contentIntent.current;
+    const scope = snapshot.vaultScope;
+    return () => {
+      if (
+        !mounted.current ||
+        latest.current.application !== application ||
+        contentIntent.current !== intent ||
+        application.snapshot().vaultScope !== scope
+      )
+        return false;
+      const active = window.document.activeElement;
+      return (
+        !active ||
+        active === window.document.body ||
+        active === initiator ||
+        active === documentScroll.current?.closest('main') ||
+        !!(
+          active.closest('.cm-editor,.rendered-editor') &&
+          documentScroll.current?.contains(active)
+        )
+      );
+    };
+  }
+  function openContentHit(hit: VaultSearchHit | VaultBacklinkHit) {
+    if (!application.currentContentHit?.(hit) || !canLeave()) return;
+    const stillCurrent = contentClickGuard();
+    run(async () => {
+      const key =
+        application
+          .snapshot()
+          .loadedDocuments.find((item) => item.logicalPath === hit.path)
+          ?.sessionId ?? hit.path;
+      await interaction.openDocument(key, undefined, stillCurrent);
+      const selected = application.snapshot().selectedSessionId;
+      if (
+        !stillCurrent() ||
+        !selected ||
+        application.loadedDocument(selected)?.logicalPath !== hit.path
+      )
+        return;
+      const session = application.session(selected);
+      const accepted = session.witness;
+      const stillOwns = () =>
+        stillCurrent() &&
+        application.snapshot().selectedSessionId === selected &&
+        application.loadedDocument(selected)?.logicalPath === hit.path &&
+        session.isCurrent(accepted);
+      const position =
+        'from' in hit
+          ? await application.locateContentLink!(
+              hit as VaultBacklinkHit,
+              hit.path,
+              accepted,
+            )
+          : null;
+      const verified =
+        'from' in hit
+          ? position !== null
+          : await application.verifyContentHit!(hit, hit.path, accepted);
+      if (!stillOwns()) return;
+      if (!verified) {
+        notify({
+          id: 'content-changed',
+          message:
+            'The file changed since the scan. Refresh to see current results.',
+        });
+        return;
+      }
+      if (position)
+        await interaction.showSource(
+          selected,
+          position.from,
+          accepted.source,
+          stillOwns,
+        );
+    });
+  }
+  const pathMatches = useMemo(() => {
+    if (!supportsContent || !contentQuery || snapshot.inventoryStale) return [];
+    const projected = new Set(content?.search.map((hit) => hit.path));
+    return entries.filter(
+      (entry) =>
+        entry.kind === 'file' &&
+        entry.logicalPath.toLocaleLowerCase().includes(contentQuery) &&
+        !projected.has(entry.logicalPath),
+    );
+  }, [
+    entries,
+    supportsContent,
+    contentQuery,
+    snapshot.inventoryStale,
+    content?.search,
+  ]);
+  const coverage = (
+    <VaultContentCoverage
+      content={
+        snapshot.inventoryStale
+          ? {
+              ...(snapshot.content ?? {
+                checked: 0,
+                total: 0,
+                unavailable: 0,
+                limited: 0,
+                truncated: false,
+                search: [],
+                backlinks: [],
+              }),
+              phase: 'unavailable',
+              checked: 0,
+            }
+          : content
+      }
+      onContinue={() => run(() => application.continueContent?.())}
+      onRefresh={refreshContent}
+    />
+  );
+
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
     if (
@@ -829,6 +1030,15 @@ export function ProductRoot({
         (!leftOpen ? 'side-hidden ' : '') +
         (!rightOpen ? 'inspector-hidden' : '')
       }
+      onPointerDownCapture={() => {
+        contentIntent.current++;
+      }}
+      onKeyDownCapture={() => {
+        contentIntent.current++;
+      }}
+      onClickCapture={() => {
+        contentIntent.current++;
+      }}
       data-editor-mode={mode}
     >
       <WorkspaceNavigation
@@ -849,7 +1059,7 @@ export function ProductRoot({
           interaction.visitHistory.entries.length - 1
         }
         controlsRef={navigation}
-        connectionsEnabled={false}
+        connectionsEnabled={supportsContent}
       />
       <aside
         id="notes-navigation"
@@ -859,107 +1069,214 @@ export function ProductRoot({
         inert={!leftOpen}
       >
         <header className="left-panel-heading">
-          <h2>Documents</h2>
+          <h2>
+            {sidebarView === 'connections' && supportsContent
+              ? 'Connections'
+              : 'Documents'}
+          </h2>
+          {supportsContent && snapshot.vaultLabel && (
+            <button
+              className="web-button"
+              type="button"
+              onClick={() => {
+                contentIntent.current++;
+                setSidebarView(
+                  sidebarView === 'documents' ? 'connections' : 'documents',
+                );
+              }}
+            >
+              {sidebarView === 'documents'
+                ? 'Show connections'
+                : 'Show documents'}
+            </button>
+          )}
         </header>
-        <div className="left-panel-search">
-          <input
-            aria-label="Search documents"
-            placeholder="Search documents"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="web-inline-actions">
-          <button
-            type="button"
-            className="web-button"
-            disabled={
-              !!snapshot.operation ||
-              !!snapshot.loadedDocuments.length ||
-              snapshot.closing
-            }
-            onClick={() => action('choose')}
-          >
-            <FolderOpen size={15} /> Choose local vault
-          </button>
-          {snapshot.vaultLabel && (
-            <button
-              type="button"
-              className="web-button"
-              disabled={!!snapshot.operation || snapshot.closing}
-              onClick={() => action('new')}
-            >
-              <FilePlus2 size={15} /> New document
-            </button>
-          )}
-          {snapshot.vaultLabel && application.createDirectory && (
-            <button
-              type="button"
-              className="web-button"
-              disabled={
-                !!snapshot.operation ||
-                snapshot.closing ||
-                !!snapshot.unresolvedCleanup
-              }
-              onClick={() => action('new-folder')}
-            >
-              <FolderPlus size={15} /> New folder
-            </button>
-          )}
-        </div>
-        {snapshot.pendingCopies && (
-          <PendingConflictCopies
-            key={snapshot.pendingCopies.generation}
-            inventory={snapshot.pendingCopies}
-            application={application}
-            closing={snapshot.closing}
-          />
-        )}
-        {snapshot.pendingMoves && (
-          <PendingFileMoves
-            key={snapshot.pendingMoves.generation}
-            application={application}
-            inventory={snapshot.pendingMoves}
-            closing={
-              snapshot.closing ||
-              snapshot.closeUncertain ||
-              updateExcludesInput(snapshot.updates?.phase)
-            }
-          />
-        )}
-        {snapshot.recovery && (
-          <button
-            type="button"
-            className="web-button"
-            disabled={!!snapshot.operation || snapshot.closing}
-            onClick={() => {
-              if (canLeave()) setRecoveryOpen(true);
-            }}
-          >
-            Recover a copy
-          </button>
-        )}
-        {snapshot.vaultLabel && (
-          <p className="web-detail-path">{snapshot.vaultLabel}</p>
-        )}
-        {snapshot.inventoryStale && (
-          <p
-            className="web-detail-path"
-            role="status"
-            aria-label="Navigation freshness"
-          >
-            Files may be out of date. Refresh to retry.
-          </p>
-        )}
-        <VaultDocumentTree
-          entries={entries}
-          selectedSessionId={id}
-          query={query}
-          onOpen={openEntry}
-          vaultScope={snapshot.vaultScope ?? null}
-        />
-        {!snapshot.vaultLabel && (
-          <p>Choose a local folder to open your notes.</p>
+        {sidebarView === 'connections' && supportsContent ? (
+          selectedIsNote ? (
+            <>
+              <VaultConnections
+                outgoing={wikilinks}
+                outgoingLimited={
+                  linkAnalysis.limited || !!snapshot.inventoryStale
+                }
+                content={content}
+                onIncoming={openContentHit}
+                onOutgoing={(link) => {
+                  if (
+                    link.status === 'resolved' &&
+                    link.targetId &&
+                    application.snapshot().selectedSessionId === id &&
+                    !application.snapshot().inventoryStale &&
+                    id &&
+                    document &&
+                    application.session(id).isCurrent(document.witness)
+                  )
+                    openEntry(
+                      application
+                        .snapshot()
+                        .loadedDocuments.find(
+                          (item) => item.logicalPath === link.targetId,
+                        )?.sessionId ?? link.targetId,
+                    );
+                }}
+              />
+              {coverage}
+            </>
+          ) : (
+            <p>Select a Markdown or MDX note to see its connections.</p>
+          )
+        ) : (
+          <>
+            <div className="left-panel-search">
+              <input
+                aria-label="Search documents"
+                placeholder="Search documents"
+                value={query}
+                onChange={(event) => {
+                  contentIntent.current++;
+                  setQuery(event.target.value);
+                }}
+              />
+            </div>
+            <div className="web-inline-actions">
+              <button
+                type="button"
+                className="web-button"
+                disabled={
+                  !!snapshot.operation ||
+                  !!snapshot.loadedDocuments.length ||
+                  snapshot.closing
+                }
+                onClick={() => action('choose')}
+              >
+                <FolderOpen size={15} /> Choose local vault
+              </button>
+              {snapshot.vaultLabel && (
+                <button
+                  type="button"
+                  className="web-button"
+                  disabled={!!snapshot.operation || snapshot.closing}
+                  onClick={() => action('new')}
+                >
+                  <FilePlus2 size={15} /> New document
+                </button>
+              )}
+              {snapshot.vaultLabel && application.createDirectory && (
+                <button
+                  type="button"
+                  className="web-button"
+                  disabled={
+                    !!snapshot.operation ||
+                    snapshot.closing ||
+                    !!snapshot.unresolvedCleanup
+                  }
+                  onClick={() => action('new-folder')}
+                >
+                  <FolderPlus size={15} /> New folder
+                </button>
+              )}
+            </div>
+            {snapshot.pendingCopies && (
+              <PendingConflictCopies
+                key={snapshot.pendingCopies.generation}
+                inventory={snapshot.pendingCopies}
+                application={application}
+                closing={snapshot.closing}
+              />
+            )}
+            {snapshot.pendingMoves && (
+              <PendingFileMoves
+                key={snapshot.pendingMoves.generation}
+                application={application}
+                inventory={snapshot.pendingMoves}
+                closing={
+                  snapshot.closing ||
+                  snapshot.closeUncertain ||
+                  updateExcludesInput(snapshot.updates?.phase)
+                }
+              />
+            )}
+            {snapshot.recovery && (
+              <button
+                type="button"
+                className="web-button"
+                disabled={!!snapshot.operation || snapshot.closing}
+                onClick={() => {
+                  if (canLeave()) setRecoveryOpen(true);
+                }}
+              >
+                Recover a copy
+              </button>
+            )}
+            {snapshot.vaultLabel && (
+              <p className="web-detail-path">{snapshot.vaultLabel}</p>
+            )}
+            {snapshot.inventoryStale && (
+              <p
+                className="web-detail-path"
+                role="status"
+                aria-label="Navigation freshness"
+              >
+                Files may be out of date. Refresh to retry.
+              </p>
+            )}
+            {supportsContent && contentQuery ? (
+              <>
+                <nav
+                  className="left-folder-list"
+                  aria-label="Content search results"
+                >
+                  {pathMatches.map((entry) => (
+                    <DocumentNavigationRow
+                      key={entry.logicalPath}
+                      title={entry.logicalPath}
+                      pathLabel={entry.logicalPath}
+                      selected={entry.loadedSessionId === id && id !== null}
+                      icon={FileText}
+                      onOpen={() => {
+                        const stillCurrent = contentClickGuard();
+                        run(() =>
+                          interaction.openDocument(
+                            entry.loadedSessionId ?? entry.logicalPath,
+                            undefined,
+                            stillCurrent,
+                          ),
+                        );
+                      }}
+                    />
+                  ))}
+                  {content?.search.map((hit) => (
+                    <DocumentNavigationRow
+                      key={hit.path}
+                      title={hit.path}
+                      pathLabel={hit.path}
+                      selected={metadata?.logicalPath === hit.path}
+                      icon={FileText}
+                      onOpen={() => openContentHit(hit)}
+                    />
+                  ))}
+                </nav>
+                {content?.phase === 'done' &&
+                  !content.unavailable &&
+                  !content.limited &&
+                  !content.truncated &&
+                  !content.search.length &&
+                  !pathMatches.length && <p>No matching files in this scan.</p>}
+                {coverage}
+              </>
+            ) : (
+              <VaultDocumentTree
+                entries={entries}
+                selectedSessionId={id}
+                query={query}
+                onOpen={openEntry}
+                vaultScope={snapshot.vaultScope ?? null}
+              />
+            )}
+            {!snapshot.vaultLabel && (
+              <p>Choose a local folder to open your notes.</p>
+            )}
+          </>
         )}
       </aside>
       <main

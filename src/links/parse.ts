@@ -61,10 +61,18 @@ export function withinLinkAnalysisBudget(source: string): boolean {
 export function collectLiteralTextRanges(
   source: string,
   syntax: SyntaxNode,
+  reportIncomplete = false,
 ): readonly RawRange[] {
-  if (!withinLinkAnalysisBudget(source) || syntax.type !== 'root') return [];
+  const incomplete = (): readonly RawRange[] => {
+    if (reportIncomplete)
+      throw new Error('Incomplete source-positioned link analysis.');
+    return [];
+  };
+  if (!withinLinkAnalysisBudget(source) || syntax.type !== 'root')
+    return incomplete();
   const root = nodeRange(syntax);
-  if (!root || root.from !== 0 || root.to !== source.length) return [];
+  if (!root || root.from !== 0 || root.to !== source.length)
+    return incomplete();
   const ranges: RawRange[] = [];
   let nodes = 0;
   function walk(node: SyntaxNode, enclosing: RawRange, depth: number): boolean {
@@ -94,7 +102,7 @@ export function collectLiteralTextRanges(
     }
     return true;
   }
-  if (!walk(syntax, root, 0)) return [];
+  if (!walk(syntax, root, 0)) return incomplete();
   return ranges;
 }
 
@@ -151,11 +159,12 @@ export function parseWikilinks(
   syntax: SyntaxNode,
   opaqueRanges: readonly RawRange[] = [],
   syntaxConfirmed = false,
+  reportIncomplete = false,
 ): readonly LinkSourceSpan[] {
   if (!withinLinkAnalysisBudget(source)) return [];
   if (opaqueRanges.some((range) => !validRange(range, source.length)))
     return [];
-  const texts = collectLiteralTextRanges(source, syntax);
+  const texts = collectLiteralTextRanges(source, syntax, reportIncomplete);
   const spans: LinkSourceSpan[] = [];
   for (const textRange of texts) {
     if (textRange.from === textRange.to) continue;

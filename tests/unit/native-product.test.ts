@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
 import type { NativeProductServices } from '../../src/product/productApplication';
+import { recoveryDigest } from '../../src/documents/recovery';
 
 function setup(observation: Partial<InventoryFixturePorts> = {}) {
   let sequence = 0;
@@ -91,6 +92,83 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
 const tick = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+describe('read-only full-vault content projections', () => {
+  it('finds unopened body text and aliased inbound links beyond the editing graph without opening grants', async () => {
+    const h = setup({
+      readVaultSources: async ({ vaultId, paths }) => ({
+        vaultId,
+        consumed: paths.length,
+        entries: await Promise.all(
+          paths.map(async (path) => ({
+            path,
+            status: 'read',
+            source: h.disk.get(path)!,
+            revision: await recoveryDigest(h.disk.get(path)!),
+          })),
+        ),
+      }),
+    });
+    for (let i = 0; i < 40; i++)
+      h.disk.set(
+        `unopened-${String(i).padStart(2, '0')}.md`,
+        i === 39 ? 'needle in body [[plain|Alias]]' : 'ordinary source',
+      );
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    expect(typeof h.app.scanContent).toBe('function');
+    await h.app.scanContent!('needle', 'plain.md');
+    expect(h.app.snapshot().content).toMatchObject({
+      phase: 'done',
+      total: 42,
+      checked: 42,
+      search: [{ path: 'unopened-39.md' }],
+      backlinks: [{ path: 'unopened-39.md', displayText: 'Alias' }],
+    });
+    expect(h.workspace.state().sessions).toHaveLength(1);
+    expect(h.ports.openVaultSources).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires old negative results on nonselected accepted edits while excluding unapplied writing', async () => {
+    const h = setup({
+      readVaultSources: async ({ vaultId, paths }) => ({
+        vaultId,
+        consumed: paths.length,
+        entries: paths.map((path) => ({ path, status: 'unavailable' })),
+      }),
+    });
+    await h.app.chooseVault();
+    await h.app.open('component.mdx');
+    const helper = h.app.snapshot().selectedSessionId!;
+    await h.app.open('plain.md');
+    expect(typeof h.app.scanContent).toBe('function');
+    await h.app.scanContent!('needle', 'plain.md');
+    expect(h.app.snapshot().content?.search).toEqual([]);
+    h.app.documents.setUnapplied(helper, true);
+    expect(h.app.snapshot().content?.search).toEqual([]);
+    h.app.documents.setUnapplied(helper, false);
+    const session = h.app.session(helper);
+    session.publish({ expected: session.witness, source: 'needle [[plain]]' });
+    await vi.waitFor(() =>
+      expect(h.app.snapshot().content).toMatchObject({
+        phase: 'done',
+        search: [{ path: 'component.mdx' }],
+        backlinks: [{ path: 'component.mdx' }],
+      }),
+    );
+    expect(h.app.snapshot().selectedSessionId).not.toBe(helper);
+    const hit = h.app.snapshot().content!.search[0]!;
+    expect(h.app.currentContentHit!(hit)).toBe(true);
+    session.publish({ expected: session.witness, source: 'removed' });
+    expect(h.app.currentContentHit!(hit)).toBe(false);
+    await vi.waitFor(() =>
+      expect(h.app.snapshot().content).toMatchObject({
+        phase: 'done',
+        search: [],
+      }),
+    );
+  });
+});
 
 describe('native inventory observation ownership', () => {
   it('keeps metadata reconciliation independent without clearing uncertain source cleanup', async () => {

@@ -1,4 +1,5 @@
 import type { MoveRecoveryInput } from './moveRecovery';
+import type { VaultContentRequest } from './vaultContent';
 import type { VaultMoveRequest } from './vaultMove';
 import type { CopyRecoveryInput } from './conflictCopyRecovery';
 import type { ConflictCopyRequest } from './conflictCopy';
@@ -84,6 +85,8 @@ export interface DirectoryCreationResult {
   observed: boolean;
 }
 export const nativeDocuments = {
+  readVaultSources: (input: VaultContentRequest) =>
+    invoke<unknown>('read_vault_sources', { input }),
   moveRecovery: (input: MoveRecoveryInput) =>
     invoke<unknown>('move_vault_file', { input }),
   moveVaultFile: (input: VaultMoveRequest) =>

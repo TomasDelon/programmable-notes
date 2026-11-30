@@ -12,6 +12,8 @@ mod preview_permissions;
 mod renderer_failure;
 mod updates;
 #[cfg(target_os = "linux")]
+use documents::content::read_vault_sources;
+#[cfg(target_os = "linux")]
 use documents::file_moves::move_vault_file;
 use documents::{
     choose_vault, close_document, confirm_discard, create_vault_directory, create_vault_source,
@@ -159,6 +161,7 @@ fn main() {
             create_vault_source,
             create_vault_directory,
             move_vault_file,
+            read_vault_sources,
             save_document,
             save_document_as,
             reopen_document,

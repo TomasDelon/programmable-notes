@@ -114,6 +114,7 @@ export function parseNoteReferenceSyntax(source: string, path: string) {
 export function parseSourceWikilinks(
   source: string,
   path = 'note.mdx',
+  reportIncomplete = false,
 ): readonly LinkSourceSpan[] {
   if (!source.includes('[[')) return [];
   if (!withinLinkAnalysisBudget(source))
@@ -121,7 +122,7 @@ export function parseSourceWikilinks(
       'Link analysis is limited for this large or bracket-dense note. Source remains editable.',
     );
   const tree = parseNoteSyntax(source, path);
-  return parseWikilinks(source, tree, [], true);
+  return parseWikilinks(source, tree, [], true, reportIncomplete);
 }
 
 export interface WorkspaceLinkIndex {

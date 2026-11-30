@@ -23,6 +23,7 @@ const commands = [
   'open_vault_sources',
   'create_vault_source',
   'move_vault_file',
+  'read_vault_sources',
 ];
 const require = createRequire(import.meta.url);
 
@@ -128,7 +129,7 @@ async function editorProbe(brokenCommand, error = 'Command not found') {
 test('actual probe checks correctly shaped editor registration controls before starting preview execution', async () => {
   const { calls, running } = await editorProbe();
   await assert.rejects(running, /END_EDITOR_PHASE/);
-  assert.deepEqual(calls.slice(1, 5), [
+  assert.deepEqual(calls.slice(1, 6), [
     {
       command: 'vault_inventory',
       args: { input: { action: 'start', vaultId: 'forged-vault' } },
@@ -148,6 +149,10 @@ test('actual probe checks correctly shaped editor registration controls before s
         path: 'note.mdx',
         source: 'registration control',
       },
+    },
+    {
+      command: 'read_vault_sources',
+      args: { input: { vaultId: 'forged-vault', paths: ['note.mdx'] } },
     },
   ]);
   assert.equal(calls.at(-1).command, 'start_preview');

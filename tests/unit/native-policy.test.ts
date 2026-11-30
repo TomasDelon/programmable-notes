@@ -33,6 +33,7 @@ it('restricts the entire configured capability union to the editor and registere
     'allow-open-vault-sources',
     'allow-poll-document-watch',
     'allow-preview-connection-active',
+    'allow-read-vault-sources',
     'allow-recovery-draft',
     'allow-reopen-document',
     'allow-resolve-editor-close',

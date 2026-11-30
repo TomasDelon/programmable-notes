@@ -136,6 +136,10 @@ mod relocation_tests;
 #[cfg(target_os = "linux")]
 mod vault;
 #[cfg(target_os = "linux")]
+mod vault_content;
+#[cfg(target_os = "linux")]
+pub use vault_content::{VaultSourceBatch, VaultSourceEntry};
+#[cfg(target_os = "linux")]
 mod vault_copy;
 pub use copy_types::{CopyAction, CopyContents, CopyOutcome, CopyRefusal};
 #[cfg(target_os = "linux")]

@@ -7,6 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import type { SourceWitness } from '../editor/sourceWitness';
 import type { EditorCommands } from '../editor/SourceEditor';
 import { isMdxSource } from '../sourceTypes';
 
@@ -18,7 +19,10 @@ export interface WorkspaceInteractionInput {
   mode: 'source' | 'preview';
   canLeave(): boolean;
   documentPath(id: string): string | null;
-  selectDocument(id: string): void | Promise<void>;
+  selectDocument(
+    id: string,
+    stillCurrent?: () => boolean,
+  ): void | Promise<void>;
   setMode(mode: 'source' | 'preview'): void;
   sourcePanel: RefObject<HTMLDivElement | null>;
   documentScroll: RefObject<HTMLDivElement | null>;
@@ -26,6 +30,7 @@ export interface WorkspaceInteractionInput {
   /** Confirmed navigation or accepted new-document focus, never a stale request. */
   onOpened?: () => void;
   isCurrentSource(id: string, snapshot: string): boolean;
+  sourceWitness?(id: string): SourceWitness | undefined;
   onError(reason: unknown): void;
 }
 
@@ -40,6 +45,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     scope: object | undefined;
     request: number;
     initiator: Element | null;
+    stillCurrent?: () => boolean;
     mode: 'source' | 'preview';
   } | null>(null);
   useLayoutEffect(() => {
@@ -60,6 +66,8 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     key: string;
     offset: number;
     source: string;
+    witness?: SourceWitness;
+    stillCurrent?: () => boolean;
   } | null>(null);
   // Child SourceEditor creates its keyed EditorView in a passive effect. Own
   // focus at that mount boundary instead of racing it with a single frame.
@@ -78,6 +86,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       target.scope !== input.scope ||
       target.request !== navigationRequest.current ||
       input.selected !== target.id ||
+      target.stillCurrent?.() === false ||
       input.mode !== target.mode
     )
       return;
@@ -102,6 +111,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     id: string,
     initiator: Element | null,
     mode: 'source' | 'preview',
+    stillCurrent?: () => boolean,
   ) {
     pendingLocation.current = null;
     pendingFocus.current = {
@@ -110,6 +120,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       scope: latest.current.scope,
       request: ++navigationRequest.current,
       initiator,
+      stillCurrent,
       mode,
     };
     setFocusRequest((value) => value + 1);
@@ -124,10 +135,14 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     const target = pendingLocation.current;
     if (target && input.selected === target.key && input.mode === 'source') {
       pendingLocation.current = null;
-      if (latest.current.isCurrentSource(target.key, target.source))
+      if (
+        target.stillCurrent?.() !== false &&
+        latest.current.isCurrentSource(target.key, target.source)
+      )
         latest.current.commands.current?.revealSource(
           target.offset,
           target.source,
+          target.witness,
         );
     }
   }, [input.selected, input.mode]);
@@ -160,18 +175,23 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
           ?.focus();
       });
   }
-  async function openDocument(id: string, desiredMode?: 'source' | 'preview') {
+  async function openDocument(
+    id: string,
+    desiredMode?: 'source' | 'preview',
+    stillCurrent?: () => boolean,
+  ) {
     const current = latest.current;
     const path = current.documentPath(id);
-    if (!path || !current.canLeave()) return;
+    if (!path || !current.canLeave() || stillCurrent?.() === false) return;
     const initiator = document.activeElement;
     pendingLocation.current = null;
     const request = ++navigationRequest.current;
-    const selecting = current.selectDocument(id);
+    const selecting = current.selectDocument(id, stillCurrent);
     const asynchronous = selecting !== undefined;
     if (selecting) await selecting;
     if (
       latest.current.scope !== current.scope ||
+      stillCurrent?.() === false ||
       navigationRequest.current !== request
     )
       return;
@@ -213,6 +233,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
           opened,
           active ?? initiator,
           isMdxSource(path) ? (desiredMode ?? latest.current.mode) : 'source',
+          stillCurrent,
         );
     }
     latest.current.documentScroll.current?.scrollTo?.({
@@ -243,14 +264,27 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       await openDocument(path, desiredMode);
     };
   }
-  async function showSource(id: string, offset: number, source: string) {
+  async function showSource(
+    id: string,
+    offset: number,
+    source: string,
+    stillCurrent?: () => boolean,
+  ) {
     const current = latest.current;
     const path = current.documentPath(id);
-    if (!path || !current.canLeave() || !current.isCurrentSource(id, source))
+    if (
+      stillCurrent?.() === false ||
+      !path ||
+      !current.canLeave() ||
+      !current.isCurrentSource(id, source)
+    )
       return;
+    const witness = current.sourceWitness?.(id);
+    if (witness && witness.source !== source) return;
     const request = ++navigationRequest.current;
     if (current.selected !== id) await current.selectDocument(id);
     if (
+      stillCurrent?.() === false ||
       latest.current.scope !== current.scope ||
       navigationRequest.current !== request
     )
@@ -262,11 +296,12 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       !latest.current.isCurrentSource(selected, source)
     )
       return;
-    const target = { key: selected, offset, source };
+    const target = { key: selected, offset, source, stillCurrent, witness };
     pendingLocation.current = target;
     latest.current.setMode('source');
     requestAnimationFrame(() => {
       if (
+        stillCurrent?.() === false ||
         pendingLocation.current !== target ||
         navigationRequest.current !== request ||
         latest.current.scope !== current.scope ||
@@ -276,7 +311,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       )
         return;
       pendingLocation.current = null;
-      latest.current.commands.current?.revealSource(offset, source);
+      latest.current.commands.current?.revealSource(offset, source, witness);
     });
   }
   function moveHistory(offset: number) {

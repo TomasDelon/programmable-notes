@@ -9,6 +9,7 @@ import { createWorkspaceObserver } from './workspaceObserver';
 import { createInventoryObserver } from './inventoryObserver';
 import type { createNativeWorkspace } from './nativeWorkspace';
 import type { AggregateCloseAdmission } from './documentSessions';
+import { VaultContent } from './vaultContent';
 import {
   sameSourceWitness,
   type SourceBatch,
@@ -188,6 +189,66 @@ export function createNativeProduct(
   let cache: ProductSnapshot;
   let fingerprint = '';
   let notificationPending = false;
+  let contentDemand: { query: string; target: string | null } | null = null;
+  let contentFingerprint = '';
+  let contentTimer: ReturnType<typeof setTimeout> | null = null;
+  const content = new VaultContent({
+    scope: () => workspace.contentScope(),
+    live: (path) => workspace.contentLive(path),
+    read: (request) => workspace.readVaultSources(request),
+    changed: () => {
+      refresh();
+    },
+  });
+  function contentIdentity() {
+    const scope = workspace.contentScope();
+    return JSON.stringify([
+      scope?.vaultId,
+      scope?.generation,
+      scope?.inventoryStale,
+      workspace.contentVersions(),
+    ]);
+  }
+  function synchronizeContent() {
+    if (!contentDemand) return;
+    const key = contentIdentity();
+    if (key === contentFingerprint) return;
+    // Retire both old positive and old negative matches synchronously. Debounce
+    // rescanning accepted revisions; status/selection-only changes keep coverage.
+    contentFingerprint = key;
+    if (contentTimer !== null) clearTimeout(contentTimer);
+    content.invalidate();
+    contentTimer = setTimeout(() => {
+      contentTimer = null;
+      const demand = contentDemand;
+      if (demand) void content.start(demand.query, demand.target);
+    }, 120);
+  }
+  async function scanContent(
+    query: string,
+    target: string | null,
+    force = false,
+  ) {
+    const normalized = query.trim().toLocaleLowerCase();
+    // Cancelling a read projection needs no document-operation admission, even
+    // while the editor is detaching for normal close or update.
+    if (normalized || target !== null) admitted();
+    const key = contentIdentity();
+    if (
+      !force &&
+      contentDemand?.query === normalized &&
+      contentDemand.target === target &&
+      contentFingerprint === key
+    ) {
+      return Promise.resolve();
+    }
+    if (contentTimer !== null) clearTimeout(contentTimer);
+    contentTimer = null;
+    contentDemand =
+      normalized || target !== null ? { query: normalized, target } : null;
+    contentFingerprint = key;
+    return content.start(normalized, target);
+  }
   let inventoryObserver: ReturnType<typeof createInventoryObserver> | null =
     null;
   function synchronizeInventoryObservation() {
@@ -421,6 +482,7 @@ export function createNativeProduct(
     );
   }
   function observeDocument(id: string) {
+    synchronizeContent();
     void protect().catch(() => {});
     const key = recoveryKey(id);
     if (key === null || recoveryKeys.get(id) === key || pendingRecovery.has(id))
@@ -465,6 +527,7 @@ export function createNativeProduct(
       });
   }
   function refresh(notify = true): ProductSnapshot {
+    synchronizeContent();
     if (notify) synchronizeInventoryObservation();
     const state = workspace.state();
     const ids = new Set(state.sessions.map((s) => s.sessionId));
@@ -498,6 +561,7 @@ export function createNativeProduct(
         );
     }
     const value = {
+      ...(workspace.supportsVaultContent ? { content: content.state() } : {}),
       ...(recoveryPort ? { recovery: recoveryState } : {}),
       ...(updatePort
         ? {
@@ -1077,6 +1141,23 @@ export function createNativeProduct(
   void protect().catch(() => {});
   return {
     snapshot: () => refresh(false),
+    ...(workspace.supportsVaultContent
+      ? ({
+          scanContent,
+          continueContent: () => {
+            admitted();
+            return content.more();
+          },
+          currentContentHit: (hit) => {
+            synchronizeContent();
+            return content.currentHit(hit);
+          },
+          verifyContentHit: (hit, path, accepted) =>
+            content.verifyHit(hit, path, accepted),
+          locateContentLink: (hit, path, accepted) =>
+            content.locate(hit, path, accepted),
+        } satisfies Partial<ProductApplication>)
+      : {}),
     refreshPendingMoves: workspace.refreshPendingMoves,
     inspectPendingMove: workspace.inspectPendingMove,
     acknowledgePendingMove: workspace.acknowledgePendingMove,
@@ -1399,11 +1480,11 @@ export function createNativeProduct(
       };
     },
     refreshInventory: () => perform(() => workspace.refreshInventory()),
-    open: (path) => {
+    open: (path, stillCurrent) => {
       structuralGeneration++;
       return perform(async () => {
-        await workspace.open(path);
-        rememberContext(path);
+        await workspace.open(path, stillCurrent);
+        if (stillCurrent?.() !== false) rememberContext(path);
       });
     },
     ...(workspace.createDirectory

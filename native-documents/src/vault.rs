@@ -56,7 +56,7 @@ pub(crate) fn validate_source_paths(paths: &[String]) -> Result<(), Error> {
     }
     Ok(())
 }
-fn open_at(parent: &File, name: &OsStr, flags: libc::c_int) -> Result<File, Error> {
+pub(super) fn open_at(parent: &File, name: &OsStr, flags: libc::c_int) -> Result<File, Error> {
     let name =
         CString::new(name.as_bytes()).map_err(|_| Error::Rejected("Invalid folder entry name"))?;
     // SAFETY: live parent descriptor and NUL-terminated name; successful fd becomes one File.
@@ -609,7 +609,7 @@ impl Vault {
         AuthorizedFile::missing_anchored(directory, name, self.display_root.join(path))
     }
 
-    fn resolve_parent<'a>(&self, path: &'a str) -> Result<(File, &'a OsStr), Error> {
+    pub(super) fn resolve_parent<'a>(&self, path: &'a str) -> Result<(File, &'a OsStr), Error> {
         validate_source_path(path)?;
         self.resolve_validated_parent(path)
     }

@@ -167,6 +167,10 @@ try {
         source: 'registration control',
       },
     ],
+    [
+      'read_vault_sources',
+      { input: { vaultId: 'forged-vault', paths: ['note.mdx'] } },
+    ],
   ]) {
     const result = await invoke(command, args);
     assert.deepEqual(result, {
@@ -290,6 +294,7 @@ try {
     'choose_vault',
     'vault_inventory',
     'open_vault_sources',
+    'read_vault_sources',
     'create_vault_source',
     'move_vault_file',
     'save_document',
@@ -303,23 +308,25 @@ try {
     denied(
       await invoke(
         command,
-        command === 'move_vault_file'
-          ? { input: { action: 'list', vaultId: 'forged-vault' } }
-          : command === 'vault_inventory'
-            ? { input: { action: 'start', vaultId: 'forged-vault' } }
-            : {
-                html: counter,
-                action: 'restore',
-                id: 'forged',
-                vaultId: 'forged-vault',
-                paths: ['../outside.mdx'],
-                path: '../outside.mdx',
-                revision: 'forged',
-                source: 'malicious overwrite',
-                name: 'note.mdx',
-                dirty: false,
-                busy: false,
-              },
+        command === 'read_vault_sources'
+          ? { input: { vaultId: 'forged-vault', paths: ['note.mdx'] } }
+          : command === 'move_vault_file'
+            ? { input: { action: 'list', vaultId: 'forged-vault' } }
+            : command === 'vault_inventory'
+              ? { input: { action: 'start', vaultId: 'forged-vault' } }
+              : {
+                  html: counter,
+                  action: 'restore',
+                  id: 'forged',
+                  vaultId: 'forged-vault',
+                  paths: ['../outside.mdx'],
+                  path: '../outside.mdx',
+                  revision: 'forged',
+                  source: 'malicious overwrite',
+                  name: 'note.mdx',
+                  dirty: false,
+                  busy: false,
+                },
       ),
     );
   await verifyPreviewContextCommands(invoke);

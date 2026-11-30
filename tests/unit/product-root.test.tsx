@@ -2,6 +2,7 @@ import {
   inventoryPorts,
   type InventoryFixtureReader,
 } from '../helpers/nativeInventory';
+import { createHash, webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
 import {
   act,
@@ -9,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
@@ -65,6 +67,7 @@ function fixture(
     conflictCopy?: NativeWorkspacePorts['conflictCopy'];
     conflictCopyRecovery?: NativeWorkspacePorts['conflictCopyRecovery'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
+    readVaultSources?: NativeWorkspacePorts['readVaultSources'];
     vaultInventory?: InventoryFixtureReader;
   } = {},
 ) {
@@ -115,6 +118,7 @@ function fixture(
             };
           }),
         })),
+      readVaultSources: options.readVaultSources,
       createVaultDirectory: options.createVaultDirectory,
       conflictCopy: options.conflictCopy,
       conflictCopyRecovery: options.conflictCopyRecovery,
@@ -2847,4 +2851,179 @@ it('refuses a formerly unique Preview wikilink after inventory introduces an amb
     ).toBe('a/Guide.md'),
   );
   expect(h.save).not.toHaveBeenCalled();
+});
+
+function contentFixture(
+  beforeOpen?: (paths: readonly string[]) => Promise<void>,
+  unreadablePath?: string,
+) {
+  vi.stubGlobal('crypto', webcrypto);
+  const target = 'Target.md';
+  const last = 'Archive/z.md';
+  const files: Record<string, string> = {
+    [target]: 'See [[Missing|unresolved]].',
+    ...Object.fromEntries(
+      Array.from({ length: 35 }, (_, i) => [`N${i}.md`, 'Plain.']),
+    ),
+    [last]: '# Archived\n\nRare phrase [[Target|Return to origin]].',
+  };
+  const h = fixture({
+    files,
+    openVaultSources:
+      beforeOpen &&
+      (async (vaultId, paths) => {
+        await beforeOpen(paths);
+        return {
+          vaultId,
+          status: 'acquired',
+          documents: paths.map((logicalPath) => ({
+            id: 'grant-' + logicalPath,
+            revision: 'disk-0',
+            logicalPath,
+            displayPath: '/label/Notes/' + logicalPath,
+            name: logicalPath.split('/').at(-1)!,
+            source: files[logicalPath]!,
+            durabilityWarning: false,
+          })),
+        };
+      }),
+    readVaultSources: async (request) => ({
+      vaultId: request.vaultId,
+      consumed: request.paths.length,
+      entries: request.paths.map((path) =>
+        path === unreadablePath
+          ? { path, status: 'unavailable' }
+          : {
+              path,
+              status: 'read',
+              source: files[path]!,
+              revision: createHash('sha256').update(files[path]!).digest('hex'),
+            },
+      ),
+    }),
+  });
+  return { ...h, target, last, files };
+}
+it('finds an unopened note by body and a backlink occurrence beyond 32 files in the real product sidebar', async () => {
+  const h = contentFixture();
+  await chooseAndOpen(h.target);
+  openNavigation();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search documents' }), {
+    target: { value: 'Rare phrase' },
+  });
+  expect(
+    await screen.findByRole('button', { name: 'Open ' + h.last }),
+  ).toBeEnabled();
+  expect(h.application.snapshot().loadedDocuments).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Show connections' }));
+  expect(
+    await within(screen.getByLabelText('Document navigation')).findByRole(
+      'button',
+      { name: /unresolved Not found/i },
+    ),
+  ).toBeDisabled();
+  const backlink = await screen.findByRole('button', {
+    name: /Archive\/z.md · Return to origin/,
+  });
+  expect(h.application.snapshot().loadedDocuments).toHaveLength(1);
+  fireEvent.click(backlink);
+  await waitFor(() => {
+    const source = screen.getByRole('textbox', { name: 'MDX source' });
+    expect(EditorView.findFromDOM(source)?.state.selection.main.head).toBe(
+      h.files[h.last]!.indexOf('[['),
+    );
+  });
+});
+it('keeps focus and selection when a newer sidebar action supersedes late backlink verification', async () => {
+  const h = contentFixture();
+  await chooseAndOpen(h.target);
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'Show connections' }));
+  const real = h.application.locateContentLink!;
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  h.application.locateContentLink = vi.fn(
+    async (...args: Parameters<typeof real>) => {
+      await held;
+      return real(...args);
+    },
+  );
+  fireEvent.click(
+    await within(screen.getByLabelText('Document navigation')).findByRole(
+      'button',
+      {
+        name: /Archive\/z.md · Return to origin/,
+      },
+    ),
+  );
+  await waitFor(() =>
+    expect(h.application.locateContentLink).toHaveBeenCalledOnce(),
+  );
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'Show documents' }));
+  const search = screen.getByRole('textbox', { name: 'Search documents' });
+  search.focus();
+  fireEvent.change(search, { target: { value: 'new search' } });
+  await act(async () => {
+    finish();
+    await held;
+  });
+  expect(search).toHaveFocus();
+  expect(
+    EditorView.findFromDOM(screen.getByRole('textbox', { name: 'MDX source' }))
+      ?.state.selection.main.head,
+  ).toBe(0);
+});
+
+it.each(['Rare phrase', 'Archive/z.md'])(
+  'keeps the original selected note when %s is superseded during native acquisition',
+  async (query) => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const h = contentFixture(async (paths) => {
+      if (paths.includes('Archive/z.md')) await held;
+    });
+    await chooseAndOpen(h.target);
+    const originalId = h.application.snapshot().selectedSessionId;
+    openNavigation();
+    const search = screen.getByRole('textbox', { name: 'Search documents' });
+    fireEvent.change(search, { target: { value: query } });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open ' + h.last }),
+    );
+    await waitFor(() =>
+      expect(h.application.snapshot().operation).toBe('open'),
+    );
+    search.focus();
+    fireEvent.change(search, { target: { value: 'different search' } });
+    await act(async () => {
+      finish();
+      await held;
+    });
+    await waitFor(() => expect(h.application.snapshot().operation).toBeNull());
+    expect(h.application.snapshot().selectedSessionId).toBe(originalId);
+    expect(search).toHaveFocus();
+  },
+);
+
+it('keeps full relative path matches visible when their source is unreadable', async () => {
+  const h = contentFixture(undefined, 'Archive/z.md');
+  await chooseAndOpen(h.target);
+  openNavigation();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search documents' }), {
+    target: { value: 'archive/z.md' },
+  });
+  expect(
+    await screen.findByRole('button', { name: 'Open ' + h.last }),
+  ).toBeEnabled();
+  await waitFor(() =>
+    expect(
+      screen.getByRole('region', { name: 'Vault scan coverage' }),
+    ).toHaveTextContent('1 unreadable'),
+  );
+  expect(h.application.snapshot().loadedDocuments).toHaveLength(1);
 });

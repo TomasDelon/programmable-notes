@@ -1,0 +1,12 @@
+{
+  "result": "passed",
+  "stage": "content-search-backlinks",
+  "binarySha256": "4f3f4e1a9391cfa8cda9841e3d319c704ae492b2f5780edcbc5331de1648fd73",
+  "bodySearch": true,
+  "inboundNavigation": true,
+  "exactBacklinkCaretAndUndo": true,
+  "sameSizeStaleResultRefused": true,
+  "pathSearch": true,
+  "modesPreserved": true,
+  "normalClose": true
+}

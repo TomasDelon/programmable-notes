@@ -20,6 +20,13 @@ Trash remain open. The owner's later instruction supersedes guest/VM functional
 testing with the existing Linux computer and disposable data; no VM is to be
 created. Installed acceptance and distribution gates still apply.
 
+Bounded source search and backlinks are integrated with the shared native product
+sidebar. They read unopened notes without acquiring editing grants and keep
+accepted live source authoritative. Scan coverage, manual refresh and stale-click
+checks remain explicit. [Current evidence](../security-evidence/2026-11-30-vault-content/README.md)
+records source checks and the actual300-file production-image journey separately
+from the pending installed upgrade.
+
 ## Earlier packet — inactive retained-publication preparation
 
 The native preparation library retains exact base/local copies and a closed,

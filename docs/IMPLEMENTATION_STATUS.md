@@ -25,8 +25,16 @@ Current source additionally retains uncertain copy attempts for fresh-authorized
 inspection. Safe replacement still needs a proved strategy for external writers,
 including the final-check/rename and late-descriptor races.
 
-Folder operations, reference rewrites, Trash, full-vault content search/backlinks,
-attachments and export remain open. The reference preview is preparatory and is
+Full-vault body search and incoming links now use bounded read-only source
+observations, independent of editing grants. The sidebar retains path matches,
+shows scan coverage and unreadable/limited results, and verifies source before
+jumping to a backlink. Accepted live source overrides disk observations; pending
+unapplied text never enters the index. Newer navigation cancels a late selection.
+Source checks and the actual production-image300-file journey pass, including
+exact backlink caret/undo and same-size stale-source refusal. Delivery and the
+system-installed upgrade remain separate. [Scope and evidence](security-evidence/2026-11-30-vault-content/README.md).
+
+Folder operations, reference rewrites, Trash, attachments and export remain open. The reference preview is preparatory and is
 not connected to publishing linked changes. General native React stays disabled.
 The owner explicitly superseded VM-based functional testing with direct local
 Linux testing on disposable files/controlled components and deferred mobile/touch.

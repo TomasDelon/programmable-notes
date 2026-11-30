@@ -15,6 +15,7 @@ fn main() {
             "create_vault_source",
             "create_vault_directory",
             "move_vault_file",
+            "read_vault_sources",
             "desktop_update_check",
             "desktop_update_install",
             "save_document",

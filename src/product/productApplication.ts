@@ -23,6 +23,12 @@ import type { ProductPreferences } from './productPreferences';
 import type { RecoverySnapshot, RecoveryCatalog } from '../documents/recovery';
 import type { DocumentSessions } from '../application/documentSessions';
 import type {
+  VaultContentState,
+  VaultSearchHit,
+  VaultBacklinkHit,
+} from '../application/vaultContent';
+import type { SourceWitness } from '../editor/sourceWitness';
+import type {
   SourceBatch,
   SourceSession,
   PrepareExternalHistory,
@@ -94,6 +100,7 @@ export interface ProductUpdateState {
 }
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly content?: VaultContentState;
   readonly pendingMoves?: PendingMoveInventory;
   readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
@@ -120,6 +127,24 @@ export interface ProductSnapshot {
   readonly closeUncertain: boolean;
 }
 export interface ProductApplication {
+  /** Editor-owned, bounded read-only projections; never an authored-code port. */
+  scanContent?(
+    query: string,
+    targetPath: string | null,
+    refresh?: boolean,
+  ): Promise<void>;
+  continueContent?(): Promise<void>;
+  currentContentHit?(hit: VaultSearchHit): boolean;
+  verifyContentHit?(
+    hit: VaultSearchHit,
+    path: string,
+    accepted: SourceWitness,
+  ): Promise<boolean>;
+  locateContentLink?(
+    hit: VaultBacklinkHit,
+    path: string,
+    accepted: SourceWitness,
+  ): Promise<{ from: number; to: number } | null>;
   moveDocument?(
     expected: MoveWitness,
     destination: string,
@@ -178,7 +203,7 @@ export interface ProductApplication {
   chooseVault(): Promise<void | { restorePath(): string | null }>;
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
-  open(logicalPath: string): Promise<void>;
+  open(logicalPath: string, stillCurrent?: () => boolean): Promise<void>;
   create(logicalPath: string, initialSource: string): Promise<void>;
   /** Optional scoped platform capability; no filesystem fallback. */
   createDirectory?(

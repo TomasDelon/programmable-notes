@@ -23,8 +23,17 @@ import type {
   NativeVaultInventoryInput,
   NativeVaultRefusalCode,
 } from '../documents/native';
+import type { VaultContentScope } from './vaultContent';
+import {
+  CONTENT_BATCH_PATHS,
+  type VaultContentRequest,
+} from '../documents/vaultContent';
 import { MAX_INVENTORY_PAGES } from '../documents/inventoryProtocol';
-import type { SourceBatch, SourceSession } from '../editor/sourceWitness';
+import type {
+  SourceBatch,
+  SourceSession,
+  SourceWitness,
+} from '../editor/sourceWitness';
 import { isSupportedSource } from '../sourceTypes';
 import type { NativeObservationPorts } from '../documents/nativeObservation';
 
@@ -41,6 +50,7 @@ export type NativeWorkspacePorts = Pick<
   Partial<
     Pick<
       typeof nativeDocuments,
+      | 'readVaultSources'
       | 'createVaultDirectory'
       | 'conflictCopy'
       | 'conflictCopyRecovery'
@@ -313,6 +323,7 @@ export function createNativeWorkspace(
   const {
     chooseVault,
     vaultInventory,
+    readVaultSources,
     openVaultSources,
     createVaultSource,
     createVaultDirectory,
@@ -342,6 +353,58 @@ export function createNativeWorkspace(
   let vault: NativeVaultInfo | null = null;
   let inventory: NativeVaultInventory | null = null;
   let inventoryStale = false;
+  let contentVault: NativeVaultInfo | null = null;
+  let content: VaultContentScope | null = null;
+  let contentGeneration = 0;
+  let catalog = new Map<string, number | null>();
+
+  // Only a published metadata or realm change invalidates a content batch.
+  // Native inventory sweeps can retire for many unrelated editing operations.
+  function updateInventory(next: NativeVaultInventory | null, stale: boolean) {
+    const rows = next?.entries ?? [];
+    const scopeStale = !next || stale;
+    const sameRows =
+      inventory === next ||
+      (catalog.size === rows.length &&
+        rows.every(
+          (row) =>
+            catalog.get(row.logicalPath) ===
+            (row.kind === 'file' ? row.bytes : null),
+        ));
+    inventory = next;
+    inventoryStale = stale;
+    if (
+      contentVault === vault &&
+      sameRows &&
+      content?.inventoryStale === scopeStale
+    )
+      return;
+    if (!sameRows || contentVault !== vault) {
+      catalog = new Map(
+        rows.map((row) => [
+          row.logicalPath,
+          row.kind === 'file' ? row.bytes : null,
+        ]),
+      );
+    }
+    const paths =
+      sameRows && contentVault === vault && content
+        ? content.paths
+        : Object.freeze(
+            rows
+              .filter((row) => row.kind === 'file')
+              .map((row) => row.logicalPath),
+          );
+    contentVault = vault;
+    content = vault
+      ? Object.freeze({
+          vaultId: vault.vaultId,
+          generation: ++contentGeneration,
+          paths,
+          inventoryStale: scopeStale,
+        })
+      : null;
+  }
   let inventoryGeneration = 0;
   let inventoryLane: Promise<void> = Promise.resolve();
   let inventoryOutcome: Promise<unknown> = inventoryLane;
@@ -417,7 +480,7 @@ export function createNativeWorkspace(
             logicalPath: input.destinationPath,
           });
           retireInventoryDemand();
-          inventoryStale = true;
+          updateInventory(inventory, true);
           attempt.terminal = 'confirmed';
           notify();
         } else if (result.status === 'refused') {
@@ -700,13 +763,12 @@ export function createNativeWorkspace(
           if (currentInventoryDemand(demand)) {
             if (result?.metadataFailed) throw result.metadataError;
             if (!result?.inventory) return;
-            inventory = result.inventory;
-            inventoryStale = false;
+            updateInventory(result.inventory, false);
             notify();
           }
         } catch {
           if (currentInventoryDemand(demand)) {
-            inventoryStale = true;
+            updateInventory(inventory, true);
             notify();
           }
         } finally {
@@ -939,12 +1001,11 @@ export function createNativeWorkspace(
       if (!current()) throw Error('Native inventory scope retired.');
       if (result?.metadataFailed) throw result.metadataError;
       if (!result?.inventory) throw Error('Invalid native inventory response.');
-      inventory = result.inventory;
-      inventoryStale = false;
+      updateInventory(result.inventory, false);
       notify();
     } catch (reason) {
       if (current()) {
-        inventoryStale = true;
+        updateInventory(inventory, true);
         notify();
       }
       throw reason;
@@ -956,6 +1017,7 @@ export function createNativeWorkspace(
     document: NativeDocument,
     epoch: number,
     expectedSource?: string,
+    stillCurrent?: () => boolean,
   ): Promise<string> {
     if (
       document.logicalPath !== path ||
@@ -990,7 +1052,12 @@ export function createNativeWorkspace(
     associations.set(id, { sessionId: id, vaultId, logicalPath: path });
     sessions.set(id, session);
     // A newly opened buffer is retained even if a draft/new selection appeared while reading.
-    if (epoch === selectionEpoch && canLeaveSelection()) select(id);
+    if (
+      epoch === selectionEpoch &&
+      canLeaveSelection() &&
+      stillCurrent?.() !== false
+    )
+      select(id);
     notify();
     return id;
   }
@@ -1043,6 +1110,55 @@ export function createNativeWorkspace(
   }
 
   return {
+    get supportsVaultContent() {
+      return !!readVaultSources;
+    },
+    contentScope: () => content,
+    contentLive(path: string): SourceWitness | null {
+      for (const [id, association] of associations) {
+        if (
+          association.logicalPath === path &&
+          association.vaultId === vault?.vaultId
+        )
+          return sessions.get(id)?.witness ?? null;
+      }
+      return null;
+    },
+    contentVersions(): readonly (readonly [string, string, number])[] {
+      const versions: [string, string, number][] = [];
+      for (const [id, association] of associations) {
+        const session = sessions.get(id);
+        if (session && association.vaultId === vault?.vaultId)
+          versions.push([
+            association.logicalPath,
+            id,
+            session.witness.editorRevision,
+          ]);
+      }
+      return versions;
+    },
+    async readVaultSources(request: VaultContentRequest): Promise<unknown> {
+      const current = content;
+      const paths = [...request.paths];
+      if (
+        !current ||
+        current.inventoryStale ||
+        current.vaultId !== request.vaultId ||
+        !readVaultSources ||
+        !paths.length ||
+        paths.length > CONTENT_BATCH_PATHS ||
+        new Set(paths).size !== paths.length ||
+        !paths.every((path) => typeof catalog.get(path) === 'number')
+      ) {
+        throw Error('Vault content is unavailable.');
+      }
+      const result = await readVaultSources({
+        vaultId: current.vaultId,
+        paths,
+      });
+      if (content !== current) throw Error('Vault content scope changed.');
+      return result;
+    },
     // Close/attach stay workspace-owned; these existing observation/draft/flush methods
     // are trusted host services, never a document-runtime capability facade.
     controller: controller as Pick<
@@ -1139,14 +1255,12 @@ export function createNativeWorkspace(
           vault = null;
           recovery?.select(null);
           void moveRecovery?.select(null);
-          inventory = null;
-          inventoryStale = false;
+          updateInventory(null, false);
           throw reason;
         }
         if (result === null) return;
-        inventory = null;
-        inventoryStale = false;
         vault = null;
+        updateInventory(null, false);
         recovery?.select(null);
         void moveRecovery?.select(null);
         const { vaultId, displayPath } = result;
@@ -1160,6 +1274,7 @@ export function createNativeWorkspace(
         }
         // Native selection already replaced its active token. Index failure cannot roll it back.
         vault = { vaultId, displayPath };
+        updateInventory(null, false);
         recovery?.select(vaultId);
         void moveRecovery?.select(vaultId);
         notify();
@@ -1177,7 +1292,7 @@ export function createNativeWorkspace(
         const vaultId = requireVault();
         await index(vaultId);
       }),
-    open: (path: string) =>
+    open: (path: string, stillCurrent?: () => boolean) =>
       run('open', async () => {
         if (!validPath(path)) throw Error('Unsupported relative source path.');
         const vaultId = requireVault();
@@ -1185,7 +1300,7 @@ export function createNativeWorkspace(
           (entry) => entry.vaultId === vaultId && entry.logicalPath === path,
         );
         if (loaded) {
-          select(loaded.sessionId);
+          if (stillCurrent?.() !== false) select(loaded.sessionId);
           return loaded.sessionId;
         }
         if (
@@ -1205,7 +1320,7 @@ export function createNativeWorkspace(
           openVaultSources(vaultId, [path]),
         );
         const document = outcomeDocument('open', vaultId, path, response);
-        return attach(vaultId, path, document, epoch);
+        return attach(vaultId, path, document, epoch, undefined, stillCurrent);
       }),
     ...(createVaultDirectory
       ? {
@@ -1315,7 +1430,7 @@ export function createNativeWorkspace(
               try {
                 await index(vaultId);
               } catch {
-                inventoryStale = true;
+                updateInventory(inventory, true);
                 notify();
                 return result;
               }
@@ -1576,11 +1691,20 @@ export function createNativeWorkspace(
             inventory &&
             !inventory.entries.some((entry) => entry.logicalPath === path)
           )
-            inventory.entries.push({
-              kind: 'file',
-              logicalPath: path,
-              bytes: new TextEncoder().encode(document.source).byteLength,
-            });
+            updateInventory(
+              {
+                ...inventory,
+                entries: [
+                  ...inventory.entries,
+                  {
+                    kind: 'file',
+                    logicalPath: path,
+                    bytes: new TextEncoder().encode(document.source).byteLength,
+                  },
+                ],
+              },
+              inventoryStale,
+            );
           notify();
           return id;
         } catch (reason) {
