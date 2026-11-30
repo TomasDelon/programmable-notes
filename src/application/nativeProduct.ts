@@ -55,7 +55,14 @@ function updateVersion(value: unknown): value is string {
   );
 }
 function decodeUpdateCheck(input: unknown): {
-  phase: 'available' | 'disabled' | 'current';
+  phase:
+    | 'available'
+    | 'disabled'
+    | 'current'
+    | 'handoffUnavailable'
+    | 'previousInstalled'
+    | 'previousUnchanged'
+    | 'interrupted';
   installedVersion: string;
   availableVersion: string | null;
   ticket: string | null;
@@ -84,7 +91,12 @@ function decodeUpdateCheck(input: unknown): {
       ticket: input.id,
     };
   if (
-    (input.state === 'disabled' || input.state === 'current') &&
+    (input.state === 'disabled' ||
+      input.state === 'current' ||
+      input.state === 'handoffUnavailable' ||
+      input.state === 'previousInstalled' ||
+      input.state === 'previousUnchanged' ||
+      input.state === 'interrupted') &&
     !('availableVersion' in input) &&
     !('id' in input)
   )
@@ -499,6 +511,7 @@ export function createNativeProduct(
             },
           }
         : {}),
+      pendingCopies: state.pendingCopies,
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
       entries: (state.inventory?.entries ?? []).map((entry) => ({
@@ -680,11 +693,19 @@ export function createNativeProduct(
       };
       updatePhase(
         checked.phase,
-        checked.phase === 'disabled'
-          ? 'The signed desktop update channel is not configured in this build.'
-          : checked.phase === 'current'
-            ? 'This version is up to date.'
-            : 'A newer package is available. Its signature and version are verified before installation.',
+        checked.phase === 'handoffUnavailable'
+          ? 'Verified package handoff to the system installer is unavailable.'
+          : checked.phase === 'interrupted'
+            ? 'A previous system installation is unconfirmed. Check the system installer, then check again. Editing is available.'
+            : checked.phase === 'previousInstalled'
+              ? 'The previous update finished and this version is running.'
+              : checked.phase === 'previousUnchanged'
+                ? 'The previous installation ended with the prior package version still installed.'
+                : checked.phase === 'disabled'
+                  ? 'The signed desktop update channel is not configured in this build.'
+                  : checked.phase === 'current'
+                    ? 'This version is up to date.'
+                    : 'A newer package is available. Its signature and version are verified before installation.',
       );
     } catch {
       updateTicket = null;
@@ -1050,6 +1071,9 @@ export function createNativeProduct(
   void protect().catch(() => {});
   return {
     snapshot: () => refresh(false),
+    refreshPendingCopies: workspace.refreshPendingCopies,
+    inspectPendingCopy: workspace.inspectPendingCopy,
+    acknowledgePendingCopy: workspace.acknowledgePendingCopy,
     ...(workspace.saveConflictCopy && workspace.inspectConflictCopy
       ? {
           saveConflictCopy(expected, path) {

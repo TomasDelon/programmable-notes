@@ -63,6 +63,7 @@ function fixture(
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
     createVaultDirectory?: NativeWorkspacePorts['createVaultDirectory'];
     conflictCopy?: NativeWorkspacePorts['conflictCopy'];
+    conflictCopyRecovery?: NativeWorkspacePorts['conflictCopyRecovery'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
     vaultInventory?: InventoryFixtureReader;
   } = {},
@@ -116,6 +117,7 @@ function fixture(
         })),
       createVaultDirectory: options.createVaultDirectory,
       conflictCopy: options.conflictCopy,
+      conflictCopyRecovery: options.conflictCopyRecovery,
       createVaultSource:
         options.createVaultSource ??
         (async (_vaultId, path, source) => ({
@@ -703,6 +705,7 @@ it('retains loaded syntax identity, selected text and navigation when refreshed 
     await mounted.application.refreshInventory();
   });
   expect(mounted.application.loadedDocument(id).logicalPath).toBe('plain.md');
+  expect(screen.queryByLabelText('Missing file location')).toBeNull();
   openNavigation();
   expect(screen.getByRole('button', { name: 'Open plain.md' })).toHaveAttribute(
     'aria-current',
@@ -1590,7 +1593,7 @@ it('review paused changes preserves both sources and restores focus on dismissal
   expect(h.save).not.toHaveBeenCalled();
   expect(
     screen.getByRole('status', { name: 'Document save status' }),
-  ).toHaveTextContent('File changed · Saving paused');
+  ).toHaveTextContent('File unavailable · Saving paused');
 });
 
 it('review paused changes dismisses on document changes and keeps unavailable text explicit', async () => {
@@ -1625,7 +1628,9 @@ it('review paused changes dismisses on document changes and keeps unavailable te
   trigger.focus();
   fireEvent.click(trigger);
   expect(
-    screen.getByText('The file is unavailable. No disk text could be read.'),
+    screen.getByText(
+      'The last check found no file at note.md. Saving is paused.',
+    ),
   ).toBeVisible();
   expect(screen.queryByLabelText('Last observed on disk')).toBeNull();
   await act(async () => {
@@ -2476,4 +2481,244 @@ it('reports a dismissed operation warning without closing or refocusing a newer 
   expect(newer).toHaveFocus();
   expect(screen.getByRole('button', { name: 'Create folder' })).toBeEnabled();
   expect(createDirectory).toHaveBeenCalledTimes(1);
+});
+
+it('inspects retained conflict copies before opening a note and dismisses only a reviewed terminal entry', async () => {
+  const attemptId = 'a'.repeat(32);
+  const path = 'restored/copy.mdx';
+  const source = '\uFEFF# Saved\r\n<script>literal()</script>\r\n';
+  let available = false;
+  let retired = false;
+  const recover = vi.fn<
+    NonNullable<NativeWorkspacePorts['conflictCopyRecovery']>
+  >(async (input) => {
+    if (input.action === 'list')
+      return { ...input, entries: retired ? [] : [{ attemptId, path }] };
+    if (input.action === 'inspect')
+      return {
+        action: 'inspect',
+        vaultId: input.vaultId,
+        entry: {
+          attemptId,
+          path,
+          source,
+          contents: available ? 'different' : 'unavailable',
+        },
+      };
+    expect(input).toEqual({
+      action: 'acknowledge',
+      vaultId: 'vault',
+      attemptId,
+    });
+    retired = true;
+    return input;
+  });
+  const h = fixture({ conflictCopyRecovery: recover });
+  fireEvent.click(screen.getByRole('button', { name: 'Choose local vault' }));
+  const inspect = await screen.findByRole('button', {
+    name: 'Inspect ' + path,
+  });
+  expect(h.application.snapshot().selectedSessionId).toBeNull();
+  fireEvent.click(inspect);
+  expect(
+    (await screen.findByLabelText('Retained local text')).textContent,
+  ).toBe(source);
+  expect(
+    screen.queryByRole('button', { name: 'Dismiss recovery entry' }),
+  ).toBeNull();
+  available = true;
+  fireEvent.click(inspect);
+  const dismiss = await screen.findByRole('button', {
+    name: 'Dismiss recovery entry',
+  });
+  expect(
+    screen.getByText(/destination currently has different contents/i),
+  ).toBeVisible();
+  expect(retired).toBe(false);
+  fireEvent.click(dismiss);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: 'Inspect ' + path }),
+    ).toBeNull(),
+  );
+  expect(retired).toBe(true);
+  expect(h.application.snapshot().selectedSessionId).toBeNull();
+});
+
+it('keeps vault navigation usable when durable copy discovery returns another vault', async () => {
+  const recover = vi.fn<
+    NonNullable<NativeWorkspacePorts['conflictCopyRecovery']>
+  >(async (input) => ({ ...input, vaultId: 'wrong', entries: [] }));
+  fixture({ conflictCopyRecovery: recover });
+  await chooseAndOpen();
+  openNavigation();
+  expect(
+    screen.getByRole('button', { name: 'Retry copy recovery' }),
+  ).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'MDX source' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry copy recovery' }));
+  await waitFor(() => expect(recover).toHaveBeenCalledTimes(2));
+});
+
+it('inspects a live destination after losing its durable acknowledgement without repeating publication', async () => {
+  const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(
+    async ({ vaultId, path, copy }) => {
+      const receipt = { vaultId, path, operationId: copy.operationId };
+      return copy.action === 'publish'
+        ? { ...receipt, status: 'created', durabilityWarning: false }
+        : { ...receipt, status: 'inspected', contents: 'match' };
+    },
+  );
+  let acknowledgements = 0;
+  const recovery = vi.fn<
+    NonNullable<NativeWorkspacePorts['conflictCopyRecovery']>
+  >(async (input) => {
+    if (input.action === 'list') return { ...input, entries: [] };
+    expect(input.action).toBe('ack-live');
+    return ++acknowledgements === 1 ? { ...input, operationId: 999 } : input;
+  });
+  const h = fixture({ conflictCopy: copy, conflictCopyRecovery: recovery });
+  await chooseAndOpen();
+  await observeReviewConflict(h, 'foreign', 'External');
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Save my version as a copy' }),
+  );
+  fireEvent.change(screen.getByLabelText('New vault-relative filename'), {
+    target: { value: 'copy.md' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Create copy' }));
+  await screen.findByText(/recovery acknowledgement is unconfirmed/i);
+  const inspect = screen.getByRole('button', { name: 'Inspect copy' });
+  await waitFor(() => expect(inspect).toBeEnabled());
+  expect(copy.mock.calls.map(([r]) => r.copy.action)).toEqual(['publish']);
+  fireEvent.click(inspect);
+  await screen.findByText(/destination currently contains the exact text/i);
+  expect(copy.mock.calls.map(([r]) => r.copy)).toEqual([
+    { action: 'publish', operationId: 1 },
+    { action: 'inspect', operationId: 1 },
+  ]);
+  expect(acknowledgements).toBe(2);
+});
+
+it.each(['directory sync warning', 'lost publication reply'])(
+  'retains exact recovery text for %s through readback until an explicit dismissal',
+  async (failure) => {
+    const attemptId = 'f'.repeat(32);
+    const path = 'pending.md';
+    let attempted = false;
+    const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(
+      async ({ vaultId, copy, path }) => {
+        const receipt = { vaultId, path, operationId: copy.operationId };
+        if (copy.action === 'inspect')
+          return { ...receipt, status: 'inspected', contents: 'match' };
+        attempted = true;
+        if (failure === 'lost publication reply') throw Error('Lost');
+        return { ...receipt, status: 'created', durabilityWarning: true };
+      },
+    );
+    const recovery = vi.fn<
+      NonNullable<NativeWorkspacePorts['conflictCopyRecovery']>
+    >(async (input) => {
+      if (input.action === 'list')
+        return { ...input, entries: attempted ? [{ attemptId, path }] : [] };
+      if (input.action === 'inspect')
+        return {
+          action: input.action,
+          vaultId: input.vaultId,
+          entry: { attemptId, path, source: original, contents: 'match' },
+        };
+      throw Error('Unexpected acknowledgement');
+    });
+    const h = fixture({ conflictCopy: copy, conflictCopyRecovery: recovery });
+    await chooseAndOpen();
+    await observeReviewConflict(h, 'foreign', 'Disk');
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Save my version as a copy' }),
+    );
+    fireEvent.change(screen.getByLabelText('New vault-relative filename'), {
+      target: { value: path },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy' }));
+    if (failure === 'lost publication reply') {
+      await screen.findByText(/copy creation is unconfirmed/i);
+      const inspect = screen.getByRole('button', { name: 'Inspect copy' });
+      await waitFor(() => expect(inspect).toBeEnabled());
+      fireEvent.click(inspect);
+    }
+    await screen.findByText(
+      /review retained text under pending conflict copies/i,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Close Review changes' }),
+    );
+    openNavigation();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Inspect ' + path }),
+    );
+    expect(
+      (await screen.findByLabelText('Retained local text')).textContent,
+    ).toBe(original);
+    expect(recovery.mock.calls.map(([r]) => r.action)).toEqual([
+      'list',
+      'list',
+      'inspect',
+    ]);
+  },
+);
+
+it('identifies a missing open note at its original path while retaining overlapping local and external texts', async () => {
+  const path = 'old/note.md';
+  const h = fixture({ files: { [path]: original, 'new/note.md': original } });
+  const field = await chooseAndOpen(path);
+  const id = h.application.snapshot().selectedSessionId!;
+  const foreign = 'Independent revision at the old path.';
+  await observeReviewConflict(h, 'foreign-disk', foreign);
+  const view = EditorView.findFromDOM(field)!;
+  act(() =>
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: ' Local edit.' },
+      userEvent: 'input.type',
+    }),
+  );
+  const local = original + ' Local edit.';
+  const failRead = async (issue: 'missing' | 'unreadable' | 'retired') => {
+    await act(async () => {
+      const lease = h.workspace.controller.reserveObservation(id);
+      await lease.settled();
+      const current = h.workspace.controller.state(id);
+      lease.retainReadFailure(
+        current.witness,
+        current.autosave.diskRevision,
+        issue,
+      );
+      lease.release();
+    });
+  };
+  await failRead('missing');
+  expect(screen.getByLabelText('Missing file location')).toHaveTextContent(
+    path,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+  expect(dialog).toHaveTextContent(
+    'The last check found no file at old/note.md.',
+  );
+  expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+    foreign,
+  );
+  expect(screen.getByLabelText('Your accepted text').textContent).toBe(local);
+  expect(dialog).not.toHaveTextContent('new/note.md');
+  for (const issue of ['unreadable', 'retired'] as const) {
+    await failRead(issue);
+    expect(screen.queryByLabelText('Missing file location')).toBeNull();
+    expect(dialog).not.toHaveTextContent('found no file');
+    expect(screen.getByLabelText('Your accepted text').textContent).toBe(local);
+    expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+      foreign,
+    );
+  }
+  expect(h.application.loadedDocument(id).logicalPath).toBe(path);
+  expect(h.save).not.toHaveBeenCalled();
 });

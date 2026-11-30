@@ -1,5 +1,12 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as referencePlanner from '../../src/links/referencePlanner';
 import { ReferenceOperationPreview } from '../../src/product/ReferenceOperationPreview';
 import { isSupportedSource } from '../../src/sourceTypes';
 import {
@@ -123,7 +130,7 @@ it('blocks an unsupported exact module shadow rather than presenting a partial m
   expect(screen.queryByRole('list')).toBeNull();
 });
 
-it('gives unresolved references no continuation action', () => {
+it('identifies unchanged missing targets without asking about an unrelated move', () => {
   const props = fixture({ 'a.md': '[missing](./absent.md)', 'b.md': 'B' });
   render(
     <ReferenceOperationPreview
@@ -131,11 +138,153 @@ it('gives unresolved references no continuation action', () => {
       mappings={[{ from: 'b.md', to: 'new/b.md' }]}
     />,
   );
-  expect(screen.getByRole('status').textContent).toContain(
-    'Some references cannot be resolved',
+  const unresolved = screen.getByRole('list', {
+    name: 'Unresolved references',
+  });
+  expect(unresolved.textContent).toContain('a.md');
+  expect(within(unresolved).getByLabelText('Source context').textContent).toBe(
+    '[missing](./absent.md)',
   );
-  expect(screen.queryByRole('list')).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('distinguishes repeated exact ranges and contexts across BOM, astral text and mixed newlines', () => {
+  const source =
+    '\uFEFF🌱 [first](./target.md#one)\r\n[second](./target.md#two)\n';
+  const props = fixture({ 'note.md': source, 'target.md': '' });
+  render(
+    <ReferenceOperationPreview
+      {...props}
+      mappings={[{ from: 'target.md', to: 'archive/target.md' }]}
+    />,
+  );
+  const contexts = screen.getAllByLabelText('Source context');
+  expect(contexts.map((element) => element.textContent)).toEqual(
+    source.trimEnd().split('\r\n'),
+  );
+  for (const offset of [
+    source.indexOf('./target'),
+    source.lastIndexOf('./target'),
+  ]) {
+    expect(
+      screen.getByText(
+        `UTF-16 range [${offset}, ${offset + './target.md'.length})`,
+      ),
+    ).toBeVisible();
+  }
+  expect(
+    screen
+      .getAllByLabelText('Current reference')
+      .map((node) => node.textContent),
+  ).toEqual(['./target.md', './target.md']);
+});
+
+it('binds explicit acknowledgement to the exact sources, generation and mappings', () => {
+  const files = { 'note.md': '[missing](./lost.md)', 'linked.md': 'old' };
+  const props = fixture(files);
+  const mappings = [{ from: 'note.md', to: 'archive/note.md' }];
+  const { rerender } = render(
+    <ReferenceOperationPreview {...props} mappings={mappings} />,
+  );
+  const checkbox = () =>
+    screen.getByRole('checkbox', { name: /unresolved references/ });
+  expect(checkbox()).not.toBeChecked();
+  fireEvent.click(checkbox());
+  rerender(
+    <ReferenceOperationPreview {...fixture(files)} mappings={[...mappings]} />,
+  );
+  expect(checkbox()).toBeChecked();
+  rerender(
+    <ReferenceOperationPreview
+      {...fixture({ ...files, 'linked.md': 'new' })}
+      mappings={mappings}
+    />,
+  );
+  expect(checkbox()).not.toBeChecked();
+  fireEvent.click(checkbox());
+  rerender(
+    <ReferenceOperationPreview
+      {...props}
+      mappings={[{ from: 'note.md', to: 'elsewhere/note.md' }]}
+    />,
+  );
+  expect(checkbox()).not.toBeChecked();
+  fireEvent.click(checkbox());
+  rerender(
+    <ReferenceOperationPreview
+      {...props}
+      current={{ ...props.current, generation: 99 }}
+      mappings={mappings}
+    />,
+  );
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  rerender(<ReferenceOperationPreview {...props} mappings={mappings} />);
+  expect(checkbox()).not.toBeChecked();
+});
+
+it('acknowledges the supplied plan without re-indexing when the checkbox alone changes', () => {
+  const props = fixture({ 'old/a.md': '[missing](./absent.md)' });
+  const plan = vi.spyOn(referencePlanner, 'proposeReferencePatches');
+  try {
+    render(
+      <ReferenceOperationPreview
+        {...props}
+        mappings={[{ from: 'old/a.md', to: 'new/a.md' }]}
+      />,
+    );
+    const count = plan.mock.calls.length;
+    expect(count).toBeGreaterThan(0);
+    const checkbox = screen.getByRole('checkbox', {
+      name: /unresolved references/,
+    });
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(plan).toHaveBeenCalledTimes(count);
+  } finally {
+    plan.mockRestore();
+  }
+});
+
+it('shows each blocked wikilink without exposing a continuation action', () => {
+  const source = '🌱 [[Target|alias]]';
+  const props = fixture({ 'note.md': source, 'target.md': 'Target' });
+  render(
+    <ReferenceOperationPreview
+      {...props}
+      mappings={[{ from: 'target.md', to: 'moved.md' }]}
+    />,
+  );
+  const diagnostics = screen.getByRole('list', {
+    name: 'References requiring review',
+  });
+  expect(diagnostics.textContent).toContain('note.md');
+  expect(diagnostics.textContent).toContain(
+    `UTF-16 range [${source.indexOf('[[')}, ${source.length})`,
+  );
+  expect(within(diagnostics).getByText('[[Target|alias]]')).toBeVisible();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+});
+
+it('shows the exact unsupported dynamic import and keeps continuation unavailable', () => {
+  const source = "export const component = import('./panel.ts');\r\n";
+  const props = fixture({ 'main.ts': source, 'panel.ts': 'export {};' });
+  render(
+    <ReferenceOperationPreview
+      {...props}
+      mappings={[{ from: 'panel.ts', to: 'new/panel.ts' }]}
+    />,
+  );
+  const diagnostics = screen.getByRole('list', {
+    name: 'References requiring review',
+  });
+  expect(diagnostics.textContent).toContain('main.ts');
+  expect(diagnostics.textContent).toContain('Unsupported module reference');
+  expect(diagnostics.textContent).toContain("import('./panel.ts')");
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Proposed moves' })).toBeNull();
 });
 
 it('shows repair of an unchanged import when a move creates a higher-precedence module', () => {

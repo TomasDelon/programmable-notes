@@ -665,6 +665,7 @@ dependencies = [
  "minisign-verify",
  "preview-policy",
  "reqwest",
+ "ring",
  "rustls",
  "semver",
  "serde",

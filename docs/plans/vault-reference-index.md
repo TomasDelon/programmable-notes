@@ -229,7 +229,10 @@ admission failures caused by inherited umask0002; the same cases and full gate
 passed with required process-local umask0077 and unchanged guards/tests. This
 adds no native installation, application move workflow or publication acceptance.
 
-Deferred presentation limitation: identical reference occurrences within one file
-are listed separately without displaying their UTF-16 ranges or source context.
-This must be revisited before an actionable move workflow. No partial Phase7.6
-component result establishes installed moves or full Phase7 acceptance.
+The subsequent move preview identifies each repeated reference by its UTF-16
+range and highlights it in the exact source context. It lists verified patch
+suggestions alongside missing targets that would change meaning. Continuing
+past an affected missing target requires acknowledgement of the exact input
+snapshot and proposed mapping. Incomplete analysis still blocks the proposal.
+The preview runs against supplied snapshots. A move publisher must revalidate
+every affected file and retain recoverable per-file results.

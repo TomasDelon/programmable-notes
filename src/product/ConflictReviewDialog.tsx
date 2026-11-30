@@ -113,7 +113,12 @@ export function ConflictReviewDialog({
       shouldRestoreFocus={shouldRestoreFocus}
     >
       <div className="web-form">
-        {externalObservation ? (
+        {externalObservation?.issue === 'missing' ? (
+          <p>
+            The last check found no file at {session.logicalPath}. Saving is
+            paused.
+          </p>
+        ) : externalObservation ? (
           <p>Saving is paused while these changes need review.</p>
         ) : (
           <p>The note has no external changes awaiting review.</p>
@@ -127,17 +132,14 @@ export function ConflictReviewDialog({
           <>
             <h3>Last observed on disk</h3>
             {externalObservation.issue && (
-              <p>
-                The file could not be read again. This is the last successful
-                observation.
-              </p>
+              <p>This text is from the last successful observation.</p>
             )}
             <SourcePane
               label="Last observed on disk"
               source={observed.source}
             />
           </>
-        ) : externalObservation ? (
+        ) : externalObservation && externalObservation.issue !== 'missing' ? (
           <p>The file is unavailable. No disk text could be read.</p>
         ) : null}
         {application.saveConflictCopy && (

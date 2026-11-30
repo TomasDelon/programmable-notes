@@ -1,3 +1,5 @@
+import { createConflictCopyRecovery } from './conflictCopyRecovery';
+import type { PendingCopyInventory } from '../documents/conflictCopyRecovery';
 import {
   decodeConflictCopy,
   type ConflictCopyWitness,
@@ -30,7 +32,10 @@ export type NativeWorkspacePorts = Pick<
 > &
   Partial<NativeObservationPorts> &
   Partial<
-    Pick<typeof nativeDocuments, 'createVaultDirectory' | 'conflictCopy'>
+    Pick<
+      typeof nativeDocuments,
+      'createVaultDirectory' | 'conflictCopy' | 'conflictCopyRecovery'
+    >
   >;
 export interface NativeWorkspaceObservationScope {
   readonly sessionId: string;
@@ -54,6 +59,7 @@ export interface NativeWorkspaceState {
   readonly operation: Operation | null;
   readonly error: string | null;
   readonly unresolvedCleanup: number;
+  readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
 }
 type Listener = (state: NativeWorkspaceState) => void;
@@ -354,6 +360,7 @@ export function createNativeWorkspace(
   let uncertainCopy: {
     sessionId: string;
     request: ConflictCopyRequest;
+    durableCreationObserved: boolean;
   } | null = null;
   const cleanupCount = () =>
     unresolvedGrants.size +
@@ -363,6 +370,9 @@ export function createNativeWorkspace(
   const listeners = new Set<{ listener: Listener }>();
   const pendingListeners = new Set<{ listener: Listener }>();
   let notificationPending = false;
+  const recovery = ports.conflictCopyRecovery
+    ? createConflictCopyRecovery(ports.conflictCopyRecovery, validPath, notify)
+    : null;
 
   function state(): NativeWorkspaceState {
     return {
@@ -379,6 +389,7 @@ export function createNativeWorkspace(
       operation,
       error,
       unresolvedCleanup: cleanupCount(),
+      pendingCopies: recovery?.inventory(),
       ...(uncertainCopy
         ? {
             uncertainConflictCopy: {
@@ -755,9 +766,41 @@ export function createNativeWorkspace(
       } catch {
         // The exclusive create may already have published its destination.
       }
-      const result = decodeConflictCopy(request, response);
+      let result = decodeConflictCopy(request, response);
+      const durableCreationObserved =
+        !!uncertainCopy?.durableCreationObserved ||
+        (result.status === 'created' && result.durabilityWarning === false);
+      const retained =
+        result.durabilityWarning ||
+        (!durableCreationObserved &&
+          ['matching', 'different', 'absent'].includes(result.status));
+      if (retained && recovery) {
+        recovery.refreshAfterWrite();
+        result = {
+          ...result,
+          message:
+            (result.status === 'absent'
+              ? 'The destination is currently absent.'
+              : result.message) +
+            ' Review retained text under Pending conflict copies in Documents.',
+        };
+      } else if (result.status !== 'uncertain' && recovery) {
+        try {
+          await recovery.acknowledgeLive(
+            request.vaultId,
+            request.copy.operationId,
+          );
+        } catch {
+          result = {
+            status: 'uncertain',
+            path: request.path,
+            message:
+              'Copy recovery acknowledgement is unconfirmed. Inspect this attempt before trying again.',
+          };
+        }
+      }
       if (result.status === 'uncertain') {
-        uncertainCopy = { sessionId, request };
+        uncertainCopy = { sessionId, request, durableCreationObserved };
       } else {
         uncertainCopy = null;
         if (
@@ -992,6 +1035,7 @@ export function createNativeWorkspace(
           result = await chooseVault();
         } catch (reason) {
           vault = null;
+          recovery?.select(null);
           inventory = null;
           inventoryStale = false;
           throw reason;
@@ -1000,6 +1044,7 @@ export function createNativeWorkspace(
         inventory = null;
         inventoryStale = false;
         vault = null;
+        recovery?.select(null);
         const { vaultId, displayPath } = result;
         if (
           typeof vaultId !== 'string' ||
@@ -1011,6 +1056,7 @@ export function createNativeWorkspace(
         }
         // Native selection already replaced its active token. Index failure cannot roll it back.
         vault = { vaultId, displayPath };
+        recovery?.select(vaultId);
         notify();
         await index(vaultId);
         const scope = vault,
@@ -1176,6 +1222,13 @@ export function createNativeWorkspace(
             }),
         }
       : {}),
+    ...(recovery
+      ? {
+          refreshPendingCopies: recovery.refresh,
+          inspectPendingCopy: recovery.inspect,
+          acknowledgePendingCopy: recovery.acknowledge,
+        }
+      : {}),
     ...(conflictCopy
       ? {
           saveConflictCopy: (expected: ConflictCopyWitness, path: string) =>
@@ -1216,6 +1269,23 @@ export function createNativeWorkspace(
                   status: 'refused',
                   path,
                   message: 'Choose an unused vault-relative filename.',
+                } satisfies ConflictCopyResult;
+              }
+              const pending = recovery?.inventory();
+              if (recovery && pending?.status !== 'ready') {
+                return {
+                  status: 'refused',
+                  path,
+                  message:
+                    'Copy recovery has not finished checking this vault. Retry copy recovery in Documents before creating a copy.',
+                } satisfies ConflictCopyResult;
+              }
+              if (pending?.entries.some((entry) => entry.path === path)) {
+                return {
+                  status: 'refused',
+                  path,
+                  message:
+                    'Inspect the pending attempt for this destination in Documents before trying again.',
                 } satisfies ConflictCopyResult;
               }
               return dispatchCopy(association.sessionId, {

@@ -1,3 +1,4 @@
+import type { CopyRecoveryInput } from './conflictCopyRecovery';
 import type { ConflictCopyRequest } from './conflictCopy';
 import type { DesktopContextInput } from './context';
 import type {
@@ -91,6 +92,11 @@ export const nativeDocuments = {
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),
   openVaultSources: (vaultId: string, paths: string[]) =>
     invoke<NativeVaultOpenOutcome>('open_vault_sources', { vaultId, paths }),
+  conflictCopyRecovery: (input: CopyRecoveryInput) =>
+    invoke<unknown>('recovery_draft', {
+      action: 'conflict-copy-recovery',
+      input,
+    }),
   conflictCopy: (input: ConflictCopyRequest) =>
     invoke<unknown>('create_vault_source', { ...input }),
   createVaultSource: (vaultId: string, path: string, source: string) =>

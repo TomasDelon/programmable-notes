@@ -129,6 +129,10 @@ fn read_pinned(pinned: &File) -> Result<(Snapshot, String), Error> {
     read(&mut file)
 }
 impl AuthorizedFile {
+    pub(super) fn parent_descriptor(&self) -> &File {
+        &self.directory
+    }
+
     pub(super) fn endpoint(&self) -> Result<(u64, u64, &CStr), Error> {
         let parent = self.directory.metadata()?;
         Ok((parent.dev(), parent.ino(), &self.name))
@@ -291,8 +295,10 @@ impl AuthorizedFile {
         expected: &Snapshot,
     ) -> Result<bool, Error> {
         self.require_current_parent()?;
+        let permits = crate::relocation::permit_file(self)?;
+        permits.check(self.endpoint()?, Some(&expected.metadata))?;
         let previous = self.snapshot.replace(expected.clone());
-        let result = self.write(source);
+        let result = self.write_permitted(source);
         if result.is_err() {
             self.snapshot = previous;
         }
@@ -306,6 +312,11 @@ impl AuthorizedFile {
         self.observe()?;
         Ok(watch)
     }
+    pub(super) fn pin_regular(&self) -> Result<(File, Snapshot), Error> {
+        let pinned = at(&self.directory, &self.name, libc::O_PATH, 0)?;
+        let (snapshot, _) = read_pinned(&pinned)?;
+        Ok((pinned, snapshot))
+    }
     fn current(&self) -> Result<(File, Snapshot), Error> {
         let mut file = at(
             &self.directory,
@@ -317,6 +328,11 @@ impl AuthorizedFile {
         Ok((file, s))
     }
     pub fn write(&mut self, source: &str) -> Result<bool, Error> {
+        let _permit = crate::relocation::permit_file(self)?;
+        self.write_permitted(source)
+    }
+
+    fn write_permitted(&mut self, source: &str) -> Result<bool, Error> {
         let before = if let Some(expected) = &self.snapshot {
             let (file, now) = self.current().map_err(|_| Error::Conflict)?;
             if !expected.matches(&now) {

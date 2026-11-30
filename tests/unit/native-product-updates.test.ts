@@ -170,6 +170,31 @@ it('exposes only an explicit inactive check and never includes a ticket or sourc
 });
 
 it.each([
+  'interrupted',
+  'previousInstalled',
+  'previousUnchanged',
+  'handoffUnavailable',
+])(
+  'keeps the open source editable and allows a fresh check after %s',
+  async (phase) => {
+    const h = fixture();
+    const id = await h.open();
+    h.check.mockResolvedValueOnce({ state: phase, installedVersion: '0.1.2' });
+    await h.app.checkForUpdates!();
+    expect(h.app.snapshot().updates).toMatchObject({
+      phase,
+      canInstall: false,
+    });
+    expectReservation(h, false);
+    expect(h.app.session(id).witness.source).toBe(source);
+    expect(h.install).not.toHaveBeenCalled();
+    await h.app.checkForUpdates!();
+    expect(h.check).toHaveBeenCalledTimes(2);
+    expect(h.app.snapshot().updates?.phase).toBe('available');
+  },
+);
+
+it.each([
   null,
   { ...offer, state: 'surprise' },
   { ...offer, installedVersion: 'PRIVATE' },

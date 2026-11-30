@@ -379,15 +379,7 @@ describe('pure exact-source advisory reference patches', () => {
       blocked(indexed(current), current, mappings);
     }
   });
-  it.each([
-    'missing',
-    'omitted',
-    'dynamic',
-    'encoded',
-    'ambiguous',
-    'parse',
-    'wikilink',
-  ])(
+  it.each(['omitted', 'dynamic', 'encoded', 'ambiguous', 'parse', 'wikilink'])(
     'blocks the whole plan for %s coverage even on an apparently unrelated source',
     (kind) => {
       const content =
@@ -401,9 +393,7 @@ describe('pure exact-source advisory reference patches', () => {
                 ? '<Broken'
                 : kind === 'wikilink'
                   ? '[[A|alias]]'
-                  : kind === 'missing'
-                    ? '[x](./absent.md)'
-                    : 'No links';
+                  : 'No links';
       const current = input({
         'main.mdx': content,
         'a.md': 'A',
@@ -412,6 +402,122 @@ describe('pure exact-source advisory reference patches', () => {
       blocked(indexed(current), current, [{ from: 'a.md', to: 'moved.md' }]);
     },
   );
+  it('keeps missing referents byte-exact and retains every supported rewrite under explicit review', () => {
+    const source =
+      '\uFEFF🌱 [target](./target.md) [missing](../absent.md#intro)\r\n';
+    const current = input({ 'old/note.md': source, 'old/target.md': 'Target' });
+    const plan = proposeReferencePatches(indexed(current), current, [
+      { from: 'old/note.md', to: 'note.md' },
+    ]);
+    expect(plan.status).toBe('requires-confirmation');
+    if (plan.status === 'blocked') throw Error('Expected reviewable plan');
+    expect(plan.unresolved).toEqual([
+      {
+        sourcePath: 'old/note.md',
+        kind: 'markdown-link',
+        from: source.indexOf('../absent.md'),
+        to: source.indexOf('#intro') + 6,
+        raw: '../absent.md#intro',
+        afterMove: 'outside-vault',
+        affected: true,
+      },
+    ]);
+    expect(candidate(plan, 'old/note.md')).toBe(
+      source.replace('./target.md', './old/target.md'),
+    );
+  });
+
+  it('keeps missing destinations unchanged across sibling-directory moves and detects changed module lookup bases', () => {
+    const current = input({
+      'old/note.mdx': "import '../gone'\n\n[missing](../missing.md#frag)\n",
+      'old/local.ts': "import './missing';",
+    });
+    const same = proposed(current, [
+      { from: 'old/note.mdx', to: 'new/note.mdx' },
+    ]);
+    expect(same.unresolved.map(({ raw, affected }) => [raw, affected])).toEqual(
+      [
+        ['../gone', false],
+        ['../missing.md#frag', false],
+        ['./missing', false],
+      ],
+    );
+    const changed = proposeReferencePatches(indexed(current), current, [
+      { from: 'old/local.ts', to: 'new/local.ts' },
+    ]);
+    expect(changed.status).toBe('requires-confirmation');
+    if (changed.status === 'blocked') throw Error('Expected reviewable plan');
+    expect(
+      changed.unresolved
+        .filter((entry) => entry.affected)
+        .map((entry) => entry.raw),
+    ).toEqual(['./missing']);
+  });
+
+  it('reports every supported parser wikilink span with exact source spelling and UTF-16 offsets', () => {
+    const first = '\uFEFF🌱 [[Note|alias]] and `[[ignored]]`\r\n[[Note|alias]]';
+    const second = '[[Other]]';
+    const files = { 'one.mdx': first, 'two.md': second };
+    const current = input(files);
+    const result = blocked(indexed(current), current, [
+      { from: 'two.md', to: 'new.md' },
+    ]);
+    if (result.status !== 'blocked')
+      throw Error('Expected unsupported wikilinks');
+    const spans = result.diagnostics;
+    expect(
+      spans.map(({ code, sourcePath, from, to, excerpt }) => [
+        code,
+        sourcePath,
+        from,
+        to,
+        excerpt,
+      ]),
+    ).toEqual([
+      ...[first.indexOf('[['), first.lastIndexOf('[[')].map((from) => [
+        'unsupported-wikilink',
+        'one.mdx',
+        from,
+        from + '[[Note|alias]]'.length,
+        '[[Note|alias]]',
+      ]),
+      ['unsupported-wikilink', 'two.md', 0, second.length, second],
+    ]);
+  });
+  it('identifies newly resolving module imports and unrelated missing targets separately', () => {
+    const current = input({
+      'main.ts': "import './available';\r\nimport './still-missing';",
+      'existing.ts': 'export {};',
+    });
+    const plan = proposeReferencePatches(indexed(current), current, [
+      { from: 'existing.ts', to: 'available.ts' },
+    ]);
+    expect(plan.status).toBe('requires-confirmation');
+    if (plan.status === 'blocked') throw Error('Expected reviewable plan');
+    expect(
+      plan.unresolved.map(({ raw, affected, afterMove, targetAfterMove }) => ({
+        raw,
+        affected,
+        afterMove,
+        targetAfterMove,
+      })),
+    ).toEqual([
+      {
+        raw: './available',
+        affected: true,
+        afterMove: 'resolved',
+        targetAfterMove: 'available.ts',
+      },
+      {
+        raw: './still-missing',
+        affected: false,
+        afterMove: 'missing',
+        targetAfterMove: undefined,
+      },
+    ]);
+    expect(plan.proposals.flatMap((entry) => entry.patches)).toEqual([]);
+    expect(Object.isFrozen(plan.unresolved[0])).toBe(true);
+  });
   it('uses actual old wikilink spans rather than blocking code or JSX string decoys', () => {
     const current = input({
       'main.mdx': '`[[A]]`\n\n<div title="[[A]]" />\n',

@@ -120,9 +120,33 @@ pub async fn desktop_update_check(
         id: None,
         message: None,
     };
+    // Reconcile a prior process independently of feed/key configuration. The
+    // persistent fence excludes installation only; ordinary editing stays available.
+    if cfg!(target_os = "linux") {
+        let root = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "Update state directory unavailable")?;
+        match native_updates::reconcile_interrupted(root, status.installed_version.clone()).await {
+            native_updates::RestartState::Clear => (),
+            state => {
+                status.state = match state {
+                    native_updates::RestartState::Installed => "previousInstalled",
+                    native_updates::RestartState::Previous => "previousUnchanged",
+                    _ => "interrupted",
+                };
+                return Ok(status);
+            }
+        }
+    }
     if configured_key().is_none() {
         status.message =
             Some("The signed desktop update channel is not configured in this testing build.");
+        return Ok(status);
+    }
+    if !native_updates::package_handoff_available() {
+        status.state = "handoffUnavailable";
+        status.message = Some("Verified package handoff to the system installer is unavailable.");
         return Ok(status);
     }
     if !supported_installation() {
@@ -179,6 +203,9 @@ pub async fn desktop_update_install(
     id: String,
 ) -> Result<InstallStatus, String> {
     native_updates::authorize(window.label(), host.child)?;
+    if !native_updates::package_handoff_available() {
+        return Err("Verified package handoff to the system installer is unavailable.".into());
+    }
     let mut installing = Flag::acquire(&updates.installing)?;
     let _busy = Flag::acquire(&updates.busy)?;
     let docs = documents(&app)?;
@@ -212,7 +239,18 @@ pub async fn desktop_update_install(
     .await
     .map_err(|_| "Document preview shutdown was interrupted.")??;
     clean(&docs)?;
-    match native_updates::install_with_packagekit(bytes, pending.release.version).await? {
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Update state directory unavailable")?;
+    match native_updates::install_with_packagekit(
+        bytes,
+        pending.release.version,
+        root,
+        app.package_info().version.to_string(),
+    )
+    .await?
+    {
         Installation::Installed => {
             // The on-disk package changed. Prevent new operations from mixing the
             // old renderer with a new preview executable until ordinary close/reopen.

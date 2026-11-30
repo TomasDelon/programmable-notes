@@ -472,3 +472,34 @@ cause. Native tests independently check journals, monotonic unit age and cgroups
 A UI Stop acceptance test must observe UI-caused cgroup removal before cleanup;
 an additional direct Stop would mask a failure. See [actual evidence and fault
 controls](security-evidence/2026-11-19-session-status/README.md) and ADR009.
+
+## Conflict-copy recovery
+
+The trusted editor writes a bounded private receipt and the exact local text
+before attempting exclusive creation in the selected vault. An application
+restart requires a fresh OS vault selection. Inspection resolves the relative
+destination only under that captured vault and reports its current contents.
+Matching text can belong to an independent writer. Recovery never creates or
+replaces the target. The retained text is displayed as inert text; rendering a
+recovery entry does not compile a document.
+
+The existing editor-only recovery command accepts a closed, vault-scoped
+request to list, inspect or acknowledge these attempts. A native comparison
+against the active vault rejects workers queued before reauthorization. The
+receipt belongs to the editor's private state, and acknowledging it only
+retires the corresponding private evidence. Documents and preview children
+receive no new native capability.
+
+The private journal requires anonymous temporary files, exclusive linking and
+rename, directory synchronization and user extended attributes. Vault roots
+and destination parents use generation-bearing export handles for comparison,
+plus a filesystem UUID when available. The fallback binds the Linux boot and
+unique mount identity, so a new boot or remount can make older evidence
+unavailable. The app never opens one of those persistent handles. Unsupported
+storage refuses the conflict copy while unrelated editing remains available.
+
+A known refusal is recorded on the same private inode as the local text.
+An unreadable outcome attribute or changed directory identity preserves the
+record. Uncertain publication and a directory-sync warning leave evidence for
+explicit review. A working journal is bounded to 32 attempts and enforces a
+total byte limit before creating another intent.

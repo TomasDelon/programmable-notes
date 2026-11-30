@@ -113,13 +113,19 @@ pub struct CreatedDirectory {
 
 #[cfg(target_os = "linux")]
 pub mod context;
+#[cfg(target_os = "linux")]
+pub mod copy_journal;
 mod copy_types;
+#[cfg(target_os = "linux")]
+mod directory_subject;
 #[cfg(target_os = "linux")]
 pub mod draft;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 mod relocation;
+#[cfg(target_os = "linux")]
+pub mod relocation_intent;
 #[cfg(all(test, target_os = "linux"))]
 mod relocation_tests;
 #[cfg(target_os = "linux")]
@@ -248,7 +254,9 @@ impl Store {
     ) -> Result<Vec<Document>, Error> {
         let mut documents = Vec::new();
         let mut grants = Vec::new();
+        let permits = relocation::publication_permits()?;
         for (id, revision, file, source) in prepared {
+            permits.check_file(&file)?;
             let name = file
                 .path
                 .file_name()
@@ -323,6 +331,7 @@ impl Store {
     pub fn prepare_save_as(&self, path: &Path) -> Result<PendingSave, Error> {
         self.capacity(1, 0, 0)?;
         let (file, _) = AuthorizedFile::select(path, true)?;
+        let _permit = relocation::permit_file(&file)?;
         Ok(PendingSave { file })
     }
     pub fn commit_save_as(
@@ -408,7 +417,9 @@ impl Store {
         if grant.revision != revision {
             return Err(Error::StaleRevision);
         }
+        let permits = relocation::permit_file(&grant.file)?;
         let (snapshot, source) = grant.file.reread()?;
+        permits.check(grant.file.endpoint()?, Some(&snapshot.metadata))?;
         self.capacity(0, source.len(), grant.size)?;
         let next = random_id()?;
         let grant = self.grants.get_mut(id).unwrap();
@@ -542,6 +553,7 @@ mod observation_issue_tests {
 impl Store {
     pub fn observe(&mut self, id: &str, revision: &str) -> Result<Observation, Error> {
         let grant = self.grants.get(id).ok_or(Error::UnknownGrant)?;
+        let permits = relocation::permit_file(&grant.file)?;
         let expected = if grant.revision == revision {
             grant.file.snapshot.as_ref().ok_or(Error::StaleRevision)?
         } else {
@@ -553,6 +565,7 @@ impl Store {
                 .snapshot
         };
         let (snapshot, source) = grant.file.observe()?;
+        permits.check(grant.file.endpoint()?, Some(&snapshot.metadata))?;
         if expected.matches(&snapshot) {
             return Ok(Observation::Unchanged {
                 revision: revision.into(),

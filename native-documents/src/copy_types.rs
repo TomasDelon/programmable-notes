@@ -5,7 +5,7 @@ pub enum CopyAction {
     Publish,
     Inspect,
 }
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CopyContents {
     #[serde(rename = "not-dispatched")]

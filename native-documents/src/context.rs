@@ -188,7 +188,7 @@ fn private_for(metadata: &Metadata, directory: bool, owner: u32) -> bool {
             metadata.is_file() && metadata.mode() & 0o7777 == 0o600 && metadata.nlink() == 1
         }
 }
-fn directory(path: &Path, create: bool) -> Result<Option<File>, ()> {
+pub(crate) fn directory(path: &Path, create: bool) -> Result<Option<File>, ()> {
     if !path.is_absolute()
         || path
             .as_os_str()

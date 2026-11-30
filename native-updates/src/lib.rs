@@ -6,10 +6,37 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::StreamExt;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{io::Write, time::Duration};
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+mod attempt;
 #[cfg(all(test, target_os = "linux"))]
 mod deb_tests;
+#[cfg(target_os = "linux")]
+mod restart;
 mod tool;
+#[cfg(target_os = "linux")]
+pub use restart::{install_with_packagekit, reconcile_interrupted};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RestartState {
+    Clear,
+    Unconfirmed,
+    Installed,
+    Previous,
+}
+#[cfg(not(target_os = "linux"))]
+pub async fn reconcile_interrupted(_: std::path::PathBuf, _: String) -> RestartState {
+    RestartState::Clear
+}
+#[cfg(not(target_os = "linux"))]
+pub async fn install_with_packagekit(
+    _: Vec<u8>,
+    _: String,
+    _: std::path::PathBuf,
+    _: String,
+) -> Result<Installation, String> {
+    Err("Updates require Linux.".into())
+}
 
 pub const MAX_PACKAGE_BYTES: usize = 25 * 1024 * 1024;
 pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -31,6 +58,11 @@ pub enum Installation {
 fn version(value: &str) -> Result<Version, String> {
     Version::parse(value.strip_prefix('v').unwrap_or(value))
         .map_err(|_| "Update version is invalid.".into())
+}
+/// PackageKit InstallFiles accepts a pathname, without a verified immutable
+/// descriptor handoff. Changing feed or key configuration cannot lift this gate.
+pub fn package_handoff_available() -> bool {
+    false
 }
 pub fn check_size(current: usize, incoming: usize) -> Result<(), String> {
     if current
@@ -186,6 +218,7 @@ pub async fn fetch_manifest() -> Result<Vec<u8>, String> {
 pub async fn download(release: &Release) -> Result<Vec<u8>, String> {
     fetch(artifact_url(&release.url)?, MAX_PACKAGE_BYTES).await
 }
+#[cfg(all(test, target_os = "linux"))]
 fn inspect_deb(
     path: &std::path::Path,
     expected: &str,
@@ -194,6 +227,13 @@ fn inspect_deb(
     let output = tool::Tool::Inspect(path)
         .run()
         .map_err(|_| "The Debian package inspection tool is unavailable.")?;
+    check_package_metadata(output, expected)?;
+    let installed = read_installed_version()?;
+    ensure_newer_installed(expected, &installed)?;
+    Ok(installed)
+}
+#[cfg(target_os = "linux")]
+fn check_package_metadata(output: std::process::Output, expected: &str) -> Result<(), String> {
     let text =
         std::str::from_utf8(&output.stdout).map_err(|_| "Update package metadata is invalid.")?;
     if !output.status.success()
@@ -203,9 +243,7 @@ fn inspect_deb(
     {
         return Err("The signed package is not this application's expected Linux version.".into());
     }
-    let installed = read_installed_version()?;
-    ensure_newer_installed(expected, &installed)?;
-    Ok(installed)
+    Ok(())
 }
 fn installed_version() -> Result<String, String> {
     let output = tool::Tool::InstalledVersion
@@ -234,97 +272,6 @@ pub fn installation_outcome(code: u32) -> Result<Installation, String> {
         ),
     }
 }
-/// The stable PackageKit 1 API uses Polkit; no password crosses this process.
-/// Only already signature-verified bytes and a validated release version enter.
-pub async fn install_with_packagekit(
-    bytes: Vec<u8>,
-    expected: String,
-) -> Result<Installation, String> {
-    check_size(0, bytes.len())?;
-    let expected_after = expected.clone();
-    let (file, before_version) = tokio::task::spawn_blocking(
-        move || -> Result<(tempfile::NamedTempFile, String), String> {
-            let mut file = tempfile::Builder::new()
-                .prefix("programmable-notes-update-")
-                .suffix(".deb")
-                .tempfile()
-                .map_err(|_| "The update could not be staged on disk.")?;
-            file.write_all(&bytes)
-                .and_then(|_| file.as_file().sync_all())
-                .map_err(|_| "The update could not finish staging on disk.")?;
-            let before = inspect_deb(file.path(), &expected, installed_version)?;
-            Ok((file, before))
-        },
-    )
-    .await
-    .map_err(|_| "Update package staging was interrupted.")??;
-    let connection=tokio::time::timeout(Duration::from_secs(30),zbus::connection::Builder::system()
-        .map_err(|_| "The system package installer is unavailable.")?
-        .method_timeout(TRANSACTION_TIMING.method).build()).await
-        .map_err(|_| "The system package installer did not respond.")?.map_err(|_| "The system package installer is unavailable. Install PackageKit and a graphical Polkit agent.")?;
-    let manager = zbus::Proxy::new(
-        &connection,
-        "org.freedesktop.PackageKit",
-        "/org/freedesktop/PackageKit",
-        "org.freedesktop.PackageKit",
-    )
-    .await
-    .map_err(|_| "The system package installer is unavailable.")?;
-    let path: zbus::zvariant::OwnedObjectPath = tokio::time::timeout(
-        Duration::from_secs(30),
-        manager.call("CreateTransaction", &()),
-    )
-    .await
-    .map_err(|_| "The system package installer did not respond.")?
-    .map_err(|_| "A system installation transaction could not be opened.")?;
-    let transaction = zbus::Proxy::new(
-        &connection,
-        "org.freedesktop.PackageKit",
-        path,
-        "org.freedesktop.PackageKit.Transaction",
-    )
-    .await
-    .map_err(|_| "The system installation transaction is unavailable.")?;
-    let filenames = vec![file
-        .path()
-        .to_str()
-        .ok_or("The staged update path is invalid.")?
-        .to_owned()];
-    let outcome = run_transaction(&transaction, filenames, TRANSACTION_TIMING).await;
-    // dpkg can fail after partial changes. A terminal failure/cancellation is not
-    // proof that the installed package stayed intact; do not unlock blindly.
-    let observed = tokio::task::spawn_blocking(installed_version)
-        .await
-        .ok()
-        .and_then(Result::ok);
-    finish_installation(file, outcome, observed, &before_version, &expected_after)
-}
-
-fn finish_installation(
-    file: tempfile::NamedTempFile,
-    mut outcome: Result<Installation, String>,
-    observed: Option<String>,
-    before_version: &str,
-    expected_after: &str,
-) -> Result<Installation, String> {
-    let expected_installed = if matches!(outcome, Ok(Installation::Installed)) {
-        expected_after
-    } else {
-        before_version
-    };
-    if observed.as_deref() != Some(expected_installed) {
-        outcome = Ok(Installation::Unconfirmed);
-    }
-    // Keep staged bytes alive throughout the transaction. Dropping only cleans our file.
-    if matches!(outcome, Ok(Installation::Unconfirmed)) {
-        // Completion is unknown; do not unlink a file the system may still read.
-        let _ = file.keep();
-    } else {
-        drop(file);
-    }
-    outcome
-}
-
 #[derive(Clone, Copy)]
 struct TransactionTiming {
     method: Duration,
@@ -342,6 +289,7 @@ async fn run_transaction(
     transaction: &zbus::Proxy<'_>,
     filenames: Vec<String>,
     timing: TransactionTiming,
+    before_dispatch: impl FnOnce() -> Result<(), String>,
 ) -> Result<Installation, String> {
     let mut finished = transaction
         .receive_signal("Finished")
@@ -355,6 +303,7 @@ async fn run_transaction(
     .await
     .map_err(|_| "The system installer timed out while requesting graphical authorization.")?
     .map_err(|_| "The system installer cannot provide graphical authorization.")?;
+    before_dispatch()?;
     let accepted = tokio::time::timeout(
         timing.method,
         transaction.call::<_, _, ()>("InstallFiles", &(0u64, filenames)),
@@ -435,56 +384,6 @@ mod ticket_tests {
         ticket.created = std::time::Instant::now() - Duration::from_secs(601);
         assert!(consume_ticket(&mut Some(ticket), &id).is_err());
     }
-
-    #[test]
-    fn failed_post_dispatch_query_is_unconfirmed_and_keeps_exact_staged_bytes() {
-        for initial in [
-            Ok(Installation::Installed),
-            Ok(Installation::Cancelled),
-            Err("terminal error".into()),
-        ] {
-            let root = tempfile::tempdir().unwrap();
-            let mut file = tempfile::NamedTempFile::new_in(root.path()).unwrap();
-            file.write_all(b"Synthetic verified package bytes").unwrap();
-            let path = file.path().to_owned();
-            let outcome = finish_installation(file, initial, None, "1.2.2", "1.2.3").unwrap();
-            assert_eq!(outcome, Installation::Unconfirmed);
-            assert_eq!(
-                std::fs::read(path).unwrap(),
-                b"Synthetic verified package bytes"
-            );
-        }
-    }
-
-    #[test]
-    fn confirmed_query_preserves_authoritative_outcome_and_cleans_only_our_stage() {
-        for (initial, observed, expected) in [
-            (
-                Ok(Installation::Installed),
-                "1.2.3",
-                Ok(Installation::Installed),
-            ),
-            (
-                Ok(Installation::Cancelled),
-                "1.2.2",
-                Ok(Installation::Cancelled),
-            ),
-            (
-                Err("terminal failure".to_owned()),
-                "1.2.2",
-                Err("terminal failure".to_owned()),
-            ),
-        ] {
-            let root = tempfile::tempdir().unwrap();
-            let file = tempfile::NamedTempFile::new_in(root.path()).unwrap();
-            let path = file.path().to_owned();
-            assert_eq!(
-                finish_installation(file, initial, Some(observed.into()), "1.2.2", "1.2.3"),
-                expected
-            );
-            assert!(!path.exists());
-        }
-    }
 }
 
 pub fn ensure_newer_installed(candidate: &str, installed: &str) -> Result<(), String> {
@@ -528,7 +427,7 @@ mod transaction_tests {
             Arc,
         },
     };
-    struct Bus(Child);
+    pub(super) struct Bus(Child);
     impl Drop for Bus {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -568,10 +467,7 @@ mod transaction_tests {
             runtime: u32,
         ) -> zbus::Result<()>;
     }
-    async fn exercise(
-        stall_hints: bool,
-        exit: Option<u32>,
-    ) -> (Result<Installation, String>, bool) {
+    pub(super) fn private_bus() -> (Bus, String) {
         let mut child = Command::new("/usr/bin/dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
@@ -582,7 +478,13 @@ mod transaction_tests {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut address)
             .unwrap();
-        let _bus = Bus(child);
+        (Bus(child), address.trim().to_owned())
+    }
+    async fn exercise(
+        stall_hints: bool,
+        exit: Option<u32>,
+    ) -> (Result<Installation, String>, bool) {
+        let (_bus, address) = private_bus();
         let called = Arc::new(AtomicBool::new(false));
         let server = zbus::connection::Builder::address(address.trim())
             .unwrap()
@@ -621,7 +523,12 @@ mod transaction_tests {
         };
         let result = tokio::time::timeout(
             Duration::from_millis(500),
-            run_transaction(&proxy, vec!["/unused-test-package.deb".into()], timing),
+            run_transaction(
+                &proxy,
+                vec!["/unused-test-package.deb".into()],
+                timing,
+                || Ok(()),
+            ),
         )
         .await
         .expect("transaction must not wait indefinitely for a method reply");

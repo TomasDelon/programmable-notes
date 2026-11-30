@@ -1,4 +1,6 @@
 //! Only this editor-side module turns native picker selections into file grants.
+#[cfg(target_os = "linux")]
+mod copy_recovery;
 use crate::{
     editor_close::{
         Action as GuardAction, Busy as GuardBusy, Decision as GuardDecision, Gate as CloseGate,
@@ -859,24 +861,22 @@ pub async fn create_vault_source(
         #[cfg(target_os = "linux")]
         {
             if let Some(copy) = copy {
-                // Serialize the check and publication with reauthorization. A queued
-                // worker cannot use a retired vault after another folder is selected.
-                let current = docs.vault.lock().map_err(|_| "Vault session unavailable")?;
-                if !current
-                    .as_ref()
-                    .is_some_and(|active| Arc::ptr_eq(active, &captured))
-                {
-                    return Err("Conflict copy vault was replaced".into());
-                }
-                let outcome =
-                    captured
-                        .vault
-                        .conflict_copy(copy.operation_id, &path, &source, copy.action);
-                return Ok(CreateSourceReply::Copy {
-                    vault_id: captured.info.vault_id.clone(),
-                    path,
-                    operation_id: copy.operation_id,
-                    outcome,
+                let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+                return copy_recovery::current(&docs, &captured, || {
+                    let outcome = copy_recovery::dispatch(
+                        &root,
+                        &captured,
+                        copy.operation_id,
+                        &path,
+                        &source,
+                        copy.action,
+                    );
+                    Ok(CreateSourceReply::Copy {
+                        vault_id: captured.info.vault_id.clone(),
+                        path,
+                        operation_id: copy.operation_id,
+                        outcome,
+                    })
                 });
             }
             let result = store(&docs)?.create_vault(&captured.vault, &path, &source);
@@ -1496,7 +1496,26 @@ pub async fn recovery_draft(
     file: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let docs = editor(&app, &window, &host)?;
-    let operation = operation(&app, docs)?;
+    let operation = operation(&app, docs.clone())?;
+    #[cfg(target_os = "linux")]
+    if action == "conflict-copy-recovery" {
+        if file.is_some() || source.is_some() {
+            return Err("Unexpected copy recovery arguments".into());
+        }
+        let request: copy_recovery::Request =
+            serde_json::from_value(input.ok_or("Missing copy recovery request")?)
+                .map_err(|_| "Invalid copy recovery request")?;
+        let captured = docs.capture_vault(request.vault_id())?;
+        let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let _operation = operation;
+            copy_recovery::current(&docs, &captured, || {
+                copy_recovery::recover(&root, &captured, request)
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         #[cfg(target_os = "linux")]
@@ -1566,6 +1585,217 @@ mod tests {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
     }
+    #[test]
+    fn lost_copy_delivery_survives_real_process_exit_before_acknowledgement() {
+        use copy_recovery::{dispatch, recover, Request};
+        use std::process::Command;
+        const WORKER: &str = "PN_TEST_COPY_EXIT_FIXTURE";
+        let capture = |docs: &Documents, folder: &std::path::Path| {
+            let vault = native_documents::Vault::select_authorized(folder).unwrap();
+            let info = docs
+                .activate_vault(Some((vault, folder.display().to_string())))
+                .unwrap()
+                .unwrap();
+            docs.capture_vault(&info.vault_id).unwrap()
+        };
+        if let Some(fixture) = std::env::var_os(WORKER) {
+            let fixture = std::path::PathBuf::from(fixture);
+            let docs = Documents::default();
+            let session = capture(&docs, &fixture.join("vault"));
+            assert!(matches!(
+                dispatch(
+                    &fixture.join("state"),
+                    &session,
+                    1,
+                    "rescued.md",
+                    "local\r\n",
+                    native_documents::CopyAction::Publish
+                ),
+                native_documents::CopyOutcome::Created { .. }
+            ));
+            std::process::exit(31);
+        }
+        let fixture = VaultFixture::new();
+        let vault = fixture.0.join("vault");
+        std::fs::create_dir(&vault).unwrap();
+        std::fs::write(vault.join("original.md"), b"external\r\n").unwrap();
+        let status=Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","documents::tests::lost_copy_delivery_survives_real_process_exit_before_acknowledgement"])
+            .env(WORKER,&fixture.0).status().unwrap();
+        assert_eq!(status.code(), Some(31));
+        let docs = Documents::default();
+        let session = capture(&docs, &vault);
+        let root = fixture.0.join("state");
+        let vault_id = session.info.vault_id.clone();
+        let catalog = recover(
+            &root,
+            &session,
+            Request::List {
+                vault_id: vault_id.clone(),
+            },
+        )
+        .unwrap();
+        let entries = catalog["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        let attempt_id = entries[0]["attemptId"].as_str().unwrap().to_owned();
+        let inspected = recover(
+            &root,
+            &session,
+            Request::Inspect {
+                vault_id: vault_id.clone(),
+                attempt_id: attempt_id.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(inspected["entry"]["contents"], "match");
+        assert_eq!(inspected["entry"]["source"], "local\r\n");
+        recover(
+            &root,
+            &session,
+            Request::Acknowledge {
+                vault_id,
+                attempt_id,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(vault.join("original.md")).unwrap(),
+            b"external\r\n"
+        );
+        assert_eq!(
+            std::fs::read(vault.join("rescued.md")).unwrap(),
+            b"local\r\n"
+        );
+    }
+
+    #[test]
+    fn inspection_before_delivery_is_acknowledged_and_late_publish_cannot_create() {
+        use copy_recovery::{dispatch, recover, Request};
+        let files = VaultFixture::new();
+        let state = VaultFixture::new();
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(files.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let inspect = dispatch(
+            &state.0,
+            &session,
+            1,
+            "copy.md",
+            "local",
+            native_documents::CopyAction::Inspect,
+        );
+        assert!(matches!(
+            inspect,
+            native_documents::CopyOutcome::Inspected {
+                contents: native_documents::CopyContents::NotDispatched
+            }
+        ));
+        let result = recover(
+            &state.0,
+            &session,
+            Request::AckLive {
+                vault_id: info.vault_id,
+                operation_id: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(result["operationId"], 1);
+        assert_eq!(
+            dispatch(
+                &state.0,
+                &session,
+                1,
+                "copy.md",
+                "local",
+                native_documents::CopyAction::Publish
+            ),
+            native_documents::CopyOutcome::Uncertain
+        );
+        assert!(!files.0.join("copy.md").exists());
+    }
+
+    #[test]
+    fn restarted_copy_recovery_uses_fresh_vault_and_keeps_original_bytes() {
+        use copy_recovery::{current, dispatch, recover, Request};
+        let files = VaultFixture::new();
+        let state = VaultFixture::new();
+        let decoy = VaultFixture::new();
+        let docs = Documents::default();
+        let choose = |folder: &VaultFixture| {
+            let info = docs
+                .activate_vault(Some(folder.selected()))
+                .unwrap()
+                .unwrap();
+            docs.capture_vault(&info.vault_id).unwrap()
+        };
+        let original = files.0.join("note.md");
+        std::fs::write(&original, b"disk\r\n").unwrap();
+        let first = choose(&files);
+        assert!(matches!(
+            dispatch(
+                &state.0,
+                &first,
+                1,
+                "rescue.md",
+                "local\r\n",
+                native_documents::CopyAction::Publish
+            ),
+            native_documents::CopyOutcome::Created { .. }
+        ));
+        // Simulate a lost frontend acknowledgement and a different OS selection.
+        let other = choose(&decoy);
+        assert!(current(&docs, &first, || Ok(())).is_err());
+        let list = |session: &VaultSession| {
+            recover(
+                &state.0,
+                session,
+                Request::List {
+                    vault_id: session.info.vault_id.clone(),
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(list(&other)["entries"], serde_json::json!([]));
+        let reopened = choose(&files);
+        let entries = list(&reopened);
+        assert_eq!(entries["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(entries["entries"][0]["path"], "rescue.md");
+        let attempt_id = entries["entries"][0]["attemptId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let vault_id = reopened.info.vault_id.clone();
+        let receipt = recover(
+            &state.0,
+            &reopened,
+            Request::Inspect {
+                vault_id: vault_id.clone(),
+                attempt_id: attempt_id.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(receipt["entry"]["source"], "local\r\n");
+        assert_eq!(receipt["entry"]["contents"], "match");
+        recover(
+            &state.0,
+            &reopened,
+            Request::Acknowledge {
+                vault_id,
+                attempt_id,
+            },
+        )
+        .unwrap();
+        assert_eq!(list(&reopened)["entries"], serde_json::json!([]));
+        assert_eq!(std::fs::read(original).unwrap(), b"disk\r\n");
+        assert_eq!(
+            std::fs::read(files.0.join("rescue.md")).unwrap(),
+            b"local\r\n"
+        );
+    }
+
     #[test]
     fn conflict_copy_input_has_closed_shape_and_result_is_scope_bound_without_a_grant() {
         let value = serde_json::json!({"action":"publish","operationId":9});

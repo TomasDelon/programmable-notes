@@ -8,6 +8,7 @@ export interface ConflictCopyWitness {
 }
 
 export interface ConflictCopyResult {
+  readonly durabilityWarning?: boolean;
   readonly status:
     'created' | 'refused' | 'uncertain' | 'matching' | 'different' | 'absent';
   readonly path: string;
@@ -51,6 +52,7 @@ export function decodeConflictCopy(
   ) {
     return {
       status: 'created',
+      durabilityWarning: read('durabilityWarning'),
       path,
       message: read('durabilityWarning')
         ? 'Copy created. Its directory could not be synced.'

@@ -1,4 +1,8 @@
 import type {
+  InspectedCopy,
+  PendingCopyInventory,
+} from '../documents/conflictCopyRecovery';
+import type {
   ConflictCopyResult,
   ConflictCopyWitness,
 } from '../documents/conflictCopy';
@@ -62,6 +66,10 @@ export interface ProductRecoveryState extends RecoveryCatalog {
 export type ProductUpdatePhase =
   | 'idle'
   | 'checking'
+  | 'handoffUnavailable'
+  | 'previousInstalled'
+  | 'previousUnchanged'
+  | 'interrupted'
   | 'disabled'
   | 'current'
   | 'available'
@@ -81,6 +89,7 @@ export interface ProductUpdateState {
 }
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
   readonly context?: {
     readonly warning: string | null;
@@ -103,6 +112,15 @@ export interface ProductSnapshot {
   readonly closeUncertain: boolean;
 }
 export interface ProductApplication {
+  refreshPendingCopies?(): Promise<void>;
+  inspectPendingCopy?(
+    generation: number,
+    attemptId: string,
+  ): Promise<InspectedCopy>;
+  acknowledgePendingCopy?(
+    generation: number,
+    entry: InspectedCopy,
+  ): Promise<void>;
   saveConflictCopy?(
     expected: ConflictCopyWitness,
     path: string,

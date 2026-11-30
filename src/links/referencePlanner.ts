@@ -7,12 +7,14 @@ import { isMdxSource, isSupportedSource } from '../sourceTypes';
 import {
   indexFileReferences,
   referenceArray,
+  referenceDestination,
   referenceRecord,
   referencePath,
   referenceLimits,
   type FileReference,
   type FileReferenceIndex,
   type ReferenceIndexInput,
+  type ReferenceIssue,
   type ReferenceSnapshot,
 } from './referenceIndex';
 import { parseSourceWikilinks } from './workspaceLinks';
@@ -39,7 +41,6 @@ export type ReferencePlanIssue =
   | 'invalid-current'
   | 'stale-index'
   | 'coverage'
-  | 'unresolved'
   | 'unsupported-wikilink'
   | 'invalid-mapping'
   | 'collision'
@@ -47,22 +48,40 @@ export type ReferencePlanIssue =
   | 'lexical'
   | 'budget'
   | 'prospective-mismatch';
+export interface UnresolvedReference {
+  readonly sourcePath: string;
+  readonly kind: FileReference['kind'];
+  readonly from: number;
+  readonly to: number;
+  readonly raw: string;
+  readonly afterMove: 'missing' | 'outside-vault' | 'resolved';
+  readonly targetAfterMove?: string;
+  readonly affected: boolean;
+}
+export interface ReferenceMovePreview {
+  readonly status: 'proposed' | 'requires-confirmation';
+  readonly scope: string;
+  readonly generation: number;
+  readonly expectedCatalog: readonly string[];
+  readonly expectedSources: readonly ReferenceSnapshot[];
+  readonly mappings: readonly ReferenceMapping[];
+  readonly prospectiveCatalog: readonly string[];
+  readonly proposals: readonly ReferenceProposal[];
+  readonly unresolved: readonly UnresolvedReference[];
+}
+export interface ReferenceDiagnostic extends Omit<ReferenceIssue, 'code'> {
+  readonly code: ReferenceIssue['code'] | 'unsupported-wikilink';
+  readonly sourcePath: string;
+  readonly excerpt?: string;
+}
 export type ReferencePatchPlan =
   | Readonly<{
       status: 'blocked';
       issues: readonly Readonly<{ code: ReferencePlanIssue }>[];
+      diagnostics: readonly ReferenceDiagnostic[];
       proposals: readonly ReferenceProposal[];
     }>
-  | Readonly<{
-      status: 'proposed';
-      scope: string;
-      generation: number;
-      expectedCatalog: readonly string[];
-      expectedSources: readonly ReferenceSnapshot[];
-      mappings: readonly ReferenceMapping[];
-      prospectiveCatalog: readonly string[];
-      proposals: readonly ReferenceProposal[];
-    }>;
+  | ReferenceMovePreview;
 type Indexed = Extract<FileReferenceIndex, { status: 'indexed' }>;
 const edgeKinds = [
   'markdown-link',
@@ -83,10 +102,35 @@ const issueCodes = [
   'workspace-escape',
   'missing-target',
 ];
-function blocked(code: ReferencePlanIssue): ReferencePatchPlan {
+function blocked(
+  code: ReferencePlanIssue,
+  sources: Indexed['sources'] = [],
+  wikilinks: readonly ReferenceDiagnostic[] = [],
+): ReferencePatchPlan {
   return Object.freeze({
     status: 'blocked',
     issues: Object.freeze([Object.freeze({ code })]),
+    diagnostics: Object.freeze([
+      ...wikilinks,
+      ...sources.flatMap((source) =>
+        source.issues.map((issue) =>
+          Object.freeze({
+            ...issue,
+            sourcePath: source.logicalPath,
+            ...(source.source !== null &&
+            issue.from !== undefined &&
+            issue.to !== undefined
+              ? {
+                  excerpt: source.source.slice(
+                    issue.from,
+                    Math.min(issue.to, issue.from + 160),
+                  ),
+                }
+              : {}),
+          }),
+        ),
+      ),
+    ]),
     proposals: Object.freeze([]),
   });
 }
@@ -260,33 +304,18 @@ function equalData(a: unknown, b: unknown): boolean {
     )
   );
 }
-function coverage(index: Indexed, resolutionOnly = false): boolean {
-  if (index.sources.some((source) => source.coverage === 'omitted'))
+function coverage(index: Indexed, prospective = false): boolean {
+  if (
+    (!prospective && !index.complete) ||
+    index.sources.some((source) => source.coverage === 'omitted')
+  )
     return false;
-  if (resolutionOnly)
-    return (
-      index.sources.every((source) =>
-        source.issues.every((issue) =>
-          ['missing-target', 'workspace-escape'].includes(issue.code),
-        ),
-      ) &&
-      index.edges.every(
-        (edge) =>
-          !edge.issue ||
-          ['missing-target', 'workspace-escape'].includes(edge.issue),
-      )
-    );
+  const allowed = (issue: string) =>
+    issue === 'missing-target' || (prospective && issue === 'workspace-escape');
   return (
-    index.complete &&
-    index.sources.every(
-      (source) => source.coverage === 'complete' && source.issues.length === 0,
-    ) &&
-    index.edges.every(
-      (edge) =>
-        edge.status === 'resolved' ||
-        edge.status === 'external' ||
-        edge.status === 'self',
-    )
+    index.sources.every((source) =>
+      source.issues.every((issue) => allowed(issue.code)),
+    ) && index.edges.every((edge) => !edge.issue || allowed(edge.issue))
   );
 }
 function ancestorsCollide(paths: readonly string[]): boolean {
@@ -405,23 +434,32 @@ export function proposeReferencePatches(
     )
       return blocked('stale-index');
   }
-  if (!coverage(fresh))
-    return blocked(
-      fresh.edges.some((edge) => edge.status === 'missing')
-        ? 'unresolved'
-        : 'coverage',
-    );
-  if (ancestorsCollide(fresh.catalog)) return blocked('collision');
+  const wikilinks: ReferenceDiagnostic[] = [];
   for (const source of fresh.sources) {
-    if (isMdxSource(source.logicalPath)) {
-      try {
-        if (parseSourceWikilinks(source.source!, source.logicalPath).length)
-          return blocked('unsupported-wikilink');
-      } catch {
-        return blocked('coverage');
+    if (source.source === null || !isMdxSource(source.logicalPath)) continue;
+    try {
+      for (const span of parseSourceWikilinks(
+        source.source,
+        source.logicalPath,
+      )) {
+        if (wikilinks.length >= referenceLimits.edges) return blocked('budget');
+        wikilinks.push(
+          Object.freeze({
+            code: 'unsupported-wikilink',
+            sourcePath: source.logicalPath,
+            from: span.from,
+            to: span.to,
+            excerpt: span.raw,
+          }),
+        );
       }
+    } catch {
+      return blocked('coverage', fresh.sources, wikilinks);
     }
   }
+  if (!coverage(fresh)) return blocked('coverage', fresh.sources, wikilinks);
+  if (wikilinks.length) return blocked('unsupported-wikilink', [], wikilinks);
+  if (ancestorsCollide(fresh.catalog)) return blocked('collision');
   const catalog = new Set(fresh.catalog),
     mapped = (path: string) => moves.get(path) ?? path;
   for (const [from, to] of moves) {
@@ -449,6 +487,7 @@ export function proposeReferencePatches(
   )
     return blocked('prospective-mismatch');
   const patches = new Map<string, ReferencePatch[]>();
+  const unresolved: UnresolvedReference[] = [];
   let patchCount = 0,
     replacementUnits = 0;
   for (let i = 0; i < fresh.edges.length; i++) {
@@ -457,6 +496,40 @@ export function proposeReferencePatches(
       newPath = mapped(edge.sourcePath);
     if (!sameSyntax(edge, next, newPath))
       return blocked('prospective-mismatch');
+    if (edge.status === 'missing') {
+      if (
+        next.status !== 'missing' &&
+        next.status !== 'resolved' &&
+        next.issue !== 'workspace-escape'
+      )
+        return blocked('prospective-mismatch');
+      // Identical normalized bases give extensionless imports the same ordered
+      // candidates. The prospective index detects any newly available candidate.
+      const destination = edge.kind.startsWith('module-')
+        ? edge.raw
+        : edge.raw.split(/[?#]/, 1)[0]!;
+      unresolved.push(
+        Object.freeze({
+          sourcePath: edge.sourcePath,
+          kind: edge.kind,
+          from: edge.from,
+          to: edge.to,
+          raw: edge.raw,
+          afterMove:
+            next.status === 'resolved'
+              ? 'resolved'
+              : next.status === 'missing'
+                ? 'missing'
+                : 'outside-vault',
+          ...(next.targetPath ? { targetAfterMove: next.targetPath } : {}),
+          affected:
+            next.status !== 'missing' ||
+            referenceDestination(edge.sourcePath, destination) !==
+              referenceDestination(newPath, destination),
+        }),
+      );
+      continue;
+    }
     if (edge.status !== 'resolved') {
       if (next.status !== edge.status || next.targetPath !== edge.targetPath)
         return blocked('prospective-mismatch');
@@ -526,7 +599,7 @@ export function proposeReferencePatches(
   const final = indexFileReferences({ ...prospective, sources: candidates });
   if (
     final.status !== 'indexed' ||
-    !coverage(final) ||
+    !coverage(final, true) ||
     final.edges.length !== fresh.edges.length
   )
     return blocked('prospective-mismatch');
@@ -555,13 +628,15 @@ export function proposeReferencePatches(
       )
     )
       return blocked('prospective-mismatch');
+    const unpatched = intermediate.edges[i]!;
     if (
       edge.status === 'resolved'
         ? next.status !== 'resolved' ||
           next.targetPath !== mapped(edge.targetPath!)
-        : next.status !== edge.status ||
+        : next.status !== unpatched.status ||
+          next.issue !== unpatched.issue ||
           next.raw !== edge.raw ||
-          next.targetPath !== edge.targetPath
+          next.targetPath !== unpatched.targetPath
     )
       return blocked('prospective-mismatch');
   }
@@ -580,7 +655,10 @@ export function proposeReferencePatches(
       }),
     );
   return Object.freeze({
-    status: 'proposed',
+    status: unresolved.some((edge) => edge.affected)
+      ? 'requires-confirmation'
+      : 'proposed',
+    unresolved: Object.freeze(unresolved),
     scope: fresh.scope,
     generation: fresh.generation,
     expectedCatalog: Object.freeze([...fresh.catalog]),
@@ -589,4 +667,18 @@ export function proposeReferencePatches(
     prospectiveCatalog: Object.freeze(prospectiveCatalog),
     proposals: Object.freeze(proposals),
   });
+}
+
+/** An acknowledgement concerns this exact validated preview and carries no file authority. */
+export function sameReferencePreviewInputs(
+  a: ReferenceMovePreview,
+  b: ReferenceMovePreview,
+): boolean {
+  return (
+    a.scope === b.scope &&
+    a.generation === b.generation &&
+    equalData(a.expectedCatalog, b.expectedCatalog) &&
+    equalData(a.expectedSources, b.expectedSources) &&
+    equalData(a.mappings, b.mappings)
+  );
 }

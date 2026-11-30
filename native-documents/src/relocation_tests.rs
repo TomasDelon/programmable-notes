@@ -206,3 +206,66 @@ fn relocation_bindings_reject_changed_bytes_and_same_text_on_a_replaced_inode() 
     assert_eq!(fs::read(original).unwrap(), b"external");
     f.verify_unchanged();
 }
+
+#[test]
+fn pending_move_blocks_both_names_and_known_alias_across_stores_after_close() {
+    let mut f = Fixture::new();
+    let destination = f.root.join("next.md");
+    let alias = f.root.join("linked.md");
+    let mut second = Store::default();
+    let pending = second.prepare_save_as(&destination).unwrap();
+    let old_alias = second
+        .open(&[f.root.join("sub/a.md")])
+        .unwrap()
+        .pop()
+        .unwrap();
+    let move_id = f
+        .store
+        .reserve_relocation(&f.vault, &f.note.id, &f.note.revision, "next.md")
+        .unwrap();
+    assert!(second.observe(&old_alias.id, &old_alias.revision).is_err());
+    assert!(matches!(
+        f.store.observe(&f.other.id, &f.other.revision).unwrap(),
+        Observation::Unchanged { .. }
+    ));
+    fs::hard_link(f.root.join("sub/a.md"), &alias).unwrap();
+    assert!(f
+        .store
+        .save(&f.note.id, &f.note.revision, "ignored")
+        .is_err());
+    assert!(second
+        .save(&old_alias.id, &old_alias.revision, "ignored")
+        .is_err());
+    assert!(second.reopen(&old_alias.id, &old_alias.revision).is_err());
+    f.store.close(&f.note.id).unwrap();
+    assert!(second.open(&[alias]).is_err());
+    assert!(second.prepare_save_as(&destination).is_err());
+    assert!(second.commit_save_as(pending, "ignored").is_err());
+    let fresh_vault = Vault::select_authorized(&f.root).unwrap();
+    assert!(second
+        .create_vault(&fresh_vault, "next.md", "ignored")
+        .is_err());
+    assert!(fresh_vault.create_directory("next.md").is_err());
+    assert!(matches!(
+        fresh_vault.conflict_copy(1, "next.md", "ignored", CopyAction::Publish),
+        CopyOutcome::Refused { .. }
+    ));
+    second
+        .save_as(&f.root.join("rescue.md"), "rescued")
+        .unwrap();
+    f.store
+        .save(&f.other.id, &f.other.revision, "unrelated edit")
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(f.root.join("sub/a.md")).unwrap(),
+        f.note.source
+    );
+    assert!(!destination.exists());
+    assert_eq!(
+        fs::read_to_string(f.root.join("rescue.md")).unwrap(),
+        "rescued"
+    );
+    assert!(second.prepare_save_as(&destination).is_err());
+    move_id.release_confirmed().unwrap();
+    assert!(second.prepare_save_as(&destination).is_ok());
+}

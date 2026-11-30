@@ -498,6 +498,8 @@ pub struct Vault {
     pub(super) origin: std::sync::Arc<()>,
     // Original selection spelling is a label only; it may become stale after a rename.
     display_root: PathBuf,
+    pub(super) copy_refused_through: std::sync::atomic::AtomicU64,
+    pub(super) copy_receipt: std::sync::Mutex<Option<super::copy_journal::Delivered>>,
     pub(super) copy_attempt: std::sync::Mutex<Option<super::vault_copy::Attempt>>,
 }
 impl Vault {
@@ -507,6 +509,8 @@ impl Vault {
             directory: select_root(root)?,
             origin: Default::default(),
             display_root: root.to_path_buf(),
+            copy_refused_through: Default::default(),
+            copy_receipt: Default::default(),
             copy_attempt: Default::default(),
         })
     }
@@ -544,6 +548,9 @@ impl Vault {
         let (directory, name) = self.resolve_validated_parent(path)?;
         let name = CString::new(name.as_bytes())
             .map_err(|_| Error::Rejected("Invalid folder entry name"))?;
+        let metadata = directory.metadata()?;
+        let _permit =
+            crate::relocation::permit_endpoint((metadata.dev(), metadata.ino(), &name), None)?;
         // SAFETY: live captured directory descriptor and validated NUL-terminated
         // basename. mkdirat atomically refuses every existing destination kind.
         let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };
@@ -568,6 +575,10 @@ impl Vault {
         let synced = tests::directory_sync_result(synced);
         created.durability_warning = synced.is_err();
         Ok(created)
+    }
+
+    pub(super) fn root_descriptor(&self) -> &File {
+        &self.directory
     }
 
     pub(crate) fn display_root(&self) -> &Path {

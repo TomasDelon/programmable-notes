@@ -562,7 +562,7 @@ fn intent_checksum(intent: &PreparationIntent) -> Result<String, Error> {
         .map(|byte| format!("{byte:02x}"))
         .collect())
 }
-fn file_identity(m: &Metadata) -> FileIdentity {
+pub(crate) fn file_identity(m: &Metadata) -> FileIdentity {
     FileIdentity {
         device: m.dev(),
         inode: m.ino(),
@@ -575,7 +575,7 @@ fn checked_parent(parent: &File) -> Result<FileIdentity, Error> {
     }
     Ok(file_identity(&m))
 }
-fn private_directory(m: &Metadata) -> Result<(), Error> {
+pub(crate) fn private_directory(m: &Metadata) -> Result<(), Error> {
     if !m.is_dir()
         || m.uid() != unsafe { libc::geteuid() }
         || m.mode() & 0o7777 != 0o700
@@ -585,7 +585,7 @@ fn private_directory(m: &Metadata) -> Result<(), Error> {
     }
     Ok(())
 }
-fn private_file(m: &Metadata, limit: usize) -> Result<(), Error> {
+pub(crate) fn private_file(m: &Metadata, limit: usize) -> Result<(), Error> {
     if !m.is_file()
         || m.uid() != unsafe { libc::geteuid() }
         || m.mode() & 0o7777 != 0o600
@@ -613,7 +613,7 @@ fn create_operation_directory(directory: &File, name: &CString) -> Result<(), Er
 fn c_name(name: &str) -> Result<CString, Error> {
     CString::new(name).map_err(|_| Error::Rejected("Invalid private entry name"))
 }
-fn at(parent: &File, name: &str, flags: i32, mode: u32) -> Result<File, Error> {
+pub(crate) fn at(parent: &File, name: &str, flags: i32, mode: u32) -> Result<File, Error> {
     let name = c_name(name)?;
     let fd = syscall(unsafe {
         libc::openat(
@@ -625,7 +625,7 @@ fn at(parent: &File, name: &str, flags: i32, mode: u32) -> Result<File, Error> {
     })?;
     Ok(unsafe { File::from_raw_fd(fd) })
 }
-fn create_file(parent: &File, name: &str) -> Result<File, Error> {
+pub(crate) fn create_file(parent: &File, name: &str) -> Result<File, Error> {
     let file = at(
         parent,
         name,
@@ -637,7 +637,7 @@ fn create_file(parent: &File, name: &str) -> Result<File, Error> {
     named_matches(parent, name, &file)?;
     Ok(file)
 }
-fn named_matches(parent: &File, name: &str, file: &File) -> Result<(), Error> {
+pub(crate) fn named_matches(parent: &File, name: &str, file: &File) -> Result<(), Error> {
     let name = c_name(name)?;
     let mut named = std::mem::MaybeUninit::<libc::stat>::uninit();
     syscall(unsafe {
@@ -692,7 +692,7 @@ fn read_file(
     named_matches(parent, name, &file)?;
     Ok((bytes, file, Stamp::of(&before)))
 }
-fn names(directory: &File, limit: usize) -> Result<Vec<String>, Error> {
+pub(crate) fn names(directory: &File, limit: usize) -> Result<Vec<String>, Error> {
     let opened = at(directory, ".", libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
     let fd = opened.into_raw_fd();
     let pointer = unsafe { libc::fdopendir(fd) };

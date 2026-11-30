@@ -1,6 +1,6 @@
 # Installed conflict inspection, exclusive copy and editor history
 
-The restricted desktop account used a disposable vault, the installed production executable, the real vault picker and WebDriver keyboard input. The independent writer compared exact file bytes, mode, device, inode and modification time. [Final candidate and checkpoints](candidate.json) · [Earlier installed runs](installed.json)
+The restricted desktop account used a disposable vault, the installed production executable, the real vault picker and WebDriver keyboard input. The independent writer compared exact file bytes, mode, device, inode and modification time. [Final candidate and checkpoints](candidate.json) · [Earlier installed runs](installed.json) · [Subsequent source verification](source-follow-up.md)
 
 | Case                          | Observed result                                                                                                                                                                                                                                                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

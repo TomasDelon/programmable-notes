@@ -62,6 +62,7 @@ type NativeContext = {
 type NativeFixture = {
   context: NativeContext;
   commands: { command: string; args: Record<string, unknown> }[];
+  pendingCopy?: { attemptId: string; path: string; source: string };
   browserStorageOpens: number;
   saves: { id: string; revision: string; source: string }[];
   files: Record<string, string>;
@@ -607,6 +608,40 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
             watches.delete(args.id);
             fixture.closed.push(args.id);
             return;
+          }
+          if (
+            command === 'recovery_draft' &&
+            args.action === 'conflict-copy-recovery'
+          ) {
+            keys(args, ['action', 'input']);
+            const input = args.input as Record<string, unknown>;
+            if (!authorized || input.vaultId !== vaultId)
+              throw Error('Wrong recovery vault');
+            const entry = fixture.pendingCopy;
+            if (input.action === 'list') {
+              keys(input, ['action', 'vaultId']);
+              return {
+                action: 'list',
+                vaultId,
+                entries: entry
+                  ? [{ attemptId: entry.attemptId, path: entry.path }]
+                  : [],
+              };
+            }
+            keys(input, ['action', 'vaultId', 'attemptId']);
+            if (!entry || input.attemptId !== entry.attemptId)
+              throw Error('Unknown copy');
+            if (input.action === 'inspect')
+              return {
+                action: 'inspect',
+                vaultId,
+                entry: { ...entry, contents: 'different' },
+              };
+            if (input.action === 'acknowledge') {
+              fixture.pendingCopy = undefined;
+              return { ...input };
+            }
+            throw Error('Unknown copy recovery request');
           }
           if (command === 'recovery_draft') {
             const retained = {
@@ -2030,6 +2065,9 @@ test('keeps source visible and writing paused while the external file is missing
   await expect(
     page.getByRole('status', { name: 'Document save status' }),
   ).toHaveText('File unavailable · Saving paused');
+  await expect(
+    page.getByRole('status', { name: 'Missing file location' }),
+  ).toHaveText('The last check found no file at math/note.mdx.');
   await expect(editor).toContainText('First title');
   const paths = page.locator('#notes-navigation');
   await expect(
@@ -2062,6 +2100,9 @@ test('keeps source visible and writing paused while the external file is missing
   await expect(
     page.getByRole('status', { name: 'Document save status' }),
   ).toHaveText('Saved to file');
+  await expect(
+    page.getByRole('status', { name: 'Missing file location' }),
+  ).toHaveCount(0);
   await expect(editor).toContainText('First title');
   expect((await fixture(page)).saves).toHaveLength(0);
 });
@@ -2573,4 +2614,37 @@ test('Mathematics setting preserves mixed source and editing history across the 
   await expect(
     (await openSettings(page)).getByRole('checkbox', { name: 'Mathematics' }),
   ).not.toBeChecked();
+});
+
+test('a freshly selected vault shows the retained copy text before opening any note', async ({
+  page,
+}) => {
+  await nativeEntry(page);
+  const retained = '\uFEFF# Local copy\r\n<Counter />\r\n';
+  await page.evaluate((source) => {
+    (
+      window as unknown as { __nativeFixture: NativeFixture }
+    ).__nativeFixture.pendingCopy = {
+      attemptId: 'd'.repeat(32),
+      path: 'rescued.mdx',
+      source,
+    };
+  }, retained);
+  await page
+    .getByRole('button', { name: 'Choose local vault', exact: true })
+    .click();
+  await navigation(page);
+  await page.getByRole('button', { name: 'Inspect rescued.mdx' }).click();
+  const evidence = page.getByLabel('Retained local text');
+  expect(await evidence.textContent()).toBe(retained);
+  await page.getByRole('button', { name: 'Dismiss recovery entry' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Inspect rescued.mdx' }),
+  ).toHaveCount(0);
+  const changes = await page.evaluate(() => {
+    const state = (window as unknown as { __nativeFixture: NativeFixture })
+      .__nativeFixture;
+    return { opens: state.opens.length, saves: state.saves.length };
+  });
+  expect(changes).toEqual({ opens: 0, saves: 0 });
 });

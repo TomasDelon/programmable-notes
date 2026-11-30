@@ -17,6 +17,21 @@ import {
 import { withinLinkAnalysisBudget } from './parse';
 import { parseNoteReferenceSyntax } from './workspaceLinks';
 
+/** Vault-relative base path, before the module resolver tries its ordered suffixes. */
+export function referenceDestination(
+  importer: string,
+  destination: string,
+): string | null {
+  const parts = importer.split('/').slice(0, -1);
+  for (const part of destination.split('/')) {
+    if (part === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else if (part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
 export interface ReferenceSnapshot {
   readonly logicalPath: string;
   readonly source: string;
@@ -307,16 +322,8 @@ export function indexFileReferences(
           problem = module ? 'unsupported-module' : 'unsupported-url';
         else {
           const destination = module ? raw : raw.split(/[?#]/, 1)[0]!;
-          const parts = path.split('/').slice(0, -1);
-          for (const part of destination.split('/')) {
-            if (part === '..') {
-              if (!parts.length) {
-                problem = 'workspace-escape';
-                break;
-              }
-              parts.pop();
-            } else if (part !== '.') parts.push(part);
-          }
+          const intended = referenceDestination(path, destination);
+          if (intended === null) problem = 'workspace-escape';
           if (
             !problem &&
             (!destination || destination.split('/').some((part) => !part))
@@ -335,8 +342,8 @@ export function indexFileReferences(
                 }
               }
             } else {
-              const candidate = parts.join('/');
-              if (paths.has(candidate)) targetPath = candidate;
+              if (intended !== null && paths.has(intended))
+                targetPath = intended;
             }
             if (!problem) {
               status = targetPath ? 'resolved' : 'missing';

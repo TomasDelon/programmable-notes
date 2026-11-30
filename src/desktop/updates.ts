@@ -2,7 +2,14 @@ import { invoke } from '@tauri-apps/api/core';
 
 export interface DesktopUpdateCheck {
   installedVersion: string;
-  state: 'disabled' | 'current' | 'available';
+  state:
+    | 'disabled'
+    | 'current'
+    | 'available'
+    | 'handoffUnavailable'
+    | 'previousInstalled'
+    | 'previousUnchanged'
+    | 'interrupted';
   availableVersion?: string;
   id?: string;
   message?: string;

@@ -772,3 +772,50 @@ test('a visual work-budget refusal retains an exact downloadable draft until exp
     source.replace('Paragraph.', 'Paragraph. Safe.'),
   );
 });
+
+test.describe('touch selection and composing text in the shared preview', () => {
+  test.use({ hasTouch: true });
+  test('commits the composed text once at the tapped paragraph and preserves opaque source', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== 'chromium',
+      'This witness uses Chromium input-method transport',
+    );
+    const original =
+      '\uFEFF# Input\r\n\r\n<Widget value={3} />\r\n\r\nWrite here.\r\n';
+    await importNote(page, original);
+    const paragraph = editor(page).getByText('Write here.', { exact: true });
+    await paragraph.tap();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('End');
+    const input = await page.context().newCDPSession(page);
+    try {
+      for (const text of ['に', '日本']) {
+        await input.send('Input.imeSetComposition', {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+        await expect(
+          editor(page).getByText('Write here.' + text, { exact: true }),
+        ).toBeVisible();
+      }
+      await input.send('Input.insertText', { text: '日本語' });
+      await expect(
+        editor(page).getByText('Write here.日本語', { exact: true }),
+      ).toBeVisible();
+      await saved(page);
+      expect(await exportedSource(page)).toBe(
+        original.replace('Write here.', 'Write here.日本語'),
+      );
+      await editor(page).getByText('Write here.日本語', { exact: true }).tap();
+      await page.keyboard.press('Control+z');
+      await saved(page);
+      expect(await exportedSource(page)).toBe(original);
+    } finally {
+      await input.detach();
+    }
+  });
+});

@@ -12,10 +12,6 @@ impl Grant {
 }
 
 impl Store {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "relocation publication is gated")
-    )]
     pub(super) fn check_relocation_bindings(
         &self,
         vault: &Vault,
@@ -75,5 +71,153 @@ impl Store {
             }
         }
         Ok(())
+    }
+}
+
+// Admission is exclusive only while installing or retiring a reservation. Regular
+// publications share the read side and never wait for an uncertain move to finish.
+use crate::linux::AuthorizedFile;
+use std::{
+    ffi::{CStr, CString},
+    fs::{File, Metadata},
+    sync::{RwLock, RwLockReadGuard},
+};
+
+struct ReservedMove {
+    id: String,
+    source: EndpointKey,
+    destination: EndpointKey,
+    inode: (u64, u64),
+    // Storage owns the descriptors so cached inode numbers cannot be reused.
+    _held: (AuthorizedFile, AuthorizedFile, File),
+}
+struct EndpointKey(u64, u64, CString);
+impl EndpointKey {
+    fn capture((dev, ino, name): Endpoint<'_>) -> Self {
+        Self(dev, ino, name.to_owned())
+    }
+    fn matches(&self, (dev, ino, name): Endpoint<'_>) -> bool {
+        (self.0, self.1, self.2.as_c_str()) == (dev, ino, name)
+    }
+}
+static MOVES: RwLock<Vec<ReservedMove>> = RwLock::new(Vec::new());
+const BUSY: Error = Error::Rejected("An unresolved relocation protects this file");
+const LOCK_ERROR: Error = Error::Rejected("Relocation reservations are unavailable");
+
+type Endpoint<'a> = (u64, u64, &'a CStr);
+
+pub(super) struct PublicationPermits(RwLockReadGuard<'static, Vec<ReservedMove>>);
+
+impl PublicationPermits {
+    pub(super) fn check(
+        &self,
+        endpoint: Endpoint<'_>,
+        inode: Option<&Metadata>,
+    ) -> Result<(), Error> {
+        check_reserved(&self.0, endpoint, inode)
+    }
+    pub(super) fn check_file(&self, file: &AuthorizedFile) -> Result<(), Error> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        self.check(
+            file.endpoint()?,
+            file.snapshot.as_ref().map(|s| &s.metadata),
+        )
+    }
+}
+
+fn check_reserved(
+    moves: &[ReservedMove],
+    endpoint: Endpoint<'_>,
+    inode: Option<&Metadata>,
+) -> Result<(), Error> {
+    for entry in moves {
+        if entry.source.matches(endpoint) || entry.destination.matches(endpoint) {
+            return Err(BUSY);
+        }
+        if let Some(current) = inode {
+            if (current.dev(), current.ino()) == entry.inode {
+                return Err(BUSY);
+            }
+        }
+    }
+    Ok(())
+}
+pub(super) fn publication_permits() -> Result<PublicationPermits, Error> {
+    MOVES.read().map(PublicationPermits).map_err(|_| LOCK_ERROR)
+}
+pub(super) fn permit_endpoint(
+    endpoint: Endpoint<'_>,
+    inode: Option<&Metadata>,
+) -> Result<PublicationPermits, Error> {
+    let permits = publication_permits()?;
+    permits.check(endpoint, inode)?;
+    Ok(permits)
+}
+pub(super) fn permit_file(file: &AuthorizedFile) -> Result<PublicationPermits, Error> {
+    let permits = publication_permits()?;
+    permits.check_file(file)?;
+    Ok(permits)
+}
+
+// Losing this token deliberately leaves both names protected for the process
+// lifetime. Only the later confirmed-result integration may retire it.
+#[cfg_attr(not(test), allow(dead_code, reason = "move publication remains gated"))]
+pub(super) struct MoveReservation(String);
+#[cfg_attr(not(test), allow(dead_code, reason = "move publication remains gated"))]
+impl MoveReservation {
+    pub(super) fn release_confirmed(self) -> Result<(), Error> {
+        let mut moves = MOVES.write().map_err(|_| LOCK_ERROR)?;
+        let index = moves
+            .iter()
+            .position(|entry| entry.id == self.0)
+            .ok_or(LOCK_ERROR)?;
+        moves.swap_remove(index);
+        Ok(())
+    }
+}
+impl Store {
+    #[cfg_attr(not(test), allow(dead_code, reason = "move publication remains gated"))]
+    pub(super) fn reserve_relocation(
+        &self,
+        vault: &Vault,
+        id: &str,
+        revision: &str,
+        target: &str,
+    ) -> Result<MoveReservation, Error> {
+        self.check_relocation_bindings(vault, id, revision, target)?;
+        let grant = self.grants.get(id).ok_or(Error::UnknownGrant)?;
+        let (source, _) = vault.select_source(&grant.logical_path)?;
+        let destination = vault.prepare_create(target)?;
+        let (pinned, snapshot) = source.pin_regular()?;
+        let expected = grant.file.snapshot.as_ref().ok_or(Error::Conflict)?;
+        if !expected.matches(&snapshot) || source.endpoint()? != grant.file.endpoint()? {
+            return Err(Error::Conflict);
+        }
+        let operation = crate::random_id()?;
+        let mut moves = MOVES.write().map_err(|_| LOCK_ERROR)?;
+        if moves.len() >= crate::MAX_DOCUMENTS {
+            return Err(Error::Rejected("Too many pending relocations"));
+        }
+        if vault.prepare_create(&grant.logical_path)?.endpoint()? != source.endpoint()?
+            || vault.prepare_create(target)?.endpoint()? != destination.endpoint()?
+        {
+            return Err(Error::Conflict);
+        }
+        source.validate_observed_name(&snapshot)?;
+        if destination.entry_exists()? {
+            return Err(Error::Conflict);
+        }
+        check_reserved(&moves, source.endpoint()?, Some(&snapshot.metadata))?;
+        check_reserved(&moves, destination.endpoint()?, None)?;
+        moves.push(ReservedMove {
+            id: operation.clone(),
+            source: EndpointKey::capture(source.endpoint()?),
+            destination: EndpointKey::capture(destination.endpoint()?),
+            inode: (snapshot.metadata.dev(), snapshot.metadata.ino()),
+            _held: (source, destination, pinned),
+        });
+        Ok(MoveReservation(operation))
     }
 }

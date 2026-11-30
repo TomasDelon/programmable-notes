@@ -39,7 +39,8 @@ Native package inspection now uses a private fixed tool enum for the same
 `/usr/bin/dpkg-deb`, `/usr/bin/dpkg-query` and `/usr/bin/dpkg` executables, existing
 arguments and cleared environment with only `PATH=/usr/bin:/bin`. No executable,
 command or package path comes from document code. Each tool has a ten-second
-execution budget and 4 KiB stdout cap; stdin is null and stderr is discarded.
+execution budget and 4 KiB stdout cap. The package metadata reader receives an
+anonymous snapshot on stdin. The other tools have null stdin, and all discard stderr.
 Nonblocking output observation and owned-group cleanup prevent ordinary helper
 descendants from keeping the inspection open indefinitely. Group termination is
 requested before the leader is reaped. Ordinary fixture descendant termination is
@@ -54,14 +55,14 @@ not become cancellation or automatically restore editing. The direct Linux
 `libc` 0.2.191 dependency was already locked; no dependency versions or Tokio
 features changed.
 
-Scoped validation passed 28 tests with zero skips (19 unit and nine policy),
+The earlier bounded-tool validation passed 28 tests with zero skips (19 unit and nine policy),
 strict all-target Clippy with `-D warnings`, and Rust formatting. This covers owned
 unprivileged process fixtures, a private mock DBus session and read-only Debian
 version comparisons. It does not exercise the system bus, real PackageKit/Polkit
 installation, a configured feed or an installed upgrade. Updates remain inactive;
 these controls do not satisfy A13.
 
-The 30 November suite passed 30 tests. Two cases built scriptless temporary Debian packages and exercised the production metadata checks, version ordering, architecture and package identity. A process restart with an unresolved PackageKit transaction still lacks a durable attempt record. Reopening must not turn a lost reply into proof of cancellation or authorize another installation.
+The 30 November suite passed 30 tests. Two cases built scriptless temporary Debian packages and exercised the production metadata checks, version ordering, architecture and package identity. At that checkpoint the interrupted transaction had no durable attempt record. The restart protocol below supersedes this limitation.
 
 ## Free infrastructure options
 
@@ -102,3 +103,26 @@ headless native policy tests cannot establish those installed outcomes.
 Historical backend rationale remains in [ADR023](decisions/ADR-023-linux-local-folders-and-updates.md).
 The current shared product and owner contract govern presentation and automatic
 writing; the historical manual-Save/Split shell is not the integration target.
+
+## Interrupted installation and package handoff
+
+The native installer records one private, bounded intent and package under the
+application data directory before dispatch. A later Settings check can inspect
+it without feed or key access. It checks the expected Debian identity and
+ordering, the staged digest, the original system bus and PackageKit daemon
+owner, transaction ID, UID and install-files role. It observes an active
+transaction or queries up to 64 recent transactions within a five-second
+observation window. A confirmed result must also agree with the installed
+package and running application versions before cleanup. Missing history,
+changed daemon identity, an ambiguous result or inconsistent bytes retain the
+stage and exclude another installation. The user can check again and continue
+working in open notes.
+
+PackageKit's InstallFiles interface accepts filesystem paths. The local
+metadata reader uses an inherited file descriptor containing the verified bytes.
+The privileged installer still needs a handoff that binds those same bytes
+through asynchronous dispatch and process death. The application explicitly
+disables install offers and privileged dispatch until that handoff is proven,
+including in a build supplied with a public key. Private-bus fixtures, synthetic
+Debian archives and disposable process-exit tests cover the local mechanics.
+Installed upgrade and cancellation remain A13 acceptance work.

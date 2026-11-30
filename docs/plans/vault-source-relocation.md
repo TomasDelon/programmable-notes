@@ -8,6 +8,28 @@ Status: revised after architecture review; **Store-wide write barrier rejected**
 
 **Next witness:** actual Linux fixture files prove private vault provenance and detection of duplicate source/destination grants without moving or writing a file. No path-label change counts as relocation acceptance.
 
+## Process reservations and restart observations
+
+The next library stage protects both captured names and the pinned source inode
+across grants, independent Store instances and fresh vault selections within one
+process. Save As checks a target again at commit, including a target selected
+before the reservation. Closing the original grant or saving a disjoint rescue
+copy leaves the reservation intact. Unrelated notes continue to save.
+
+An ordinary Linux fixture had an independent process append through an open file
+descriptor after a move. The edit followed the inode to its new name, and writing
+a new file at the old name preserved both. In a second controlled sequence the
+other process replaced the source before rename. The rename moved the foreign
+inode. The other process moved that inode again, leaving both recorded paths
+absent at inspection. Those observations cannot establish where the other
+process placed its file.
+
+The private journal captures a bounded, checksum-bound intent for a verified
+grant, its root and parent identities, and the expected file. Reopening the
+journal and reauthorizing the vault permits read-only inspection. Durable
+cross-process enforcement, preservation of accepted and unapplied text, and
+verified terminal receipts remain prerequisites for exposing a move.
+
 ## Current interfaces and a correction
 
 Read against PRODUCT_CONTRACT DATA-01/DATA-02 and `native-documents/src/{lib,linux,vault}.rs`. `Store::open_vault` and `create_vault` use a captured `Vault`, but `Grant` currently retains only `AuthorizedFile`, revision, size and logical path. `AuthorizedFile` anchors a parent descriptor/final name and stores device/inode/content-digest metadata; `Vault::resolve_parent` walks from the captured root without following symlinks. `Snapshot::matches`, `AuthorizedFile::current`, the bounded UTF-8 reader and `resolve_parent` are private helpers, not public APIs.

@@ -43,8 +43,17 @@ impl Tool<'_> {
                 command
             }
         };
-        command.env_clear().env("PATH", "/usr/bin:/bin");
         command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::null());
+        command
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn inspect_snapshot(file: std::fs::File) -> io::Result<Output> {
+        let mut command = Tool::Inspect(Path::new("/dev/stdin")).command();
+        command.stdin(file);
+        capture(command, Duration::from_secs(10))
     }
     pub(super) fn run(self) -> io::Result<Output> {
         capture(self.command(), Duration::from_secs(10))
@@ -162,7 +171,6 @@ fn capture_until(
     }
     command
         .process_group(0)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut owned = OwnedChild {
@@ -243,7 +251,10 @@ mod tests {
     fn fixture(code: &str) -> Command {
         let mut command = Command::new("/usr/bin/python3");
         command.args(["-I", "-B", "-c", code]);
-        command.env_clear().env("PATH", "/usr/bin:/bin");
+        command
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::null());
         command
     }
 

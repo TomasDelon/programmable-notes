@@ -3,6 +3,7 @@ import type {
   ProductPreferenceServices,
 } from './productPreferences';
 import { ConflictReviewDialog } from './ConflictReviewDialog';
+import { PendingConflictCopies } from './PendingConflictCopies';
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
 import { ProductUpdates } from './ProductUpdates';
 import {
@@ -717,7 +718,8 @@ export function ProductRoot({
   const saveLabel = !saved
     ? ''
     : document?.externalObservation
-      ? document.externalObservation.observed
+      ? document.externalObservation.observed &&
+        !document.externalObservation.issue
         ? 'File changed · Saving paused'
         : 'File unavailable · Saving paused'
       : saved.status === 'saved' && saved.durable
@@ -812,6 +814,14 @@ export function ProductRoot({
             </button>
           )}
         </div>
+        {snapshot.pendingCopies && (
+          <PendingConflictCopies
+            key={snapshot.pendingCopies.generation}
+            inventory={snapshot.pendingCopies}
+            application={application}
+            closing={snapshot.closing}
+          />
+        )}
         {snapshot.recovery && (
           <button
             type="button"
@@ -905,6 +915,11 @@ export function ProductRoot({
                       </button>
                     )}
                   </div>
+                  {document.externalObservation?.issue === 'missing' && (
+                    <p role="status" aria-label="Missing file location">
+                      The last check found no file at {document.logicalPath}.
+                    </p>
+                  )}
                 </div>
                 <div className="editor-section">
                   <DocumentRuntime

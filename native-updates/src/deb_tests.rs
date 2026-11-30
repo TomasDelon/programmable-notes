@@ -2,7 +2,7 @@ use super::inspect_deb;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 /// Build only a control archive in a private directory. No scripts or install step.
-fn package(name: &str, architecture: &str, version: &str) -> tempfile::TempDir {
+pub(super) fn package(name: &str, architecture: &str, version: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let tree = root.path().join("tree");
     let metadata = tree.join("DEBIAN");

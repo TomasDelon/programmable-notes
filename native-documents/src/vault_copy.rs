@@ -20,14 +20,54 @@ enum Readback {
 }
 
 impl Vault {
-    fn inspect_copy_contents(&self, path: &str, expected: &str) -> CopyContents {
+    pub(super) fn can_start_copy(
+        &self,
+        id: u64,
+    ) -> Result<bool, crate::copy_journal::JournalError> {
+        let slot = self
+            .copy_attempt
+            .lock()
+            .map_err(|_| crate::copy_journal::JournalError::Unavailable)?;
+        Ok(id
+            > self
+                .copy_refused_through
+                .load(std::sync::atomic::Ordering::SeqCst)
+            && slot
+                .as_ref()
+                .is_none_or(|previous| id > previous.id && !previous.publication_uncertain))
+    }
+    pub(super) fn inspect_copy_contents(&self, path: &str, expected: &str) -> CopyContents {
+        self.inspect_copy_contents_bound(path, expected, None)
+    }
+
+    pub(super) fn inspect_copy_contents_bound(
+        &self,
+        path: &str,
+        expected: &str,
+        parent: Option<crate::preparation::FileIdentity>,
+    ) -> CopyContents {
+        let parent_matches = |file: &crate::linux::AuthorizedFile| {
+            file.endpoint().is_ok_and(|endpoint| {
+                parent.is_none_or(|p| (endpoint.0, endpoint.1) == (p.device, p.inode))
+            })
+        };
         let (target, actual) = match self.select_source(path) {
             Ok(selected) => selected,
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-                return CopyContents::Absent;
+                if parent.is_none()
+                    || self.prepare_create(path).is_ok_and(|entry| {
+                        parent_matches(&entry) && matches!(entry.entry_exists(), Ok(false))
+                    })
+                {
+                    return CopyContents::Absent;
+                }
+                return CopyContents::Unavailable;
             }
             Err(_) => return CopyContents::Unavailable,
         };
+        if !parent_matches(&target) {
+            return CopyContents::Unavailable;
+        }
         #[cfg(test)]
         tests::after_read();
         // A vault remains bound to its directory after that directory is renamed.
@@ -60,6 +100,17 @@ impl Vault {
         path: &str,
         source: &str,
         action: CopyAction,
+    ) -> CopyOutcome {
+        self.conflict_copy_bound(operation_id, path, source, action, None)
+    }
+
+    pub(super) fn conflict_copy_bound(
+        &self,
+        operation_id: u64,
+        path: &str,
+        source: &str,
+        action: CopyAction,
+        parent: Option<crate::preparation::FileIdentity>,
     ) -> CopyOutcome {
         let inspect = action == CopyAction::Inspect;
         if operation_id == 0
@@ -99,6 +150,13 @@ impl Vault {
                 return CopyOutcome::Uncertain;
             }
         }
+        if operation_id
+            <= self
+                .copy_refused_through
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return CopyOutcome::Uncertain;
+        }
         // Inspection overtaking an undelivered publish retires its sequence without
         // reading a caller-chosen path. A later delivery cannot create the copy.
         let attempt = slot.insert(Attempt {
@@ -117,9 +175,15 @@ impl Vault {
                 contents: CopyContents::NotDispatched,
             };
         }
-        let result = self
-            .prepare_create(path)
-            .and_then(|mut target| target.write(source));
+        let result = self.prepare_create(path).and_then(|mut target| {
+            let endpoint = target.endpoint()?;
+            if parent.is_some_and(|expected| {
+                (expected.device, expected.inode) != (endpoint.0, endpoint.1)
+            }) {
+                return Err(Error::Rejected("Copy destination parent changed"));
+            }
+            target.write(source)
+        });
         #[cfg(test)]
         let result = tests::publication_result(result);
         let outcome = match result {
