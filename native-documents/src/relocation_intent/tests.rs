@@ -363,7 +363,11 @@ fn relocation_intent_restart_refuses_recycled_root_and_both_parent_generations()
     let mut checksum = Sha256::new();
     checksum.update(b"programmable-notes:relocation-intent-v1\0");
     checksum.update(bound.as_bytes());
-    let hash = format!("{:x}", checksum.finalize());
+    let hash: String = checksum
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let legacy = format!("{{\"bound\":{bound},\"checksum\":\"{hash}\"}}");
     fs::write(&record_path, legacy.as_bytes()).unwrap();
     assert!(matches!(

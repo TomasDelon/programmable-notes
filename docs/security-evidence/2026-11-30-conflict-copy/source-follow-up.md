@@ -38,3 +38,9 @@ product-browser cases passed. The native document suite passed 206 tests with
 seven existing environment-dependent cases ignored locally; the backend passed
 52 and the updater passed 38. Native document library/changed-target and updater
 all-target strict Clippy checks passed.
+
+Native CI on `5923741` stopped while compiling a legacy-record test. That fixture
+formatted a digest with a trait unavailable in the runner's build. The corrected
+fixture encodes each digest byte as two lowercase hex digits, preserving the
+same historical checksum and all assertions. Production code and the package
+identities recorded above are unchanged.
