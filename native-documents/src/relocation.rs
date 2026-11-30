@@ -106,21 +106,29 @@ const LOCK_ERROR: Error = Error::Rejected("Relocation reservations are unavailab
 
 type Endpoint<'a> = (u64, u64, &'a CStr);
 
-pub(super) struct PublicationPermits(RwLockReadGuard<'static, Vec<ReservedMove>>);
+pub(super) struct PublicationPermits {
+    local: RwLockReadGuard<'static, Vec<ReservedMove>>,
+    durable: Option<crate::relocation_intent::DurablePermits>,
+}
 
 impl PublicationPermits {
     pub(super) fn check(
         &self,
+        parent: &File,
         endpoint: Endpoint<'_>,
         inode: Option<&Metadata>,
     ) -> Result<(), Error> {
-        check_reserved(&self.0, endpoint, inode)
+        if let Some(durable) = &self.durable {
+            durable.check(parent, endpoint, inode)?;
+        }
+        check_reserved(&self.local, endpoint, inode)
     }
     pub(super) fn check_file(&self, file: &AuthorizedFile) -> Result<(), Error> {
-        if self.0.is_empty() {
+        if self.local.is_empty() && self.durable.is_none() {
             return Ok(());
         }
         self.check(
+            file.parent_descriptor(),
             file.endpoint()?,
             file.snapshot.as_ref().map(|s| &s.metadata),
         )
@@ -145,14 +153,19 @@ fn check_reserved(
     Ok(())
 }
 pub(super) fn publication_permits() -> Result<PublicationPermits, Error> {
-    MOVES.read().map(PublicationPermits).map_err(|_| LOCK_ERROR)
+    let durable = crate::relocation_intent::read_permit()?;
+    Ok(PublicationPermits {
+        durable,
+        local: MOVES.read().map_err(|_| LOCK_ERROR)?,
+    })
 }
 pub(super) fn permit_endpoint(
+    parent: &File,
     endpoint: Endpoint<'_>,
     inode: Option<&Metadata>,
 ) -> Result<PublicationPermits, Error> {
     let permits = publication_permits()?;
-    permits.check(endpoint, inode)?;
+    permits.check(parent, endpoint, inode)?;
     Ok(permits)
 }
 pub(super) fn permit_file(file: &AuthorizedFile) -> Result<PublicationPermits, Error> {

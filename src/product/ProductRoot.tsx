@@ -4,6 +4,10 @@ import type {
 } from './productPreferences';
 import { ConflictReviewDialog } from './ConflictReviewDialog';
 import { VaultDocumentTree } from './VaultDocumentTree';
+import { ProductDocumentDetails } from './ProductDocumentDetails';
+import { MoveDocumentDialog } from './MoveDocumentDialog';
+import { PendingFileMoves } from './PendingFileMoves';
+import type { MoveWitness } from '../documents/vaultMove';
 import { PendingConflictCopies } from './PendingConflictCopies';
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
 import { ProductUpdates } from './ProductUpdates';
@@ -115,6 +119,10 @@ export function ProductRoot({
     readRecovery,
   );
   const metadata = id ? application.loadedDocument(id) : null;
+  const moveReady =
+    document?.phase === 'open' &&
+    document.autosave.status === 'saved' &&
+    document.autosave.durable;
   const [preferences, setPreferences] = useState<ProductPreferences>(
     () => services.initialPreferences ?? { mode: 'source', theme: 'dark' },
   );
@@ -125,6 +133,11 @@ export function ProductRoot({
     setLeftOpen(next);
   }, []);
   const [rightOpen, setRightOpen] = useState(false);
+  const [moveOwner, setMoveOwner] = useState<{
+    application: ProductApplication;
+    scope: string | null | undefined;
+    expected: MoveWitness;
+  } | null>(null);
   const [sidebarView, setSidebarView] = useState<'documents' | 'connections'>(
     'documents',
   );
@@ -652,6 +665,24 @@ export function ProductRoot({
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
+    if (
+      key === 'move' &&
+      id &&
+      document &&
+      application.moveDocument &&
+      canLeave() &&
+      moveReady
+    ) {
+      setMoveOwner({
+        application,
+        scope: snapshot.vaultScope,
+        expected: {
+          ...document.witness,
+          logicalPath: document.logicalPath,
+          diskRevision: document.autosave.diskRevision,
+        },
+      });
+    }
     if (key === 'choose' && canLeave()) {
       const intent = ++navigationIntent.current;
       const previousVault = application.snapshot().vaultLabel;
@@ -696,6 +727,17 @@ export function ProductRoot({
   };
   const allCommands: DocumentCommand[] = [
     ...documentFormattingCommands(selectedIsNote, mode),
+    ...(application.moveDocument && id
+      ? [
+          {
+            id: 'action:move',
+            name: 'Move or rename document',
+            description: 'Move the real file within this vault',
+            icon: FileText,
+            enabled: moveReady,
+          },
+        ]
+      : []),
     ...entries
       .filter((entry) => entry.kind === 'file')
       .map((entry) => ({
@@ -764,18 +806,22 @@ export function ProductRoot({
   const saved = document?.autosave;
   const saveLabel = !saved
     ? ''
-    : document?.externalObservation
-      ? document.externalObservation.observed &&
-        !document.externalObservation.issue
-        ? 'File changed · Saving paused'
-        : 'File unavailable · Saving paused'
-      : saved.status === 'saved' && saved.durable
-        ? 'Saved to file'
-        : saved.status === 'blocked'
-          ? recoveryConfirmed
-            ? 'Not saved · Recovery confirmed'
-            : 'Not saved'
-          : 'Saving…';
+    : document?.phase === 'moving'
+      ? 'Moving…'
+      : document?.phase === 'move-uncertain'
+        ? 'Move unconfirmed · Saving paused'
+        : document?.externalObservation
+          ? document.externalObservation.observed &&
+            !document.externalObservation.issue
+            ? 'File changed · Saving paused'
+            : 'File unavailable · Saving paused'
+          : saved.status === 'saved' && saved.durable
+            ? 'Saved to file'
+            : saved.status === 'blocked'
+              ? recoveryConfirmed
+                ? 'Not saved · Recovery confirmed'
+                : 'Not saved'
+              : 'Saving…';
   return (
     <div
       className={
@@ -869,6 +915,18 @@ export function ProductRoot({
             closing={snapshot.closing}
           />
         )}
+        {snapshot.pendingMoves && (
+          <PendingFileMoves
+            key={snapshot.pendingMoves.generation}
+            application={application}
+            inventory={snapshot.pendingMoves}
+            closing={
+              snapshot.closing ||
+              snapshot.closeUncertain ||
+              updateExcludesInput(snapshot.updates?.phase)
+            }
+          />
+        )}
         {snapshot.recovery && (
           <button
             type="button"
@@ -921,6 +979,44 @@ export function ProductRoot({
                     <span role="status" aria-label="Document save status">
                       {saveLabel}
                     </span>
+                    {document.phase === 'move-uncertain' && (
+                      <>
+                        <button
+                          className="web-button"
+                          disabled={
+                            !!document.move?.releasePending ||
+                            snapshot.closing ||
+                            snapshot.closeUncertain ||
+                            updateExcludesInput(snapshot.updates?.phase)
+                          }
+                          onClick={() =>
+                            run(async () => {
+                              await application.inspectDocumentMove?.(id);
+                            })
+                          }
+                        >
+                          Inspect pending move
+                        </button>
+                        {application.retainAndCloseMove && (
+                          <button
+                            className="web-button"
+                            disabled={
+                              document.unapplied ||
+                              snapshot.closing ||
+                              snapshot.closeUncertain ||
+                              updateExcludesInput(snapshot.updates?.phase)
+                            }
+                            onClick={() =>
+                              run(() => application.retainAndCloseMove!(id))
+                            }
+                          >
+                            {document.move?.releasePending
+                              ? 'Retry recovery close'
+                              : 'Keep recovery and close note'}
+                          </button>
+                        )}
+                      </>
+                    )}
                     {(document.externalObservation ||
                       snapshot.uncertainConflictCopy?.sessionId === id) && (
                       <button
@@ -1106,10 +1202,79 @@ export function ProductRoot({
         aria-hidden={!rightOpen}
         inert={!rightOpen}
       >
-        <h2>Note details</h2>
-        {metadata && <p>{metadata.logicalPath}</p>}
-        <p>React preview is unavailable.</p>
+        <div className="web-detail-panel">
+          <header>
+            <h2>Note details</h2>
+          </header>
+          {metadata && document ? (
+            <ProductDocumentDetails
+              logicalPath={metadata.logicalPath}
+              source={document.witness.source}
+              saveLabel={saveLabel}
+              onMoveDocument={
+                application.moveDocument ? () => action('move') : undefined
+              }
+              moveDisabled={!moveReady}
+              disabled={
+                !!snapshot.operation ||
+                snapshot.closing ||
+                snapshot.closeUncertain ||
+                updateExcludesInput(snapshot.updates?.phase) ||
+                document.phase !== 'open' ||
+                !!document.unapplied ||
+                !!document.retainedFailures.length
+              }
+              onCloseDocument={() => {
+                if (
+                  latest.current.application === application &&
+                  application.snapshot().selectedSessionId === id
+                )
+                  action('close');
+              }}
+            />
+          ) : (
+            <p>Open a note to view its details.</p>
+          )}
+        </div>
       </aside>
+      {moveOwner &&
+        moveOwner.application === application &&
+        moveOwner.scope === snapshot.vaultScope &&
+        moveOwner.expected.sessionId === id && (
+          <MoveDocumentDialog
+            expected={moveOwner.expected}
+            onClose={() => setMoveOwner(null)}
+            onMove={(destination) => {
+              const owner = moveOwner;
+              setMoveOwner(null);
+              const app = latest.current.application;
+              if (
+                app !== owner.application ||
+                app.snapshot().vaultScope !== owner.scope ||
+                app.snapshot().selectedSessionId !== owner.expected.sessionId
+              )
+                return;
+              run(async () => {
+                const result = await app.moveDocument?.(
+                  owner.expected,
+                  destination,
+                );
+                if (result === 'refused')
+                  notify({
+                    id: 'product-move',
+                    message:
+                      'The file was not moved. Check the destination filename and folder.',
+                  });
+                if (result === 'uncertain')
+                  notify({
+                    id: 'product-move',
+                    message:
+                      'The move is unconfirmed. Inspect the pending move before continuing this note.',
+                  });
+              });
+            }}
+          />
+        )}
       {commandOpen && (
         <DocumentCommandPalette
           query={commandQuery}

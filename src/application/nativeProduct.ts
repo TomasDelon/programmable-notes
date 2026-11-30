@@ -3,6 +3,7 @@ import {
   decodeDesktopDisplay,
   type DesktopContextInput,
 } from '../documents/context';
+import type { MoveWitness } from '../documents/vaultMove';
 import { displayFromPreferences } from '../product/productPreferences';
 import { createWorkspaceObserver } from './workspaceObserver';
 import { createInventoryObserver } from './inventoryObserver';
@@ -477,7 +478,10 @@ export function createNativeProduct(
         confirmedRecoveryKeys.delete(id);
       }
     for (const association of state.sessions) {
-      if (!loaded.has(association.sessionId))
+      if (
+        loaded.get(association.sessionId)?.logicalPath !==
+        association.logicalPath
+      )
         loaded.set(
           association.sessionId,
           Object.freeze({
@@ -512,6 +516,7 @@ export function createNativeProduct(
           }
         : {}),
       pendingCopies: state.pendingCopies,
+      pendingMoves: state.pendingMoves,
       vaultScope: state.vault?.vaultId ?? null,
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
@@ -1072,9 +1077,76 @@ export function createNativeProduct(
   void protect().catch(() => {});
   return {
     snapshot: () => refresh(false),
+    refreshPendingMoves: workspace.refreshPendingMoves,
+    inspectPendingMove: workspace.inspectPendingMove,
+    acknowledgePendingMove: workspace.acknowledgePendingMove,
     refreshPendingCopies: workspace.refreshPendingCopies,
     inspectPendingCopy: workspace.inspectPendingCopy,
     acknowledgePendingCopy: workspace.acknowledgePendingCopy,
+    ...(workspace.moveDocument && workspace.inspectDocumentMove
+      ? {
+          async moveDocument(expected: MoveWitness, destinationPath: string) {
+            admitted();
+            if (observationFailure || resolving.has(expected.sessionId))
+              throw Error('Resolve document recovery before moving this note.');
+            if (
+              externalSurface &&
+              !externalSurface.canAdopt(expected.sessionId)
+            )
+              throw Error(
+                'Finish the current editor input before moving this note.',
+              );
+            const result = await workspace.moveDocument!(
+              expected,
+              destinationPath,
+              async (witness) => {
+                await protect();
+                await externalObserver?.retireSession(witness.sessionId);
+                const acknowledgement = await preserveAttempt(
+                  Object.freeze({
+                    sessionId: witness.sessionId,
+                    logicalPath: witness.logicalPath,
+                    batch: copyBatch({
+                      expected: witness,
+                      source: witness.source,
+                    }),
+                  }),
+                );
+                if (acknowledgement.durable !== true)
+                  throw Error(
+                    'The original source requires a durable recovery acknowledgement before moving.',
+                  );
+              },
+            );
+            refresh();
+            return result;
+          },
+          async retainAndCloseMove(id: string) {
+            admitted();
+            await workspace.retainAndCloseMove!(id, async (batch, path) => {
+              const receipt = await preserveAttempt(
+                Object.freeze({
+                  sessionId: id,
+                  logicalPath: path,
+                  batch: copyBatch(batch),
+                }),
+              );
+              if (receipt.durable !== true)
+                throw Error(
+                  'Keep each version in Recovery before releasing this note.',
+                );
+            });
+            refresh();
+            void protect().catch(() => {});
+          },
+          async inspectDocumentMove(id: string) {
+            admitted();
+            const result = await workspace.inspectDocumentMove!(id);
+            refresh();
+            return result;
+          },
+        }
+      : {}),
     ...(workspace.saveConflictCopy && workspace.inspectConflictCopy
       ? {
           saveConflictCopy(expected, path) {

@@ -140,8 +140,12 @@ impl AuthorizedFile {
 
     /// Final metadata check against a name freshly resolved from its vault capability.
     pub(super) fn validate_observed_name(&self, expected: &Snapshot) -> Result<(), Error> {
+        self.pin_observed_name(expected).map(drop)
+    }
+    pub(super) fn pin_observed_name(&self, expected: &Snapshot) -> Result<File, Error> {
         let pinned = at(&self.directory, &self.name, libc::O_PATH, 0)?;
-        expected.validate_observed_metadata(&pinned.metadata()?)
+        expected.validate_observed_metadata(&pinned.metadata()?)?;
+        Ok(pinned)
     }
 
     pub(super) fn entry_exists(&self) -> Result<bool, Error> {
@@ -296,7 +300,11 @@ impl AuthorizedFile {
     ) -> Result<bool, Error> {
         self.require_current_parent()?;
         let permits = crate::relocation::permit_file(self)?;
-        permits.check(self.endpoint()?, Some(&expected.metadata))?;
+        permits.check(
+            self.parent_descriptor(),
+            self.endpoint()?,
+            Some(&expected.metadata),
+        )?;
         let previous = self.snapshot.replace(expected.clone());
         let result = self.write_permitted(source);
         if result.is_err() {

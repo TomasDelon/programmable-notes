@@ -14,6 +14,8 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
     ['plain.md', '\uFEFF# Plain\r\n'],
     ['component.mdx', '# Component'],
   ]);
+  const moveGrant = (path: string) =>
+    path === 'plain.md' ? '1'.repeat(32) : '2'.repeat(32);
   const ports: InventoryFixturePorts = {
     chooseVault: vi.fn(async () => ({
       vaultId: 'vault',
@@ -31,7 +33,9 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
       status: 'acquired' as const,
       vaultId,
       documents: paths.map((logicalPath: string) => ({
-        id: `grant-${logicalPath}`,
+        id: observation.moveVaultFile
+          ? moveGrant(logicalPath)
+          : `grant-${logicalPath}`,
         revision: 'disk-0',
         logicalPath,
         name: logicalPath,
@@ -57,7 +61,12 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
       };
     }),
     save: vi.fn(async (id: string, _revision: string, source: string) => {
-      disk.set(id.slice(6), source);
+      disk.set(
+        observation.moveVaultFile
+          ? ([...disk.keys()].find((path) => moveGrant(path) === id) ?? id)
+          : id.slice(6),
+        source,
+      );
       return { revision: 'disk-1', durable: true };
     }),
     close: vi.fn(async () => {}),
@@ -734,4 +743,355 @@ it('serializes surface replay cleanup before restarting an idempotent watch', as
   second();
   await h.app.reconcileExternal!();
   expect(active).toBe(false);
+});
+
+describe('native move coordination', () => {
+  const vaultId = 'e'.repeat(32);
+  const witness = (h: ReturnType<typeof setup>, id: string) => ({
+    ...h.app.session(id).witness,
+    logicalPath: h.app.loadedDocument(id).logicalPath,
+    diskRevision: h.app.documents.state(id).autosave.diskRevision,
+  });
+  const echo = (
+    r: import('../../src/documents/vaultMove').VaultMoveRequest,
+  ) => ({
+    vaultId: r.vaultId,
+    operationId: r.operationId,
+    sourcePath: r.sourcePath,
+    destinationPath: r.destinationPath,
+    grantId: r.grantId,
+  });
+  it('preserves accepted source before dispatch and allows selecting, editing and saving B while A waits', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => {
+      release = r;
+    });
+    const moveVaultFile = vi.fn<
+      NonNullable<InventoryFixturePorts['moveVaultFile']>
+    >(async (r) => {
+      if (r.action === 'acknowledge')
+        return { ...echo(r), status: 'acknowledged' };
+      await pending;
+      return { ...echo(r), status: 'confirmed', revision: 'moved' };
+    });
+    const h = setup({
+      chooseVault: async () => ({ vaultId, displayPath: '/display/vault' }),
+      moveVaultFile,
+    });
+    await h.app.chooseVault();
+    await h.app.open('component.mdx');
+    const b = h.app.snapshot().selectedSessionId!;
+    await h.app.open('plain.md');
+    const a = h.app.snapshot().selectedSessionId!,
+      expected = witness(h, a);
+    const moving = h.app.moveDocument!(expected, 'new.md');
+    expect(h.app.documents.state(a).phase).toBe('moving');
+    h.app.select(b);
+    const other = h.app.session(b);
+    other.publish({ expected: other.witness, source: 'unrelated writing' });
+    await h.workspace.controller.flush(b);
+    await tick();
+    expect(h.disk.get('component.mdx')).toBe('unrelated writing');
+    expect(h.services.preserveAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: a,
+        logicalPath: 'plain.md',
+        batch: expect.objectContaining({ source: expected.source }),
+      }),
+    );
+    expect(moveVaultFile.mock.calls[0]?.[0].action).toBe('move');
+    release();
+    expect(await moving).toBe('confirmed');
+    expect(h.app.snapshot().selectedSessionId).toBe(b);
+    expect(h.app.loadedDocument(a).logicalPath).toBe('new.md');
+    expect(h.app.session(a).witness).toEqual({
+      sessionId: a,
+      editorRevision: 0,
+      source: expected.source,
+    });
+    expect(h.app.documents.state(a).autosave.diskRevision).toBe('moved');
+    expect(moveVaultFile.mock.calls.map(([r]) => r.action)).toEqual([
+      'move',
+      'acknowledge',
+    ]);
+  });
+  it('inspects an exact uncertain operation and retries only a lost terminal acknowledgement', async () => {
+    let count = 0;
+    const moveVaultFile = vi.fn<
+      NonNullable<InventoryFixturePorts['moveVaultFile']>
+    >(async (r) => {
+      if (r.action === 'move' || (r.action === 'acknowledge' && ++count === 1))
+        throw Error('lost response');
+      if (r.action === 'inspect')
+        return { ...echo(r), status: 'confirmed', revision: 'checked' };
+      return { ...echo(r), status: 'acknowledged' };
+    });
+    const h = setup({
+      chooseVault: async () => ({ vaultId, displayPath: '/display/vault' }),
+      moveVaultFile,
+    });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const a = h.app.snapshot().selectedSessionId!,
+      expected = witness(h, a);
+    expect(await h.app.moveDocument!(expected, 'new.md')).toBe('uncertain');
+    expect(h.app.documents.state(a).phase).toBe('move-uncertain');
+    await expect(h.app.moveDocument!(expected, 'another.md')).rejects.toThrow();
+    await expect(h.workspace.close(a)).rejects.toThrow();
+    expect(await h.app.inspectDocumentMove!(a)).toBe('uncertain');
+    expect(h.app.documents.state(a).logicalPath).toBe('new.md');
+    expect(await h.app.inspectDocumentMove!(a)).toBe('confirmed');
+    expect(moveVaultFile.mock.calls.map(([r]) => r.action)).toEqual([
+      'move',
+      'inspect',
+      'acknowledge',
+      'acknowledge',
+    ]);
+    expect(
+      new Set(moveVaultFile.mock.calls.map(([r]) => r.operationId)).size,
+    ).toBe(1);
+    expect(h.app.documents.state(a).phase).toBe('open');
+  });
+  it('rejects unapplied and stale versions before dispatch and retains late draft reports during preparation', async () => {
+    const moveVaultFile =
+      vi.fn<NonNullable<InventoryFixturePorts['moveVaultFile']>>();
+    const h = setup({
+      chooseVault: async () => ({ vaultId, displayPath: '/display/vault' }),
+      moveVaultFile,
+    });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const a = h.app.snapshot().selectedSessionId!,
+      expected = witness(h, a);
+    h.app.documents.setUnapplied(a, true);
+    await expect(h.app.moveDocument!(expected, 'new.md')).rejects.toThrow();
+    h.app.documents.setUnapplied(a, false);
+    await expect(
+      h.app.moveDocument!({ ...expected, diskRevision: 'stale' }, 'new.md'),
+    ).rejects.toThrow();
+    vi.mocked(h.services.preserveAttempt).mockImplementationOnce(async () => {
+      h.app.documents.setUnapplied(a, true);
+      h.app.documents.setUnapplied(a, false);
+      return { durable: true };
+    });
+    await expect(h.app.moveDocument!(expected, 'new.md')).rejects.toThrow();
+    expect(h.app.documents.state(a).phase).toBe('open');
+    expect(h.app.documents.state(a).logicalPath).toBe('plain.md');
+    expect(moveVaultFile).not.toHaveBeenCalled();
+  });
+});
+
+it('rebinds the moved note watch and preserves an unrelated loaded watch', async () => {
+  const moveVaultFile = vi.fn<
+    NonNullable<InventoryFixturePorts['moveVaultFile']>
+  >(async (r) => {
+    const { operationId, vaultId, grantId, sourcePath, destinationPath } = r;
+    const receipt = {
+      operationId,
+      vaultId,
+      grantId,
+      sourcePath,
+      destinationPath,
+    };
+    return r.action === 'acknowledge'
+      ? { ...receipt, status: 'acknowledged' }
+      : { ...receipt, status: 'confirmed', revision: 'moved-disk' };
+  });
+  const watch = vi.fn<NonNullable<InventoryFixturePorts['watch']>>(
+    async (grant) =>
+      grant === '1'.repeat(32) ? 'a'.repeat(32) : 'b'.repeat(32),
+  );
+  const unwatch = vi.fn(async () => {});
+  const h = setup({
+    chooseVault: async () => ({
+      vaultId: 'c'.repeat(32),
+      displayPath: '/display/vault',
+    }),
+    moveVaultFile,
+    watch,
+    unwatch,
+    pollWatch: async () => false,
+    observe: async (_id, revision) => ({ status: 'unchanged', revision }),
+  });
+  await h.app.chooseVault();
+  await h.app.open('component.mdx');
+  await h.app.open('plain.md');
+  const stop = h.app.observeExternal!(() => true);
+  try {
+    await h.app.reconcileExternal!();
+    const id = h.app.snapshot().selectedSessionId!;
+    const expected = {
+      ...h.app.session(id).witness,
+      logicalPath: 'plain.md',
+      diskRevision: 'disk-0',
+    };
+    expect(await h.app.moveDocument!(expected, 'new.md')).toEqual('confirmed');
+    await h.app.reconcileExternal!();
+    expect(unwatch.mock.calls).toEqual([['1'.repeat(32), 'a'.repeat(32)]]);
+    expect(
+      watch.mock.calls.filter(([grant]) => grant === '2'.repeat(32)),
+    ).toHaveLength(1);
+    expect(watch).toHaveBeenCalledWith('1'.repeat(32), 'moved-disk');
+  } finally {
+    stop();
+  }
+});
+
+it('discovers pending moves on vault authorization without blocking an unrelated note when recovery is unavailable', async () => {
+  const moveRecovery = vi.fn<
+    NonNullable<InventoryFixturePorts['moveRecovery']>
+  >(async () => {
+    throw Error('damaged move receipt');
+  });
+  const h = setup({ moveRecovery });
+  await h.app.chooseVault();
+  await tick();
+  expect(moveRecovery).toHaveBeenCalledWith({
+    action: 'list',
+    vaultId: 'vault',
+  });
+  expect(h.app.snapshot().pendingMoves?.status).toBe('unavailable');
+  await h.app.open('component.mdx');
+  const id = h.app.snapshot().selectedSessionId!;
+  const b = h.app.session(id);
+  b.publish({ expected: b.witness, source: 'unrelated remains writable' });
+  await h.workspace.controller.flush(id);
+  expect(h.disk.get('component.mdx')).toBe('unrelated remains writable');
+});
+
+it('retains accepted and late failed input before retrying only exact move release', async () => {
+  let failed = true;
+  const grant = '0123456789abcdef'.repeat(2);
+  const moveVaultFile = vi.fn<
+    NonNullable<InventoryFixturePorts['moveVaultFile']>
+  >(async (r) => {
+    if (r.action === 'move' || failed) {
+      if (r.action === 'retain-and-close') failed = false;
+      throw Error('lost response');
+    }
+    return {
+      status: 'released',
+      grantId: r.grantId,
+      operationId: r.operationId,
+      vaultId: r.vaultId,
+      sourcePath: r.sourcePath,
+      destinationPath: r.destinationPath,
+    };
+  });
+  const h = setup({
+    chooseVault: async () => ({
+      vaultId: 'c'.repeat(32),
+      displayPath: '/display/vault',
+    }),
+    openVaultSources: async (vaultId, paths) => ({
+      vaultId,
+      status: 'acquired',
+      documents: paths.map((logicalPath) => ({
+        id: grant,
+        logicalPath,
+        name: 'plain.md',
+        displayPath: logicalPath,
+        source: '\uFEFFmine\r\n',
+        revision: 'disk-0',
+        durabilityWarning: false,
+      })),
+    }),
+    moveVaultFile,
+  });
+  await h.app.chooseVault();
+  await h.app.open('plain.md');
+  const id = h.app.snapshot().selectedSessionId!,
+    session = h.app.session(id);
+  const expected = {
+    ...session.witness,
+    logicalPath: 'plain.md',
+    diskRevision: 'disk-0',
+  };
+  expect(await h.app.moveDocument!(expected, 'new.md')).toEqual('uncertain');
+  expect(moveVaultFile.mock.calls[0]?.[0].operationId.slice(0, 16)).toBe(
+    grant.slice(0, 16),
+  );
+  h.app.documents.setUnapplied(id, true);
+  await expect(h.app.retainAndCloseMove!(id)).rejects.toThrow();
+  h.app.documents.setUnapplied(id, false);
+  const failedInput = { expected: session.witness, source: '<pending\r\n' };
+  session.retainFailure(failedInput);
+  await expect(h.app.retainAndCloseMove!(id)).rejects.toThrow();
+  expect(h.app.documents.state(id).phase).toBe('move-uncertain');
+  await expect(h.app.inspectDocumentMove!(id)).rejects.toThrow();
+  expect(h.services.preserveAttempt).toHaveBeenCalledWith({
+    sessionId: id,
+    logicalPath: 'plain.md',
+    batch: failedInput,
+  });
+  await h.app.retainAndCloseMove!(id);
+  expect(h.app.snapshot().loadedDocuments).toEqual([]);
+  expect(moveVaultFile.mock.calls.map(([r]) => r.action)).toEqual([
+    'move',
+    'retain-and-close',
+    'retain-and-close',
+  ]);
+  expect(h.ports.close).not.toHaveBeenCalled();
+});
+
+it('keeps a late failed batch after native move release until that exact text is durably rescued', async () => {
+  let complete!: () => void;
+  const waiting = new Promise<void>((r) => {
+    complete = r;
+  });
+  let started!: () => void;
+  const sent = new Promise<void>((r) => {
+    started = r;
+  });
+  const moveVaultFile = vi.fn<
+    NonNullable<InventoryFixturePorts['moveVaultFile']>
+  >(async (r) => {
+    if (r.action !== 'retain-and-close') throw Error('move response lost');
+    started();
+    await waiting;
+    return {
+      status: 'released',
+      operationId: r.operationId,
+      sourcePath: r.sourcePath,
+      destinationPath: r.destinationPath,
+      grantId: r.grantId,
+      vaultId: r.vaultId,
+    };
+  });
+  const h = setup({ moveVaultFile });
+  await h.app.chooseVault();
+  await h.app.open('component.mdx');
+  const b = h.app.snapshot().selectedSessionId!;
+  await h.app.open('plain.md');
+  const a = h.app.snapshot().selectedSessionId!,
+    session = h.app.session(a);
+  await h.app.moveDocument!(
+    { ...session.witness, logicalPath: 'plain.md', diskRevision: 'disk-0' },
+    'new.md',
+  );
+  h.app.select(b);
+  const release = h.app.retainAndCloseMove!(a);
+  await sent;
+  const late = { expected: session.witness, source: '\uFEFF<late\r\n' };
+  session.retainFailure(late);
+  complete();
+  await expect(release).rejects.toThrow();
+  expect(h.app.documents.state(a).retainedFailures).toEqual([late]);
+  vi.mocked(h.services.preserveAttempt).mockResolvedValueOnce({
+    durable: false,
+  });
+  await expect(h.app.retainAndCloseMove!(a)).rejects.toThrow();
+  expect(h.app.snapshot().loadedDocuments).toHaveLength(2);
+  await h.app.retainAndCloseMove!(a);
+  expect(h.app.snapshot().selectedSessionId).toBe(b);
+  expect(h.app.snapshot().loadedDocuments.map((d) => d.sessionId)).toEqual([b]);
+  expect(h.services.preserveAttempt).toHaveBeenCalledWith({
+    sessionId: a,
+    logicalPath: 'plain.md',
+    batch: late,
+  });
+  expect(moveVaultFile.mock.calls.map(([r]) => r.action)).toEqual([
+    'move',
+    'retain-and-close',
+  ]);
 });

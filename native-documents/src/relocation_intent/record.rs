@@ -44,6 +44,10 @@ pub struct MoveIntent {
     pub source: MoveEndpoint,
     pub destination: MoveEndpoint,
     pub expected: ExpectedFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) grant_binding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source_generation: Option<DirectoryId>,
 }
 
 impl MoveIntent {
@@ -98,6 +102,8 @@ impl MoveIntent {
                 logical_path: destination.into(),
                 parent: directory_subject::observe(target.parent_descriptor())?,
             },
+            grant_binding: None,
+            source_generation: None,
             expected: ExpectedFile {
                 identity: file_identity(&observed.metadata),
                 contents: SourceIdentity::of(&actual),
@@ -122,6 +128,12 @@ impl MoveIntent {
             || self.source.parent.file.device != self.destination.parent.file.device
             || self.expected.identity.device != self.source.parent.file.device
             || self.expected.mode & !0o7777 != 0
+            || self.grant_binding.as_ref().is_some_and(|binding| {
+                binding.len() != 64
+                    || !binding
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
             || !self.expected.contents.valid()
         {
             return Err(IntentError::Rejected("Invalid relocation intent"));
@@ -201,4 +213,123 @@ pub(super) fn decode(
         ));
     }
     Ok(envelope.bound.intent)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ActiveCustody {
+    directory: DirectoryId,
+    entry: DirectoryId,
+    intent: MoveIntent,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ActiveEnvelope {
+    version: u8,
+    custody: ActiveCustody,
+    checksum: String,
+}
+fn active_bytes(custody: ActiveCustody) -> Result<Vec<u8>, IntentError> {
+    let encoded = serde_json::to_vec(&custody).map_err(|_| IntentError::Incomplete)?;
+    let checksum =
+        super::coordination::hash(&[b"programmable-notes-active-file-move-v1", &encoded]);
+    let bytes = serde_json::to_vec(&ActiveEnvelope {
+        version: 1,
+        custody,
+        checksum,
+    })
+    .map_err(|_| IntentError::Incomplete)?;
+    if bytes.len() > MAX_RECORD_BYTES {
+        return Err(IntentError::Rejected("File move record exceeds capacity"));
+    }
+    Ok(bytes)
+}
+pub(super) fn encode_active(
+    intent: &MoveIntent,
+    directory: &std::fs::File,
+    entry: &std::fs::File,
+) -> Result<Vec<u8>, IntentError> {
+    let directory = directory_subject::observe_move(directory)?;
+    let entry = directory_subject::regular(entry, &directory)?;
+    active_bytes(ActiveCustody {
+        directory,
+        entry,
+        intent: intent.clone(),
+    })
+}
+pub(super) fn decode_active(
+    bytes: &[u8],
+    id: &str,
+    directory: &std::fs::File,
+    entry: &std::fs::File,
+) -> Result<MoveIntent, IntentError> {
+    let Ok(envelope) = serde_json::from_slice::<ActiveEnvelope>(bytes) else {
+        // Legacy records retain their original exact dev/inode custody rules.
+        return decode(
+            bytes,
+            id,
+            file_identity(&directory.metadata()?),
+            file_identity(&entry.metadata()?),
+        );
+    };
+    let directory = directory_subject::observe_move(directory)?;
+    let entry = directory_subject::regular(entry, &directory)?;
+    verify_active(bytes, id, envelope, &directory, &entry)
+}
+fn verify_active(
+    bytes: &[u8],
+    id: &str,
+    envelope: ActiveEnvelope,
+    directory: &DirectoryId,
+    entry: &DirectoryId,
+) -> Result<MoveIntent, IntentError> {
+    let custody = envelope.custody;
+    custody.intent.validate()?;
+    if envelope.version != 1
+        || custody.intent.operation_id != id
+        || !directory.persistent_volume()
+        || !entry.persistent_volume()
+        || !custody.directory.same_subject(directory)
+        || !custody.entry.same_subject(entry)
+    {
+        return Err(IntentError::Rejected(
+            "Persistent file move custody changed",
+        ));
+    }
+    let intent = custody.intent.clone();
+    if active_bytes(custody)? != bytes {
+        return Err(IntentError::Rejected("File move record checksum changed"));
+    }
+    Ok(intent)
+}
+
+#[cfg(test)]
+pub(super) fn check_custody_controls(
+    dir: &std::fs::File,
+    file: &std::fs::File,
+    intent: &MoveIntent,
+) {
+    let bytes = encode_active(intent, dir, file).unwrap();
+    let mut parent = directory_subject::observe_move(dir).unwrap();
+    let mut entry = directory_subject::regular(file, &parent).unwrap();
+    let check = |parent: &DirectoryId, entry: &DirectoryId| {
+        verify_active(
+            &bytes,
+            &intent.operation_id,
+            serde_json::from_slice(&bytes).unwrap(),
+            parent,
+            entry,
+        )
+    };
+    parent.file.device ^= 1;
+    entry.file.device ^= 1;
+    assert_eq!(check(&parent, &entry).unwrap(), *intent);
+    let mut generation = entry.clone();
+    generation.handle[0] ^= 1;
+    assert!(check(&parent, &generation).is_err());
+    let mut value = serde_json::to_value(&parent).unwrap();
+    let byte = value["volume"]["Uuid"][0].as_u64().unwrap() ^ 1;
+    value["volume"]["Uuid"][0] = serde_json::json!(byte);
+    let different: DirectoryId = serde_json::from_value(value).unwrap();
+    assert!(check(&different, &entry).is_err());
 }

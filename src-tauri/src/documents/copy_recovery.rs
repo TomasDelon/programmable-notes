@@ -55,7 +55,7 @@ pub(super) fn current<T>(
         .as_ref()
         .is_some_and(|session| Arc::ptr_eq(session, captured))
     {
-        return Err("Conflict copy vault was replaced".into());
+        return Err("The authorized vault was replaced".into());
     }
     work()
 }

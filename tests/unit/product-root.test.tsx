@@ -186,6 +186,57 @@ function expectNavigationClosed() {
   ).toBeNull();
 }
 
+it('waits for pending writing before capturing the move dialog disk baseline', async () => {
+  let settle!: (result: { revision: string; durable: boolean }) => void;
+  const h = fixture({
+    save: () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  });
+  const move = vi.fn(async () => 'confirmed' as const);
+  h.application.moveDocument = move;
+  const source = await chooseAndOpen();
+  fireEvent.click(screen.getByRole('button', { name: 'Open right panel' }));
+  const moveButton = screen.getByRole('button', {
+    name: 'Move or rename document',
+  });
+  expect(moveButton).toBeEnabled();
+  const editor = EditorView.findFromDOM(source)!;
+  act(() =>
+    editor.dispatch({
+      changes: { from: editor.state.doc.length, insert: 'Pending.' },
+      userEvent: 'input.type',
+    }),
+  );
+  await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+  expect(moveButton).toBeDisabled();
+  fireEvent.click(moveButton);
+  expect(
+    screen.queryByRole('dialog', { name: 'Move or rename document' }),
+  ).toBeNull();
+  await act(async () =>
+    settle({ revision: 'own-save-complete', durable: true }),
+  );
+  await waitFor(() => expect(moveButton).toBeEnabled());
+  fireEvent.click(moveButton);
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Destination filename' }),
+    { target: { value: 'renamed.md' } },
+  );
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Move document' }));
+  await waitFor(() =>
+    expect(move).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diskRevision: 'own-save-complete',
+        source: original + 'Pending.',
+      }),
+      'renamed.md',
+    ),
+  );
+});
+
 it.each(['ctrlKey', 'metaKey'] as const)(
   'uses the advertised %s backslash toggle without replacing Source or its history',
   async (modifier) => {

@@ -126,6 +126,11 @@ mod linux;
 mod relocation;
 #[cfg(target_os = "linux")]
 pub mod relocation_intent;
+#[cfg(target_os = "linux")]
+pub use relocation_intent::{
+    acknowledge_pending_vault_file_move, configure_file_moves, inspect_pending_vault_file_move,
+    pending_vault_file_moves, FileMoveOutcome, PendingFileMove,
+};
 #[cfg(all(test, target_os = "linux"))]
 mod relocation_tests;
 #[cfg(target_os = "linux")]
@@ -151,6 +156,7 @@ pub fn new_vault_session_token() -> Result<String, Error> {
 }
 #[cfg(target_os = "linux")]
 struct Grant {
+    move_watermark: String,
     vault_origin: Option<std::sync::Arc<()>>,
     file: AuthorizedFile,
     revision: String,
@@ -173,6 +179,10 @@ impl PendingSave {
 pub struct Store {
     #[cfg(target_os = "linux")]
     grants: HashMap<String, Grant>,
+    #[cfg(target_os = "linux")]
+    move_deliveries: HashMap<String, relocation_intent::LiveDelivery>,
+    #[cfg(target_os = "linux")]
+    move_leases: HashMap<String, relocation_intent::LiveMoveLease>,
 }
 #[cfg(target_os = "linux")]
 impl Store {
@@ -282,6 +292,7 @@ impl Store {
             grants.push((
                 id,
                 Grant {
+                    move_watermark: String::new(),
                     vault_origin: vault.map(|v| v.origin.clone()),
                     size: d.source.len(),
                     logical_path: d.logical_path.clone(),
@@ -392,6 +403,7 @@ impl Store {
         self.grants.insert(
             id,
             Grant {
+                move_watermark: String::new(),
                 vault_origin: vault_path.map(|(vault, _)| vault.origin.clone()),
                 file,
                 revision,
@@ -419,7 +431,11 @@ impl Store {
         }
         let permits = relocation::permit_file(&grant.file)?;
         let (snapshot, source) = grant.file.reread()?;
-        permits.check(grant.file.endpoint()?, Some(&snapshot.metadata))?;
+        permits.check(
+            grant.file.parent_descriptor(),
+            grant.file.endpoint()?,
+            Some(&snapshot.metadata),
+        )?;
         self.capacity(0, source.len(), grant.size)?;
         let next = random_id()?;
         let grant = self.grants.get_mut(id).unwrap();
@@ -445,6 +461,8 @@ impl Store {
         })
     }
     pub fn close(&mut self, id: &str) -> Result<(), Error> {
+        self.move_deliveries.remove(id);
+        self.move_leases.remove(id);
         self.grants
             .remove(id)
             .map(|_| ())
@@ -565,7 +583,11 @@ impl Store {
                 .snapshot
         };
         let (snapshot, source) = grant.file.observe()?;
-        permits.check(grant.file.endpoint()?, Some(&snapshot.metadata))?;
+        permits.check(
+            grant.file.parent_descriptor(),
+            grant.file.endpoint()?,
+            Some(&snapshot.metadata),
+        )?;
         if expected.matches(&snapshot) {
             return Ok(Observation::Unchanged {
                 revision: revision.into(),

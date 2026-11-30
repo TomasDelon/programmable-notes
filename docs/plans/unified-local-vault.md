@@ -13,12 +13,14 @@ Review changes and Save my version as a copy use the canonical session and an ed
 The installed subject and subsequent source work are tracked separately in
 [implementation status](../IMPLEMENTATION_STATUS.md). The conflict-copy journal,
 move reservations and private relocation evidence, reference preview and inactive
-update reconciliation have focused source checks. Safe replacement, move
-publication across processes, reference updates on disk and recoverable Trash
-remain open. The fixed guest preflight and installed input and distribution
-gates still apply.
+update reconciliation have focused source checks. Single-file move publication and recovery now have source and extracted-image
+checks in the [30 November packet](../security-evidence/2026-11-30-file-moves/README.md).
+Safe replacement, directory moves, reference updates on disk and recoverable
+Trash remain open. The owner's later instruction supersedes guest/VM functional
+testing with the existing Linux computer and disposable data; no VM is to be
+created. Installed acceptance and distribution gates still apply.
 
-## Current work — inactive retained-publication preparation
+## Earlier packet — inactive retained-publication preparation
 
 The native preparation library retains exact base/local copies and a closed,
 checksum-bound intent through an already authorized private directory descriptor.

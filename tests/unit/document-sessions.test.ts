@@ -697,3 +697,37 @@ describe('accepted document sessions', () => {
     expect(controller.state('a').autosave.status).toBe('saved');
   });
 });
+
+describe('single document move admission', () => {
+  it('drains only A and rebinds its disk revision without changing editor history or pausing B', async () => {
+    const slow = deferred<WriteReceipt>();
+    const writer = vi.fn((input: DocumentWrite) =>
+      input.documentId === 'a' && input.expectedDiskRevision === 'disk-0'
+        ? slow.promise
+        : saved(),
+    );
+    const controller = new DocumentSessions(writer, async () => {});
+    const a = controller.attach(baseline('a')),
+      b = controller.attach(baseline('b'));
+    const exact = publish(a, '\uFEFFedited\r\n');
+    const move = controller.beginMove(exact, 'notes/new.mdx', 'a'.repeat(32));
+    expect(controller.state('a').phase).toBe('moving');
+    expect(() => publish(a, 'blocked')).toThrow();
+    publish(b, 'unrelated');
+    await controller.flush('b');
+    const drained = move.drain();
+    slow.resolve({ diskRevision: 'saved-a', durable: true });
+    expect(await drained).toBe('saved-a');
+    move.adopt('moved-a');
+    move.finish();
+    expect(controller.state('a').logicalPath).toBe('notes/new.mdx');
+    expect(a.witness).toEqual(exact);
+    publish(a, 'next edit');
+    await controller.flush('a');
+    expect(writer).toHaveBeenLastCalledWith({
+      documentId: 'a',
+      expectedDiskRevision: 'moved-a',
+      source: 'next edit',
+    });
+  });
+});

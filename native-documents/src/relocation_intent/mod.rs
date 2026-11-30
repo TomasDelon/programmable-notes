@@ -1,6 +1,14 @@
 //! Inactive relocation intent storage. Opening a journal requires an authorized
 //! private directory with durable ancestors. Arming writes journal metadata only.
+mod coordination;
+mod file_move;
 mod inspection;
+pub(crate) use coordination::{read_permit, DurablePermits};
+pub use file_move::{
+    acknowledge_pending_vault_file_move, configure_file_moves, inspect_pending_vault_file_move,
+    pending_vault_file_moves, FileMoveOutcome, PendingFileMove,
+};
+pub(crate) use file_move::{LiveDelivery, LiveMoveLease, RecoveryDelivery};
 mod record;
 #[cfg(test)]
 mod tests;
@@ -203,6 +211,15 @@ impl RelocationIntents {
     }
 
     fn read_record(&self, name: &str, id: &str) -> Result<MoveIntent, IntentError> {
+        let (bytes, reader) = self.read_private_record(name)?;
+        record::decode(
+            &bytes,
+            id,
+            file_identity(&self.directory.metadata()?),
+            file_identity(&reader.metadata()?),
+        )
+    }
+    fn read_private_record(&self, name: &str) -> Result<(Vec<u8>, File), IntentError> {
         let pinned = at(&self.directory, name, libc::O_PATH, 0)?;
         let before = pinned.metadata()?;
         private_file(&before, MAX_RECORD_BYTES)?;
@@ -221,12 +238,7 @@ impl RelocationIntents {
             return Err(IntentError::Rejected("Relocation record changed"));
         }
         named_matches(&self.directory, name, &pinned)?;
-        record::decode(
-            &bytes,
-            id,
-            file_identity(&self.directory.metadata()?),
-            file_identity(&before),
-        )
+        Ok((bytes, reader))
     }
 
     fn scan(&self) -> Result<(Vec<Slot>, Metadata), IntentError> {

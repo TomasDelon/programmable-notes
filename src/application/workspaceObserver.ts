@@ -21,6 +21,7 @@ export function createWorkspaceObserver(
     ReturnType<typeof createDocumentObserver>
   >();
   const pending = new Set<Promise<void>>();
+  const retiringSessions = new Map<string, Promise<void>>();
   let stopped = false;
   let cleanupError: unknown;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,7 +49,11 @@ export function createWorkspaceObserver(
       }
     }
     for (const id of ids) {
-      if (!documents.has(id) && workspace.controller.state(id).phase === 'open')
+      if (
+        !documents.has(id) &&
+        !retiringSessions.has(id) &&
+        workspace.controller.state(id).phase === 'open'
+      )
         documents.set(
           id,
           createDocumentObserver(
@@ -97,7 +102,7 @@ export function createWorkspaceObserver(
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
       const owners = [...documents.values()];
-      const jobs = [...pending];
+      const jobs = [...pending, ...retiringSessions.values()];
       // Normal close drains a current authoritative read before retiring its owner.
       // Surface teardown cancels immediately and retains unknown disk state instead.
       const drains = cancel ? owners.map((document) => document.stop()) : [];
@@ -119,6 +124,20 @@ export function createWorkspaceObserver(
     return stopFlight;
   }
   return Object.freeze({
+    retireSession(id: string): Promise<void> {
+      const current = retiringSessions.get(id);
+      if (current) return current;
+      const document = documents.get(id);
+      if (!document) return Promise.resolve();
+      documents.delete(id);
+      const job = document.stop().then(() => {
+        retiringSessions.delete(id);
+      });
+      // A failed unwatch blocks another handoff of this exact grant. Other
+      // grants retain their watches. Aggregate shutdown must join this job.
+      retiringSessions.set(id, job);
+      return job;
+    },
     reconcile: () => run(true),
     quiesce: () => finish(false),
     stop: () => finish(true),

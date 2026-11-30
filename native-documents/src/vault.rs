@@ -499,6 +499,8 @@ pub struct Vault {
     // Original selection spelling is a label only; it may become stale after a rename.
     display_root: PathBuf,
     pub(super) copy_refused_through: std::sync::atomic::AtomicU64,
+    pub(super) move_inspection:
+        std::sync::Mutex<Option<crate::relocation_intent::RecoveryDelivery>>,
     pub(super) copy_receipt: std::sync::Mutex<Option<super::copy_journal::Delivered>>,
     pub(super) copy_attempt: std::sync::Mutex<Option<super::vault_copy::Attempt>>,
 }
@@ -511,6 +513,7 @@ impl Vault {
             display_root: root.to_path_buf(),
             copy_refused_through: Default::default(),
             copy_receipt: Default::default(),
+            move_inspection: Default::default(),
             copy_attempt: Default::default(),
         })
     }
@@ -549,8 +552,11 @@ impl Vault {
         let name = CString::new(name.as_bytes())
             .map_err(|_| Error::Rejected("Invalid folder entry name"))?;
         let metadata = directory.metadata()?;
-        let _permit =
-            crate::relocation::permit_endpoint((metadata.dev(), metadata.ino(), &name), None)?;
+        let _permit = crate::relocation::permit_endpoint(
+            &directory,
+            (metadata.dev(), metadata.ino(), &name),
+            None,
+        )?;
         // SAFETY: live captured directory descriptor and validated NUL-terminated
         // basename. mkdirat atomically refuses every existing destination kind.
         let result = unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o700) };

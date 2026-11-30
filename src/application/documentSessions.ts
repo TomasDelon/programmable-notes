@@ -50,7 +50,14 @@ export interface RetainedObservation {
 export interface DocumentSessionState {
   readonly witness: SourceWitness;
   readonly logicalPath: string;
-  readonly phase: 'open' | 'closing' | 'close-uncertain';
+  readonly phase:
+    'open' | 'closing' | 'close-uncertain' | 'moving' | 'move-uncertain';
+  readonly move?: {
+    readonly sourcePath: string;
+    readonly destinationPath: string;
+    readonly operationId: string;
+    readonly releasePending?: boolean;
+  };
   readonly autosave: AutosaveState;
   readonly unapplied: boolean;
   readonly retainedFailures: readonly SourceBatch[];
@@ -98,6 +105,10 @@ interface Entry {
   retainedFailures: SourceBatch[];
   closeError: unknown;
   observation?: object;
+  move?: {
+    placement: NonNullable<DocumentSessionState['move']>;
+    changes: number;
+  };
   externalCheckpoint?: SourceWitness;
   externalObservation?: RetainedObservation;
   externalPause?: PersistenceReservation;
@@ -230,7 +241,7 @@ export class DocumentSessions {
         )
           throw Error('Retained attempt does not belong to an active session.');
         entry.retainedFailures.push(copyBatch(batch));
-        this.invalidateAggregate(entry);
+        this.invalidateAdmission(entry);
         this.notify(entry);
       },
     };
@@ -242,6 +253,7 @@ export class DocumentSessions {
       witness: { ...entry.witness },
       logicalPath: entry.logicalPath,
       phase: entry.phase,
+      ...(entry.move ? { move: { ...entry.move.placement } } : {}),
       autosave: this.autosave.state(documentId),
       unapplied: entry.unapplied,
       retainedFailures: entry.retainedFailures.map(copyBatch),
@@ -420,7 +432,7 @@ export class DocumentSessions {
     const entry = this.get(documentId);
     if (entry.unapplied === pending) return;
     entry.unapplied = pending;
-    this.invalidateAggregate(entry);
+    this.invalidateAdmission(entry);
     this.notify(entry);
   }
 
@@ -455,6 +467,143 @@ export class DocumentSessions {
     if (index < 0) throw Error('Retained attempt is no longer present.');
     entry.retainedFailures.splice(index, 1);
     this.notify(entry);
+  }
+
+  beginMove(
+    expected: SourceWitness,
+    destinationPath: string,
+    operationId: string,
+  ) {
+    const id = expected.sessionId;
+    const entry = this.get(id);
+    if (
+      this.aggregateClose ||
+      entry.phase !== 'open' ||
+      !this.current(entry, expected) ||
+      !destinationPath ||
+      destinationPath === entry.logicalPath ||
+      !/^[0-9a-f]{32}$/.test(operationId)
+    ) {
+      throw Error('The move no longer addresses this version of the note.');
+    }
+    this.requireApplied(entry);
+    const witness = { ...entry.witness };
+    const move: NonNullable<Entry['move']> = {
+      placement: {
+        sourcePath: entry.logicalPath,
+        destinationPath,
+        operationId,
+      },
+      changes: 0,
+    };
+    entry.move = move;
+    entry.phase = 'moving';
+    this.notify(entry);
+    let persistence: PersistenceReservation | undefined;
+    let diskRevision: string | undefined;
+    const held = () => {
+      if (entry.move !== move || !this.current(entry, witness))
+        throw Error('Move admission is no longer current.');
+    };
+    const applied = () => {
+      held();
+      if (move.changes !== 0 || entry.phase !== 'moving')
+        throw Error('Draft or move admission changed.');
+      this.requireApplied(entry);
+    };
+    const release = () => {
+      persistence?.release();
+      entry.move = undefined;
+      entry.phase = 'open';
+      this.notify(entry);
+    };
+    return {
+      drain: async () => {
+        applied();
+        await this.autosave.flush(id);
+        applied();
+        if (persistence) throw Error('Move autosave already drained.');
+        const current = this.autosave.state(id);
+        if (
+          current.status !== 'saved' ||
+          !current.durable ||
+          current.diskBaseline.source !== witness.source
+        )
+          throw Error('Move requires the durably saved original source.');
+        persistence = this.autosave.reserve(id);
+        diskRevision = current.diskRevision;
+        return diskRevision;
+      },
+      assertReady: () => {
+        applied();
+        if (!persistence || !diskRevision)
+          throw Error('Move is waiting for durable autosave.');
+      },
+      adopt: (revision: string) => {
+        held();
+        if (
+          !persistence ||
+          !diskRevision ||
+          !revision ||
+          revision === diskRevision
+        )
+          throw Error('Move has no fresh disk revision.');
+        const snapshot = {
+          documentId: id,
+          editorRevision: witness.editorRevision,
+          source: witness.source,
+        };
+        persistence.reconcile({ ...snapshot, diskRevision }, snapshot, {
+          revision,
+          source: witness.source,
+        });
+        entry.logicalPath = destinationPath;
+        this.notify(entry);
+      },
+      captureRelease: () => {
+        const changes = move.changes;
+        const assertCurrent = () => {
+          held();
+          if (
+            entry.phase !== 'move-uncertain' ||
+            entry.unapplied ||
+            !persistence ||
+            move.changes !== changes
+          )
+            throw Error(
+              'Finish current input and retain every version before closing this move.',
+            );
+        };
+        assertCurrent();
+        const batches = [
+          copyBatch({ expected: witness, source: witness.source }),
+          ...entry.retainedFailures.map(copyBatch),
+        ];
+        return {
+          batches,
+          assertCurrent,
+          markRequested: () => {
+            assertCurrent();
+            move.placement = { ...move.placement, releasePending: true };
+            this.notify(entry);
+          },
+          retire: () => {
+            assertCurrent();
+            persistence!.release();
+            this.retire(entry);
+          },
+        };
+      },
+      finish: () => {
+        held();
+        release();
+      },
+      uncertain: () => {
+        held();
+        entry.phase = 'move-uncertain';
+        this.notify(entry);
+      },
+    };
   }
 
   beginAggregateClose(): AggregateCloseAdmission {
@@ -560,18 +709,23 @@ export class DocumentSessions {
       // A failed editor publication can arrive while the native close awaits.
       // Retain it and report uncertainty rather than releasing its only owner.
       this.requireApplied(entry);
-      this.autosave.release(documentId);
-      entry.unsubscribeAutosave();
-      entry.listeners.clear();
-      entry.pendingListeners.clear();
-      this.entries.delete(documentId);
-      this.retired.add(documentId);
+      this.retire(entry);
     } catch (error) {
       entry.phase = admitted ? 'close-uncertain' : 'open';
       entry.closeError = error;
       this.notify(entry);
       throw error;
     }
+  }
+
+  private retire(entry: Entry) {
+    const documentId = entry.witness.sessionId;
+    this.autosave.release(documentId);
+    entry.unsubscribeAutosave();
+    entry.listeners.clear();
+    entry.pendingListeners.clear();
+    this.entries.delete(documentId);
+    this.retired.add(documentId);
   }
 
   private requireApplied(entry: Entry) {
@@ -586,7 +740,8 @@ export class DocumentSessions {
       );
   }
 
-  private invalidateAggregate(entry: Entry) {
+  private invalidateAdmission(entry: Entry) {
+    if (entry.move) entry.move.changes++;
     if (
       this.aggregateClose?.captured.some((captured) => captured.entry === entry)
     )

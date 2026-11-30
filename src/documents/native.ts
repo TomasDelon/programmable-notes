@@ -1,3 +1,5 @@
+import type { MoveRecoveryInput } from './moveRecovery';
+import type { VaultMoveRequest } from './vaultMove';
 import type { CopyRecoveryInput } from './conflictCopyRecovery';
 import type { ConflictCopyRequest } from './conflictCopy';
 import type { DesktopContextInput } from './context';
@@ -82,6 +84,10 @@ export interface DirectoryCreationResult {
   observed: boolean;
 }
 export const nativeDocuments = {
+  moveRecovery: (input: MoveRecoveryInput) =>
+    invoke<unknown>('move_vault_file', { input }),
+  moveVaultFile: (input: VaultMoveRequest) =>
+    invoke<unknown>('move_vault_file', { input }),
   contextRead: () => invoke<unknown>('desktop_context_read'),
   contextWrite: (input: DesktopContextInput) =>
     invoke<unknown>('desktop_context_write', { input }),

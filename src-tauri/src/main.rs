@@ -11,6 +11,8 @@ mod preview_permissions;
 #[cfg(target_os = "linux")]
 mod renderer_failure;
 mod updates;
+#[cfg(target_os = "linux")]
+use documents::file_moves::move_vault_file;
 use documents::{
     choose_vault, close_document, confirm_discard, create_vault_directory, create_vault_source,
     desktop_context_read, desktop_context_write, editor_close_state, enable_editor_close_guard,
@@ -156,6 +158,7 @@ fn main() {
             open_vault_sources,
             create_vault_source,
             create_vault_directory,
+            move_vault_file,
             save_document,
             save_document_as,
             reopen_document,
@@ -182,6 +185,10 @@ fn main() {
     }
     let app = builder
         .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            if !child {
+                native_documents::configure_file_moves(&app.path().app_data_dir()?)?;
+            }
             let label = if child { "preview" } else { "editor" };
             let url = WebviewUrl::App(
                 if child || editor_probe {

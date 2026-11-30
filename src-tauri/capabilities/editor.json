@@ -18,6 +18,7 @@
     "allow-open-vault-sources",
     "allow-create-vault-source",
     "allow-create-vault-directory",
+    "allow-move-vault-file",
     "allow-save-document",
     "allow-save-document-as",
     "allow-reopen-document",

@@ -158,6 +158,7 @@ try {
       { input: { action: 'start', vaultId: 'forged-vault' } },
     ],
     ['open_vault_sources', { vaultId: 'forged-vault', paths: ['note.mdx'] }],
+    ['move_vault_file', { input: { action: 'list', vaultId: 'forged-vault' } }],
     [
       'create_vault_source',
       {
@@ -290,6 +291,7 @@ try {
     'vault_inventory',
     'open_vault_sources',
     'create_vault_source',
+    'move_vault_file',
     'save_document',
     'save_document_as',
     'reopen_document',
@@ -301,21 +303,23 @@ try {
     denied(
       await invoke(
         command,
-        command === 'vault_inventory'
-          ? { input: { action: 'start', vaultId: 'forged-vault' } }
-          : {
-              html: counter,
-              action: 'restore',
-              id: 'forged',
-              vaultId: 'forged-vault',
-              paths: ['../outside.mdx'],
-              path: '../outside.mdx',
-              revision: 'forged',
-              source: 'malicious overwrite',
-              name: 'note.mdx',
-              dirty: false,
-              busy: false,
-            },
+        command === 'move_vault_file'
+          ? { input: { action: 'list', vaultId: 'forged-vault' } }
+          : command === 'vault_inventory'
+            ? { input: { action: 'start', vaultId: 'forged-vault' } }
+            : {
+                html: counter,
+                action: 'restore',
+                id: 'forged',
+                vaultId: 'forged-vault',
+                paths: ['../outside.mdx'],
+                path: '../outside.mdx',
+                revision: 'forged',
+                source: 'malicious overwrite',
+                name: 'note.mdx',
+                dirty: false,
+                busy: false,
+              },
       ),
     );
   await verifyPreviewContextCommands(invoke);

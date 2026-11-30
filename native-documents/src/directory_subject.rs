@@ -19,14 +19,86 @@ enum Volume {
     Mounted { boot: String, mount: u64 },
 }
 
-pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
+impl DirectoryId {
+    pub(crate) fn uuid(&self) -> Option<&[u8]> {
+        match &self.volume {
+            Volume::Uuid(uuid) => Some(uuid),
+            _ => None,
+        }
+    }
+    pub(crate) fn export_kind(&self) -> i32 {
+        self.kind
+    }
+    pub(crate) fn same_subject(&self, other: &Self) -> bool {
+        self == other
+            || (self.uuid().is_some()
+                && self.volume == other.volume
+                && self.kind == other.kind
+                && self.handle == other.handle
+                && self.file.inode == other.file.inode)
+    }
+    pub(crate) fn persistent_volume(&self) -> bool {
+        matches!(self.volume, Volume::Uuid(_))
+    }
+}
+
+/// Native UUID retrieval for kernels without the generic FS_IOC_GETFSUUID.
+fn native_uuid(
+    filesystem: libc::__fsword_t,
+    read_ioctl: impl FnOnce(libc::Ioctl, &mut [u8]) -> bool,
+) -> Option<Vec<u8>> {
+    let uuid = match filesystem {
+        libc::EXT4_SUPER_MAGIC => {
+            // linux/ext4.h encodes the size of the two-u32 fsuuid header.
+            // Its flexible array must also have room for the returned 16 bytes.
+            let mut buffer = [0u8; 24];
+            buffer[..4].copy_from_slice(&16u32.to_ne_bytes());
+            if !read_ioctl(libc::_IOR::<[u32; 2]>(b'f' as u32, 44), &mut buffer)
+                || buffer[..4] != 16u32.to_ne_bytes()
+                || buffer[4..8] != [0; 4]
+            {
+                return None;
+            }
+            buffer[8..].to_vec()
+        }
+        libc::BTRFS_SUPER_MAGIC => {
+            // linux/btrfs.h places the fsid immediately after two u64s.
+            let mut buffer = [0u8; 1024];
+            if !read_ioctl(libc::_IOR::<[u64; 128]>(0x94, 31), &mut buffer) {
+                return None;
+            }
+            buffer[16..32].to_vec()
+        }
+        _ => return None,
+    };
+    uuid.iter().any(|b| *b != 0).then_some(uuid)
+}
+
+pub(crate) fn observe_move(dir: &File) -> std::io::Result<DirectoryId> {
+    let mut id = observe(dir)?;
+    if !id.persistent_volume() {
+        let fd = dir.as_raw_fd();
+        let mut stat = std::mem::MaybeUninit::uninit();
+        if unsafe { libc::fstatfs(fd, stat.as_mut_ptr()) } == 0 {
+            let filesystem = unsafe { stat.assume_init() }.f_type;
+            if let Some(uuid) = native_uuid(filesystem, |request, buffer| unsafe {
+                libc::ioctl(fd, request, buffer.as_mut_ptr()) == 0
+            }) {
+                id.volume = Volume::Uuid(uuid);
+            }
+        }
+    }
+    Ok(id)
+}
+
+fn export(file: &File, regular: bool) -> std::io::Result<(i32, Vec<u8>)> {
     #[repr(C)]
     struct Export {
         size: u32,
         kind: i32,
         data: [u8; 128],
     }
-    let fd = dir.as_raw_fd();
+    let fd = file.as_raw_fd();
     let mut h = Export {
         size: 128,
         kind: 0,
@@ -37,10 +109,10 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
     let ok = unsafe {
         libc::name_to_handle_at(
             fd,
-            c".".as_ptr(),
+            if regular { c"".as_ptr() } else { c".".as_ptr() },
             (&mut h as *mut Export).cast(),
             &mut mount,
-            0,
+            if regular { libc::AT_EMPTY_PATH } else { 0 },
         )
     };
     if ok < 0 || h.size == 0 || h.size > 128 {
@@ -49,6 +121,31 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
             "Stable directory identity is unavailable",
         ));
     }
+    Ok((h.kind, h.data[..h.size as usize].to_vec()))
+}
+
+pub(crate) fn regular(file: &File, parent: &DirectoryId) -> std::io::Result<DirectoryId> {
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || file_identity(&metadata).device != parent.file.device
+        || !parent.persistent_volume()
+    {
+        return Err(std::io::Error::other(
+            "Persistent regular-file custody is unavailable",
+        ));
+    }
+    let (kind, handle) = export(file, true)?;
+    Ok(DirectoryId {
+        file: file_identity(&metadata),
+        volume: parent.volume.clone(),
+        kind,
+        handle,
+    })
+}
+
+pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
+    let (kind, handle) = export(dir, false)?;
+    let fd = dir.as_raw_fd();
     let mut uuid = [0u8; 17]; // struct fsuuid2 { u8 len; u8 uuid[16]; }
     let rc = unsafe { libc::ioctl(fd, libc::_IOR::<[u8; 17]>(0x15, 0), uuid.as_mut_ptr()) };
     let volume = if rc == 0
@@ -95,8 +192,59 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
     };
     Ok(DirectoryId {
         file: file_identity(&dir.metadata()?),
-        kind: h.kind,
-        handle: h.data[..h.size as usize].into(),
+        kind,
+        handle,
         volume,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_uuid;
+
+    #[test]
+    fn file_move_native_uuid_checks_filesystem_request_and_output() {
+        let uuid = [0x81; 16];
+        assert_eq!(
+            native_uuid(libc::EXT4_SUPER_MAGIC, |request, buffer| {
+                assert_eq!(request, libc::_IOR::<[u32; 2]>(0x66, 44));
+                assert_eq!(buffer.len(), 24);
+                assert_eq!(buffer[..4], 16u32.to_ne_bytes());
+                assert!(buffer[4..].iter().all(|b| *b == 0));
+                buffer[8..].copy_from_slice(&uuid);
+                true
+            }),
+            Some(uuid.to_vec())
+        );
+        assert_eq!(
+            native_uuid(libc::BTRFS_SUPER_MAGIC, |request, buffer| {
+                assert_eq!(request, libc::_IOR::<[u64; 128]>(0x94, 31));
+                assert_eq!(buffer.len(), 1024);
+                assert!(buffer.iter().all(|b| *b == 0));
+                buffer[16..32].copy_from_slice(&uuid);
+                true
+            }),
+            Some(uuid.to_vec())
+        );
+        assert!(native_uuid(libc::TMPFS_MAGIC, |_, _| panic!(
+            "unknown filesystem invoked native ioctl"
+        ))
+        .is_none());
+        for (len, flags, success, payload) in [
+            (0u32, 0u32, true, 1),
+            (15, 0, true, 1),
+            (17, 0, true, 1),
+            (16, 1, true, 1),
+            (16, 0, false, 1),
+            (16, 0, true, 0),
+        ] {
+            assert!(native_uuid(libc::EXT4_SUPER_MAGIC, |_, buffer| {
+                buffer[..4].copy_from_slice(&len.to_ne_bytes());
+                buffer[4..8].copy_from_slice(&flags.to_ne_bytes());
+                buffer[8..].fill(payload);
+                success
+            })
+            .is_none());
+        }
+    }
 }

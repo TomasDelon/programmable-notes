@@ -411,3 +411,324 @@ fn relocation_intent_restart_refuses_recycled_root_and_both_parent_generations()
         }
     }
 }
+
+thread_local! { static EXIT_AFTER_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+thread_local! { static INTERLEAVE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) }; }
+pub(super) fn before_file_rename() {
+    if let Some(action) = INTERLEAVE.take() {
+        action();
+    }
+}
+pub(super) fn after_file_rename() {
+    if EXIT_AFTER_RENAME.get() {
+        std::process::exit(73);
+    }
+}
+
+#[test]
+fn file_move_process_death_retains_placement_and_requires_scoped_receipt_before_new_publication() {
+    use std::{
+        io::{Read, Write},
+        process::{Command, Stdio},
+    };
+    // The parent runs this exact case in an isolated test process for both roles.
+    // The test-only hook exits after the real syscall, before any terminal receipt.
+    let invoked = std::env::args().any(|arg| arg == "pn-file-move-crash-child-stdin");
+    if invoked {
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input).unwrap();
+        let (role, path) = input.split_once('\n').unwrap();
+        let dir = std::path::Path::new(path);
+        super::configure_file_moves(&dir.join("private")).unwrap();
+        let vault = Vault::select_authorized(&dir.join("vault")).unwrap();
+        let mut store = Store::default();
+        if role == "mounts" {
+            let note = store
+                .open_vault(&vault, &["one.md".into()])
+                .unwrap()
+                .pop()
+                .unwrap();
+            super::file_move::verify_mount_identity_controls(&vault, &store, &note);
+            return;
+        }
+        if role == "interference" {
+            let outsider = dir.join("vault/folder/in-use.md");
+            let replacement = outsider.clone();
+            let note = store.create_vault(&vault, "race-input.md", "base").unwrap();
+            let first = format!("{}0000000000000001", &note.id[..16]);
+            INTERLEAVE.replace(Some(Box::new(move || {
+                fs::write(replacement, b"other writer").unwrap()
+            })));
+            assert_eq!(
+                store.move_vault_file(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "race-input.md",
+                    "folder/in-use.md",
+                    &first
+                ),
+                FileMoveOutcome::Refused
+            );
+            store
+                .acknowledge_vault_file_move(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "race-input.md",
+                    "folder/in-use.md",
+                    &first,
+                )
+                .unwrap();
+            assert_eq!(fs::read(outsider).unwrap(), b"other writer");
+            let local = store
+                .create_vault(&vault, "interference.md", "base")
+                .unwrap();
+            let path = dir.join("vault/interference.md");
+            let previous = dir.join("vault/older.md");
+            INTERLEAVE.replace(Some(Box::new(move || {
+                fs::rename(&path, previous).unwrap();
+                fs::write(path, b"new external file").unwrap();
+            })));
+            let op = format!("{}0000000000000001", &local.id[..16]);
+            assert_eq!(
+                store.move_vault_file(
+                    &vault,
+                    &local.id,
+                    &local.revision,
+                    "interference.md",
+                    "folder/result.md",
+                    &op
+                ),
+                FileMoveOutcome::Uncertain
+            );
+            let row = inspect_pending_vault_file_move(&vault, &op).unwrap();
+            assert_eq!((row.source, row.destination), ("absent", "different"));
+            assert_eq!(fs::read(dir.join("vault/older.md")).unwrap(), b"base");
+            assert_eq!(
+                fs::read(dir.join("vault/folder/result.md")).unwrap(),
+                b"new external file"
+            );
+            assert!(store
+                .save(&local.id, &local.revision, "wrong destination")
+                .is_err());
+            store
+                .create_vault(&vault, "still-healthy.md", "unrelated")
+                .unwrap();
+            return;
+        }
+        if role == "publication" {
+            let note = store
+                .open_vault(&vault, &["one.md".into()])
+                .unwrap()
+                .pop()
+                .unwrap();
+            let first = format!("{}0000000000000001", &note.id[..16]);
+            FAULT.set(Some("move-before-link"));
+            assert_eq!(
+                store.move_vault_file(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &first
+                ),
+                FileMoveOutcome::Refused
+            );
+            assert_eq!(
+                FAULT.get(),
+                None,
+                "pre-link refusal must originate inside staged publication"
+            );
+            assert_eq!(
+                store.inspect_vault_file_move(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &first
+                ),
+                FileMoveOutcome::Refused
+            );
+            store
+                .acknowledge_vault_file_move(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &first,
+                )
+                .unwrap();
+            assert!(pending_vault_file_moves(&vault).unwrap().is_empty());
+            let missing = format!("{}0000000000000002", &note.id[..16]);
+            FAULT.set(Some("move-link-absent"));
+            assert_eq!(
+                store.move_vault_file(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &missing
+                ),
+                FileMoveOutcome::Refused
+            );
+            assert_eq!(FAULT.get(), None);
+            assert_eq!(
+                store.inspect_vault_file_move(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &missing
+                ),
+                FileMoveOutcome::Refused
+            );
+            store
+                .acknowledge_vault_file_move(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &missing,
+                )
+                .unwrap();
+            let second = format!("{}0000000000000003", &note.id[..16]);
+            FAULT.set(Some("move-after-link"));
+            assert_eq!(
+                store.move_vault_file(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &second
+                ),
+                FileMoveOutcome::Uncertain
+            );
+            let row = inspect_pending_vault_file_move(&vault, &second).unwrap();
+            assert_eq!(
+                (row.status, row.source, row.destination),
+                ("uncertain", "matches", "absent")
+            );
+            assert!(acknowledge_pending_vault_file_move(
+                &vault,
+                &second,
+                row.observation_id.as_deref().unwrap()
+            )
+            .is_err());
+            store
+                .release_file_move_for_recovery(
+                    &vault,
+                    &note.id,
+                    &note.revision,
+                    "one.md",
+                    "folder/two.md",
+                    &second,
+                )
+                .unwrap();
+            acknowledge_pending_vault_file_move(
+                &vault,
+                &second,
+                row.observation_id.as_deref().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                fs::read(dir.join("vault/one.md")).unwrap(),
+                BYTES.as_bytes()
+            );
+            assert!(!dir.join("vault/folder/two.md").exists());
+            return;
+        }
+        if role == "move" {
+            let note = store
+                .open_vault(&vault, &["one.md".into()])
+                .unwrap()
+                .pop()
+                .unwrap();
+            EXIT_AFTER_RENAME.set(true);
+            store.move_vault_file(
+                &vault,
+                &note.id,
+                &note.revision,
+                "one.md",
+                "folder/two.md",
+                &format!("{}0000000000000001", &note.id[..16]),
+            );
+            panic!("dispatched rename was not reached");
+        }
+        let op = super::pending_vault_file_moves(&vault)
+            .unwrap()
+            .remove(0)
+            .operation_id;
+        let other = Vault::select_authorized(&dir.join("other")).unwrap();
+        assert!(super::pending_vault_file_moves(&other).unwrap().is_empty());
+        assert!(super::inspect_pending_vault_file_move(&other, &op).is_err());
+        let before = super::inspect_pending_vault_file_move(&vault, &op).unwrap();
+        assert_eq!(
+            (before.status, before.source, before.destination),
+            ("uncertain", "absent", "matches")
+        );
+        let reviewed = super::inspect_pending_vault_file_move(&vault, &op).unwrap();
+        assert!(super::acknowledge_pending_vault_file_move(
+            &vault,
+            &op,
+            before.observation_id.as_deref().unwrap()
+        )
+        .is_err());
+        fs::write(dir.join("vault/folder/two.md"), "different").unwrap();
+        assert!(super::acknowledge_pending_vault_file_move(
+            &vault,
+            &op,
+            reviewed.observation_id.as_deref().unwrap()
+        )
+        .is_err());
+        assert!(store.create_vault(&vault, "one.md", "overlap").is_err());
+        let healthy = store.create_vault(&vault, "healthy.md", "healthy").unwrap();
+        store
+            .save(&healthy.id, &healthy.revision, "healthy again")
+            .unwrap();
+        fs::write(dir.join("vault/folder/two.md"), BYTES).unwrap();
+        let exact = super::inspect_pending_vault_file_move(&vault, &op).unwrap();
+        super::acknowledge_pending_vault_file_move(
+            &vault,
+            &op,
+            exact.observation_id.as_deref().unwrap(),
+        )
+        .unwrap();
+        assert!(super::pending_vault_file_moves(&vault).unwrap().is_empty());
+        assert!(!dir.join("vault/one.md").exists());
+        assert_eq!(
+            fs::read(dir.join("vault/folder/two.md")).unwrap(),
+            BYTES.as_bytes()
+        );
+        return;
+    }
+    let f = Fixture::new();
+    fs::create_dir(f.root.join("other")).unwrap();
+    for (role, exit) in [
+        ("mounts", 0),
+        ("publication", 0),
+        ("move", 73),
+        ("inspect", 0),
+        ("interference", 0),
+    ] {
+        let isolated = (role == "mounts").then(Fixture::new);
+        let root = &isolated.as_ref().unwrap_or(&f).root;
+        let mut process=Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","relocation_intent::tests::file_move_process_death_retains_placement_and_requires_scoped_receipt_before_new_publication","--skip","pn-file-move-crash-child-stdin","--nocapture"])
+            .stdin(Stdio::piped()).spawn().unwrap();
+        process
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!("{role}\n{}", root.display()).as_bytes())
+            .unwrap();
+        assert_eq!(process.wait().unwrap().code(), Some(exit));
+    }
+}

@@ -2,15 +2,40 @@
 
 ## Current Linux implementation
 
-Review changes and Save my version as a copy use the canonical session and an editor-only, grant-free exclusive-create operation. A lost acknowledgement keeps the original paused and gates retries on read-only inspection. Copy choices are bound to the displayed session, local witness, observed revision and vault. The installed writer journey verified both exact files after restart. The installed Settings journey verified undo across a Mathematics toggle and correction of invalid TeX on the document surface. See the [dated receipts](security-evidence/2026-11-30-conflict-copy/README.md).
+Ordinary writing after a final formula and the owner's invalid/incomplete TeX
+examples pass actual local WebKitGTK keyboard controls. Resolved wikilink opening
+and collapsible folder navigation use current canonical source and real vault
+metadata. The shared details panel shows the actual path, word count and storage
+status, with unobstructed controls. See the [parity audit](plans/desktop-web-parity.md).
 
-The installed candidate above is commit `0817fd0`. Both required CI jobs passed for that revision. Subsequent source changes retain conflict-copy attempts in private native state and provide inspection after fresh vault authorization. The writer can read the retained local text even when the destination has different contents. The later source needs a fresh installed desktop run.
+Single-file rename/move now drains and retains writing, preserves the existing
+session/history and updates paths only after a confirmed native result. Persistent
+private records and live leases coordinate app instances; uncertain outcomes use
+inspection and explicit retention/closure without replay. The restart catalog
+has exact acknowledgement retries. An actual extracted production image passed
+move, continuing autosave, permissions, history, occupied no-overwrite and normal
+close/restart. It also passed the math and details/cancellation journey. The
+system installation remains older; do not label these extracted-image results as
+an installed upgrade. [Exact packet and limits](security-evidence/2026-11-30-file-moves/README.md).
 
-An ordinary writer can change the original after the final check or continue through an unlinked descriptor. Safe conflict replacement still needs a proved retention strategy. File moves now have a native intent journal and live single-process reservations for both names and the known source inode. Relocation still needs cross-process publication guards, verified move outcomes and recovery before reference rewrites or Trash can use it. The reference preview identifies exact occurrences and requires acknowledgement for affected missing targets.
+Earlier installed conflict inspection/copy and Settings journeys remain separate
+source-bound results. They verified both exact files after restart and undo across
+a Mathematics toggle. [Earlier receipts](security-evidence/2026-11-30-conflict-copy/README.md).
+Current source additionally retains uncertain copy attempts for fresh-authorized
+inspection. Safe replacement still needs a proved strategy for external writers,
+including the final-check/rename and late-descriptor races.
 
-Browser input-method transport exercised a touch-selected paragraph, a Japanese composition and undo against exact mixed source. Physical touch and IME require installed input testing. Inline React requires the reviewed 8 GiB guest plus host overhead. The inactive updater can reconcile a recorded attempt against PackageKit history and package state. Activation requires a verified immutable handoff to the privileged installer as well as owner-approved distribution.
+Folder operations, reference rewrites, Trash, full-vault content search/backlinks,
+attachments and export remain open. The reference preview is preparatory and is
+not connected to publishing linked changes. General native React stays disabled.
+The owner explicitly superseded VM-based functional testing with direct local
+Linux testing on disposable files/controlled components and deferred mobile/touch.
+[Local runtime feasibility](plans/native-inline-local-feasibility.md) separates
+source review and trusted OS admission from actual inline/rendering acceptance.
+The inactive updater still needs immutable privileged handoff and approved signed
+distribution; A13 remains separate. The whole project is unfinished.
 
-## Current work — inactive retained-publication preparation
+## Earlier packet — inactive retained-publication preparation
 
 The native preparation library retains exact base/local copies and a closed,
 checksum-bound intent through an already authorized private directory descriptor.

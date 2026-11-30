@@ -1047,6 +1047,16 @@ test('opening and creating native notes leaves readable document text at 800 pix
   );
   await page.keyboard.press('Control+z');
   await saved(page, original);
+  await page
+    .getByRole('button', { name: 'Open right panel', exact: true })
+    .click();
+  await expectReadableText(
+    page.getByRole('heading', { name: 'Note details', exact: true }),
+  );
+  await capture(page, info, 'native-details-readable-800');
+  await page
+    .getByRole('button', { name: 'Close right panel', exact: true })
+    .click();
   await capture(page, info, 'native-readable-open-800');
 
   await page

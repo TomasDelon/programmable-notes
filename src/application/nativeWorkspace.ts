@@ -1,3 +1,10 @@
+import type {
+  MoveWitness,
+  MoveStatus,
+  VaultMoveRequest,
+} from '../documents/vaultMove';
+import type { PendingMoveInventory } from '../documents/moveRecovery';
+import { createMoveRecovery } from './moveRecovery';
 import { createConflictCopyRecovery } from './conflictCopyRecovery';
 import type { PendingCopyInventory } from '../documents/conflictCopyRecovery';
 import {
@@ -17,7 +24,7 @@ import type {
   NativeVaultRefusalCode,
 } from '../documents/native';
 import { MAX_INVENTORY_PAGES } from '../documents/inventoryProtocol';
-import type { SourceSession } from '../editor/sourceWitness';
+import type { SourceBatch, SourceSession } from '../editor/sourceWitness';
 import { isSupportedSource } from '../sourceTypes';
 import type { NativeObservationPorts } from '../documents/nativeObservation';
 
@@ -34,7 +41,11 @@ export type NativeWorkspacePorts = Pick<
   Partial<
     Pick<
       typeof nativeDocuments,
-      'createVaultDirectory' | 'conflictCopy' | 'conflictCopyRecovery'
+      | 'createVaultDirectory'
+      | 'conflictCopy'
+      | 'conflictCopyRecovery'
+      | 'moveRecovery'
+      | 'moveVaultFile'
     >
   >;
 export interface NativeWorkspaceObservationScope {
@@ -59,6 +70,7 @@ export interface NativeWorkspaceState {
   readonly operation: Operation | null;
   readonly error: string | null;
   readonly unresolvedCleanup: number;
+  readonly pendingMoves?: PendingMoveInventory;
   readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
 }
@@ -305,6 +317,7 @@ export function createNativeWorkspace(
     createVaultSource,
     createVaultDirectory,
     conflictCopy,
+    moveVaultFile,
     save,
     close,
     observe,
@@ -313,6 +326,7 @@ export function createNativeWorkspace(
     unwatch,
   } = ports;
   const native = createNativeSessions({
+    moveVaultFile,
     save,
     close,
     observe,
@@ -362,6 +376,70 @@ export function createNativeWorkspace(
     request: ConflictCopyRequest;
     durableCreationObserved: boolean;
   } | null = null;
+  let moveSequence = 0;
+  type MoveAttempt = {
+    association: NativeWorkspaceAssociation;
+    admission: ReturnType<typeof controller.beginMove>;
+    input: Omit<VaultMoveRequest, 'grantId'>;
+    flight: boolean;
+    terminal?: 'confirmed' | 'refused';
+    release?: 'requested' | 'confirmed';
+  };
+  const moves = new Map<string, MoveAttempt>();
+  const moveProtects = (path: string) =>
+    [...moves.values()].some(
+      ({ input }) =>
+        input.sourcePath === path || input.destinationPath === path,
+    ) ||
+    !!moveRecovery
+      ?.inventory()
+      ?.entries.some(
+        (entry) =>
+          entry.status === 'uncertain' &&
+          (entry.sourcePath === path || entry.destinationPath === path),
+      );
+  async function completeMove(
+    attempt: MoveAttempt,
+    inspect: boolean,
+  ): Promise<MoveStatus> {
+    const { admission, input, association } = attempt;
+    const id = association.sessionId;
+    try {
+      if (!attempt.terminal) {
+        const result = await native.move!(id, {
+          ...input,
+          action: inspect ? 'inspect' : 'move',
+        });
+        if (result.status === 'confirmed') {
+          admission.adopt(result.revision);
+          associations.set(id, {
+            ...association,
+            logicalPath: input.destinationPath,
+          });
+          retireInventoryDemand();
+          inventoryStale = true;
+          attempt.terminal = 'confirmed';
+          notify();
+        } else if (result.status === 'refused') {
+          attempt.terminal = 'refused';
+        } else throw Error('Move placement requires inspection.');
+      }
+      const ack = await native.move!(id, { ...input, action: 'acknowledge' });
+      if (ack.status !== 'acknowledged')
+        throw Error('Move receipt awaits acknowledgement.');
+      admission.finish();
+      moves.delete(id);
+      if (attempt.terminal === 'confirmed')
+        void index(input.vaultId).catch(() => {});
+      return attempt.terminal;
+    } catch {
+      admission.uncertain();
+      return 'uncertain';
+    } finally {
+      attempt.flight = false;
+      notify();
+    }
+  }
   const cleanupCount = () =>
     unresolvedGrants.size +
     uncertainResponses +
@@ -374,6 +452,15 @@ export function createNativeWorkspace(
     ? createConflictCopyRecovery(ports.conflictCopyRecovery, validPath, notify)
     : null;
 
+  const moveRecovery = ports.moveRecovery
+    ? createMoveRecovery(
+        ports.moveRecovery,
+        validPath,
+        (id) =>
+          [...moves.values()].some((move) => move.input.operationId === id),
+        notify,
+      )
+    : null;
   function state(): NativeWorkspaceState {
     return {
       vault: vault ? { ...vault } : null,
@@ -390,6 +477,7 @@ export function createNativeWorkspace(
       error,
       unresolvedCleanup: cleanupCount(),
       pendingCopies: recovery?.inventory(),
+      pendingMoves: moveRecovery?.inventory(),
       ...(uncertainCopy
         ? {
             uncertainConflictCopy: {
@@ -679,11 +767,22 @@ export function createNativeWorkspace(
     scheduleInventoryDemand();
     return promise;
   }
+  function removeSession(sessionId: string) {
+    associations.delete(sessionId);
+    sessions.delete(sessionId);
+    if (selected === sessionId) {
+      selected =
+        [...associations.keys()].find(
+          (id) => controller.state(id).phase === 'open',
+        ) ?? null;
+      selectionEpoch++;
+    }
+  }
   function canLeaveSelection(): boolean {
     if (!selected) return true;
     const current = controller.state(selected);
     return (
-      current.phase === 'open' &&
+      (current.phase === 'open' || !!current.move) &&
       !current.unapplied &&
       !current.retainedFailures.length
     );
@@ -700,7 +799,10 @@ export function createNativeWorkspace(
       throw new DirectoryCreationUncertain();
     if (!canLeaveSelection())
       throw Error('Retained or unapplied text prevents switching documents.');
-    if (controller.state(sessionId).phase !== 'open')
+    if (
+      controller.state(sessionId).phase !== 'open' &&
+      !controller.state(sessionId).move
+    )
       throw Error('Document close is pending or uncertain.');
     retireInventoryDemand();
     selected = sessionId;
@@ -1036,6 +1138,7 @@ export function createNativeWorkspace(
         } catch (reason) {
           vault = null;
           recovery?.select(null);
+          void moveRecovery?.select(null);
           inventory = null;
           inventoryStale = false;
           throw reason;
@@ -1045,6 +1148,7 @@ export function createNativeWorkspace(
         inventoryStale = false;
         vault = null;
         recovery?.select(null);
+        void moveRecovery?.select(null);
         const { vaultId, displayPath } = result;
         if (
           typeof vaultId !== 'string' ||
@@ -1057,6 +1161,7 @@ export function createNativeWorkspace(
         // Native selection already replaced its active token. Index failure cannot roll it back.
         vault = { vaultId, displayPath };
         recovery?.select(vaultId);
+        void moveRecovery?.select(vaultId);
         notify();
         await index(vaultId);
         const scope = vault,
@@ -1093,6 +1198,8 @@ export function createNativeWorkspace(
           throw Error(
             'Retained or unapplied text prevents opening another document.',
           );
+        if (moveProtects(path))
+          throw Error('This location is held for move inspection.');
         const epoch = selectionEpoch;
         const response = await acquire('open', () =>
           openVaultSources(vaultId, [path]),
@@ -1104,7 +1211,7 @@ export function createNativeWorkspace(
       ? {
           createDirectory: (path: string): Promise<DirectoryCreationResult> =>
             run('createDirectory', async () => {
-              if (!validDirectoryPath(path))
+              if (!validDirectoryPath(path) || moveProtects(path))
                 throw Error('Unsupported relative folder path.');
               const vaultId = requireVault(),
                 scope = vault;
@@ -1222,6 +1329,132 @@ export function createNativeWorkspace(
             }),
         }
       : {}),
+    ...(native.move
+      ? {
+          async moveDocument(
+            expected: MoveWitness,
+            destinationPath: string,
+            prepare: (witness: MoveWitness) => Promise<void>,
+          ): Promise<MoveStatus> {
+            const vaultId = requireVault();
+            const id = expected.sessionId;
+            const association = associations.get(id);
+            if (
+              operation ||
+              !association ||
+              selected !== id ||
+              association.vaultId !== vaultId ||
+              association.logicalPath !== expected.logicalPath ||
+              controller.state(id).autosave.diskRevision !==
+                expected.diskRevision ||
+              !validPath(destinationPath) ||
+              destinationPath === expected.logicalPath ||
+              moveProtects(expected.logicalPath) ||
+              moveProtects(destinationPath) ||
+              [...associations.values()].some(
+                (a) => a.logicalPath === destinationPath,
+              ) ||
+              ++moveSequence > Number.MAX_SAFE_INTEGER
+            )
+              throw Error(
+                'Move selection, destination, or source revision changed.',
+              );
+            const operationId = native.moveOperationId!(id, moveSequence);
+            const witness = Object.freeze({ ...expected });
+            const admission = controller.beginMove(
+              witness,
+              destinationPath,
+              operationId,
+            );
+            const attempt: MoveAttempt = {
+              association,
+              admission,
+              flight: true,
+              input: {
+                action: 'move',
+                vaultId,
+                operationId,
+                sourcePath: association.logicalPath,
+                destinationPath,
+                revision: expected.diskRevision,
+              },
+            };
+            moves.set(id, attempt);
+            notify();
+            try {
+              const revision = await admission.drain();
+              await prepare(witness);
+              admission.assertReady();
+              attempt.input = { ...attempt.input, revision };
+            } catch (reason) {
+              admission.finish();
+              moves.delete(id);
+              notify();
+              throw reason;
+            }
+            return completeMove(attempt, false);
+          },
+          async retainAndCloseMove(
+            id: string,
+            preserve: (batch: SourceBatch, path: string) => Promise<void>,
+          ) {
+            const attempt = moves.get(id);
+            if (
+              !attempt ||
+              attempt.flight ||
+              controller.state(id).phase !== 'move-uncertain'
+            )
+              throw Error('This note has no unresolved move to release.');
+            const release = attempt.admission.captureRelease();
+            attempt.flight = true;
+            try {
+              for (const batch of release.batches) {
+                await preserve(batch, attempt.input.sourcePath);
+                release.assertCurrent();
+              }
+              if (attempt.release !== 'confirmed') {
+                release.markRequested();
+                attempt.release = 'requested';
+                const receipt = await native.move!(id, {
+                  ...attempt.input,
+                  action: 'retain-and-close',
+                });
+                if (receipt.status !== 'released')
+                  throw Error(
+                    'Move session release has not been acknowledged.',
+                  );
+                attempt.release = 'confirmed';
+              }
+              release.retire();
+              moves.delete(id);
+              removeSession(id);
+              moveRecovery?.refreshAfterRelease();
+            } finally {
+              attempt.flight = false;
+              notify();
+            }
+          },
+          async inspectDocumentMove(id: string): Promise<MoveStatus> {
+            const attempt = moves.get(id);
+            if (
+              !attempt ||
+              attempt.release ||
+              attempt.flight ||
+              controller.state(id).phase !== 'move-uncertain'
+            )
+              throw Error('No current move is available for inspection.');
+            attempt.flight = true;
+            return completeMove(attempt, true);
+          },
+        }
+      : {}),
+    ...(moveRecovery
+      ? {
+          refreshPendingMoves: moveRecovery.refresh,
+          inspectPendingMove: moveRecovery.inspect,
+          acknowledgePendingMove: moveRecovery.acknowledge,
+        }
+      : {}),
     ...(recovery
       ? {
           refreshPendingCopies: recovery.refresh,
@@ -1260,6 +1493,7 @@ export function createNativeWorkspace(
                 );
               if (
                 !validPath(path) ||
+                moveProtects(path) ||
                 path === association.logicalPath ||
                 [...associations.values()].some(
                   (entry) => entry.logicalPath === path,
@@ -1313,7 +1547,11 @@ export function createNativeWorkspace(
       : {}),
     create: (path: string, source: string) =>
       run('create', async () => {
-        if (!validPath(path) || typeof source !== 'string')
+        if (
+          !validPath(path) ||
+          moveProtects(path) ||
+          typeof source !== 'string'
+        )
           throw Error('Unsupported source creation.');
         const vaultId = requireVault();
         if (
@@ -1357,15 +1595,7 @@ export function createNativeWorkspace(
         if (!associations.has(sessionId))
           throw Error('Document session is not in this workspace.');
         await controller.close(sessionId);
-        associations.delete(sessionId);
-        sessions.delete(sessionId);
-        if (selected === sessionId) {
-          selected =
-            [...associations.keys()].find(
-              (id) => controller.state(id).phase === 'open',
-            ) ?? null;
-          selectionEpoch++;
-        }
+        removeSession(sessionId);
         notify();
       }),
   };

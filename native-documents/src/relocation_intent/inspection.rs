@@ -37,7 +37,13 @@ impl MoveEndpoint {
     fn observe(&self, vault: &Vault, intent: &MoveIntent) -> Result<EndpointObservation, Error> {
         let parent = vault.prepare_create(&self.logical_path)?;
         let endpoint = parent.endpoint()?;
-        if directory_subject::observe(parent.parent_descriptor())? != self.parent {
+        if !self.parent.same_subject(
+            &(if intent.grant_binding.is_some() && self.parent.persistent_volume() {
+                directory_subject::observe_move(parent.parent_descriptor())
+            } else {
+                directory_subject::observe(parent.parent_descriptor())
+            })?,
+        ) {
             return Ok(EndpointObservation::ParentChanged);
         }
         if !parent.entry_exists()? {
@@ -56,15 +62,26 @@ impl MoveEndpoint {
         if latest.endpoint()? != endpoint {
             return Ok(EndpointObservation::ParentChanged);
         }
-        latest.validate_observed_name(snapshot)?;
-        let observed = super::ExpectedFile {
+        let pinned = latest.pin_observed_name(snapshot)?;
+        let same_generation = if let Some(expected) = &intent.source_generation {
+            let actual_parent = directory_subject::observe_move(latest.parent_descriptor())?;
+            expected.same_subject(&directory_subject::regular(&pinned, &actual_parent)?)
+        } else {
+            true
+        };
+        let mut observed = super::ExpectedFile {
             identity: file_identity(&snapshot.metadata),
             contents: SourceIdentity::of(&contents),
             mode: snapshot.metadata.mode() & 0o7777,
             uid: snapshot.metadata.uid(),
             gid: snapshot.metadata.gid(),
         };
-        Ok(if observed == intent.expected {
+        // The parent export handle and UUID identify its current filesystem, even
+        // when the kernel assigned a different device number after a remount.
+        if self.parent.persistent_volume() && snapshot.metadata.dev() == endpoint.0 {
+            observed.identity.device = intent.expected.identity.device;
+        }
+        Ok(if observed == intent.expected && same_generation {
             EndpointObservation::Expected
         } else {
             EndpointObservation::Other(observed)
@@ -74,10 +91,13 @@ impl MoveEndpoint {
 
 impl MoveIntent {
     pub(super) fn inspect(self, vault: &Vault) -> Inspection {
-        if directory_subject::observe(vault.root_descriptor())
-            .ok()
-            .as_ref()
-            != Some(&self.root)
+        if (if self.grant_binding.is_some() && self.root.persistent_volume() {
+            directory_subject::observe_move(vault.root_descriptor())
+        } else {
+            directory_subject::observe(vault.root_descriptor())
+        })
+        .ok()
+        .is_none_or(|current| !self.root.same_subject(&current))
         {
             return Inspection::OtherVault {
                 operation_id: self.operation_id,

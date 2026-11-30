@@ -2,6 +2,11 @@ import type {
   InspectedCopy,
   PendingCopyInventory,
 } from '../documents/conflictCopyRecovery';
+import type { MoveWitness, MoveStatus } from '../documents/vaultMove';
+import type {
+  InspectedMove,
+  PendingMoveInventory,
+} from '../documents/moveRecovery';
 import type {
   ConflictCopyResult,
   ConflictCopyWitness,
@@ -89,6 +94,7 @@ export interface ProductUpdateState {
 }
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
+  readonly pendingMoves?: PendingMoveInventory;
   readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
   readonly context?: {
@@ -114,6 +120,21 @@ export interface ProductSnapshot {
   readonly closeUncertain: boolean;
 }
 export interface ProductApplication {
+  moveDocument?(
+    expected: MoveWitness,
+    destination: string,
+  ): Promise<MoveStatus>;
+  inspectDocumentMove?(sessionId: string): Promise<MoveStatus>;
+  retainAndCloseMove?(sessionId: string): Promise<void>;
+  refreshPendingMoves?(): Promise<void>;
+  inspectPendingMove?(
+    generation: number,
+    operationId: string,
+  ): Promise<InspectedMove>;
+  acknowledgePendingMove?(
+    generation: number,
+    entry: InspectedMove,
+  ): Promise<void>;
   refreshPendingCopies?(): Promise<void>;
   inspectPendingCopy?(
     generation: number,

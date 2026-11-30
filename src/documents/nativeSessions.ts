@@ -1,3 +1,8 @@
+import {
+  decodeVaultMove,
+  type VaultMoveRequest,
+  type MoveResult,
+} from './vaultMove';
 import { DocumentSessions } from '../application/documentSessions';
 import type { SourceSession } from '../editor/sourceWitness';
 import type { nativeDocuments } from './native';
@@ -13,16 +18,24 @@ import {
 export interface NativeSessions {
   readonly controller: Omit<DocumentSessions, 'attach'>;
   readonly observation: NativeSessionObservation | null;
+  moveOperationId?(sessionId: string, sequence: number): string;
+  move?(
+    sessionId: string,
+    input: Omit<VaultMoveRequest, 'grantId'>,
+  ): Promise<MoveResult>;
   attach(sessionId: string, document: NativeDocument): SourceSession;
 }
 
 /** Trusted host binding only; neither these ports nor native grants enter document code. */
 export function createNativeSessions(
   ports: Pick<typeof nativeDocuments, 'save' | 'close'> &
-    Partial<NativeObservationPorts>,
+    Partial<NativeObservationPorts> & {
+      moveVaultFile?: (input: VaultMoveRequest) => Promise<unknown>;
+    },
 ): NativeSessions {
   const save = ports.save;
   const close = ports.close;
+  const moveVaultFile = ports.moveVaultFile;
   const { observe, watch, pollWatch, unwatch } = ports;
   const capabilities = [observe, watch, pollWatch, unwatch];
   const complete = capabilities.every((port) => typeof port === 'function');
@@ -110,6 +123,30 @@ export function createNativeSessions(
   return {
     controller,
     observation,
+    ...(moveVaultFile
+      ? {
+          moveOperationId(sessionId: string, sequence: number) {
+            const grant = grantFor(sessionId);
+            if (
+              !/^[a-f0-9]{32}$/.test(grant) ||
+              !Number.isSafeInteger(sequence) ||
+              sequence <= 0
+            )
+              throw Error('Document has no current move identity.');
+            return grant.slice(0, 16) + sequence.toString(16).padStart(16, '0');
+          },
+          async move(
+            sessionId: string,
+            input: Omit<VaultMoveRequest, 'grantId'>,
+          ): Promise<MoveResult> {
+            const request = { ...input, grantId: grantFor(sessionId) };
+            const value = await moveVaultFile(request);
+            const receipt = decodeVaultMove(request, value);
+            if (receipt.status === 'released') bindings.delete(sessionId);
+            return receipt;
+          },
+        }
+      : {}),
     attach(sessionId, document) {
       // Capture the authorized baseline once; later caller mutation is not authority.
       const { id, revision, source, logicalPath, durabilityWarning } = document;
