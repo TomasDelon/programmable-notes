@@ -77,6 +77,23 @@ is a declared gap, not permission to guess and corrupt source.
 Provenance: owner's dollar-transition examples and corrections of nested math
 inputs, blocking errors and changed spacing.
 
+## Simplicity, scalability and local validation
+
+Choose the simplest architecture that meets the product requirements and can
+scale. Additional processes, services and infrastructure require a concrete
+technical need and proportionate resource use. Installation and normal use must
+remain straightforward for ordinary desktop users.
+
+The owner directed development and functional testing to use the existing Linux
+computer with disposable files and controlled components. Do not create virtual
+machines for this work. This direction supersedes the earlier VM provisioning
+and fixed guest resource requirements in the finish plan. Security claims still
+require evidence for the actual execution environment. Mobile and touch work is
+deferred while the Linux desktop is completed.
+
+Provenance: owner corrections after the 30 November implementation checkpoint,
+requesting direct local testing, no VM creation, and simplicity with scalability.
+
 ## Real React inside the document — REACT-01, SECURITY-01
 
 Author real MDX/JSX, imports, hooks, state and events. Definitions, variables and

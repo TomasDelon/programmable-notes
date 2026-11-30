@@ -2722,3 +2722,78 @@ it('identifies a missing open note at its original path while retaining overlapp
   expect(h.application.loadedDocument(id).logicalPath).toBe(path);
   expect(h.save).not.toHaveBeenCalled();
 });
+
+it('opens an inventoried native note from its authored Preview wikilink without changing source', async () => {
+  const local = '\uFEFF# Notes\r\n\r\n📝 [[guides/Guide|Read guide]]\r\n';
+  const h = fixture({
+    files: {
+      'notes.md': local,
+      'guides/Guide.mdx': '# Destination\n',
+      'guides/Guide.tsx': 'export default 0;',
+    },
+  });
+  await chooseAndOpen('notes.md');
+  const first = h.application.snapshot().selectedSessionId!;
+  await mode('Preview');
+  const link = await screen.findByRole('button', { name: 'Read guide' });
+  fireEvent.click(link);
+  await waitFor(() =>
+    expect(h.application.snapshot().loadedDocuments).toHaveLength(2),
+  );
+  expect(
+    h.application.loadedDocument(h.application.snapshot().selectedSessionId!)
+      .logicalPath,
+  ).toBe('guides/Guide.mdx');
+  await waitFor(() =>
+    expect(
+      screen.getByRole('textbox', { name: 'Editable document' }),
+    ).toHaveFocus(),
+  );
+  expect(h.application.session(first).witness.source).toBe(local);
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it('refuses a formerly unique Preview wikilink after inventory introduces an ambiguous title', async () => {
+  const local =
+    '[[Guide|Any guide]] and [[a/Guide|First guide]] and [[Gone|Missing note]].';
+  const files: Record<string, string> = {
+    'notes.mdx': local,
+    'a/Guide.md': '# A',
+    'b/Guide.mdx': '# B',
+  };
+  let duplicate = false;
+  const h = fixture({
+    files,
+    vaultInventory: async () => ({
+      vaultId: 'vault',
+      entries: Object.keys(files)
+        .filter((path) => duplicate || path !== 'b/Guide.mdx')
+        .map((logicalPath) => ({
+          kind: 'file',
+          logicalPath,
+          bytes: files[logicalPath]!.length,
+        })),
+    }),
+  });
+  await chooseAndOpen('notes.mdx');
+  const originalId = h.application.snapshot().selectedSessionId;
+  await mode('Preview');
+  const anyGuide = await screen.findByRole('button', { name: 'Any guide' });
+  duplicate = true;
+  await act(async () => {
+    await h.application.refreshInventory();
+  });
+  fireEvent.click(anyGuide);
+  fireEvent.click(screen.getByRole('button', { name: 'Any guide' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Missing note' }));
+  expect(h.application.snapshot().selectedSessionId).toBe(originalId);
+  expect(h.application.snapshot().loadedDocuments).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'First guide' }));
+  await waitFor(() =>
+    expect(
+      h.application.loadedDocument(h.application.snapshot().selectedSessionId!)
+        .logicalPath,
+    ).toBe('a/Guide.md'),
+  );
+  expect(h.save).not.toHaveBeenCalled();
+});

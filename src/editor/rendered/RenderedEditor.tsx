@@ -888,7 +888,12 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             candidate.span.target === node.attrs.target &&
             candidate.status === 'resolved',
         );
-      if (!link()) button.dataset.missing = 'true';
+      const refresh = () => {
+        if (link()) delete button.dataset.missing;
+        else button.dataset.missing = 'true';
+      };
+      refresh();
+      presentationRefreshers.current.add(refresh);
       button.addEventListener('click', () => {
         const resolved = link();
         if (
@@ -905,6 +910,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         ignoreMutation: () => true,
         destroy: () => {
           alive = false;
+          presentationRefreshers.current.delete(refresh);
         },
       };
     }
@@ -1763,7 +1769,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             '\n\n',
           );
           try {
-            const next = serializeRenderedChange(
+            let next = serializeRenderedChange(
               projection,
               nextState.doc,
               transaction,
@@ -1822,6 +1828,28 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
                 )
               )
                 throw reason;
+              // At the inner edge past a closing dollar, typed whitespace
+              // belongs to the paragraph. Anchor to the proven math span so
+              // existing literal spaces (including hard breaks) stay intact.
+              if (
+                oldMath.type === nodes.inline_math &&
+                editor.state.selection.empty &&
+                oldHead.parentOffset === oldMath.content.size
+              ) {
+                const end = mathRange.to;
+                const suffix = acceptedSource.slice(end);
+                const inserted = next.slice(end, next.length - suffix.length);
+                if (
+                  next.startsWith(acceptedSource.slice(0, end)) &&
+                  /^[ \t]+$/.test(inserted) &&
+                  /^[ \t]*(?:[\r\n]|$)/.test(suffix)
+                ) {
+                  next =
+                    acceptedSource.slice(0, end) +
+                    escapeRenderedText(inserted) +
+                    suffix;
+                }
+              }
               let changedFrom = 0;
               while (
                 changedFrom < acceptedSource.length &&
@@ -1864,6 +1892,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
               transaction.steps.every(
                 (step) => step.toJSON().stepType === 'replace',
               );
+            attempted = next;
             const receipt = applyCanonical(
               next,
               typing,

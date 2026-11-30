@@ -393,7 +393,7 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
                 const count = (acquisitions.get(path) ?? 0) + 1;
                 acquisitions.set(path, count);
                 const id = `${path === 'math/note.mdx' ? 'note' : path === 'other.mdx' ? 'other' : 'component'}-grant-${count}`;
-                const revision = revisions.get(path)!;
+                const revision = currentRevision(path);
                 grants.set(id, { path, revision });
                 fixture.opens.push({ id, path });
                 return {
@@ -2648,3 +2648,61 @@ test('a freshly selected vault shows the retained copy text before opening any n
   });
   expect(changes).toEqual({ opens: 0, saves: 0 });
 });
+
+for (const extension of ['md', 'mdx']) {
+  test(`continues normal writing after a final formula in a native ${extension} note`, async ({
+    page,
+  }) => {
+    await nativeEntry(page);
+    const path = 'writing.' + extension;
+    const source =
+      '\uFEFF# Writing\r\n\r\n<NeverRun value={1} />\r\n\r\nFirst\r\nsecond\r\nthird\r\nfourth\r\n$x$ suffix\r\n\r\n$x$\r\n';
+    await page.evaluate(
+      ({ path, source }) => {
+        (
+          window as unknown as { __nativeFixture: NativeFixture }
+        ).__nativeFixture.files[path] = source;
+      },
+      { path, source },
+    );
+    await page
+      .getByRole('button', { name: 'Choose local vault', exact: true })
+      .click();
+    await navigation(page);
+    await page
+      .getByRole('button', { name: 'Open ' + path, exact: true })
+      .click();
+    await mode(page, 'Preview');
+    const editor = page.getByRole('textbox', { name: 'Editable document' });
+    await editor.locator('.rendered-math-render').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' ');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.keyboard.type('next');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(editor).toContainText('next');
+    const exact = source.replace(/\$x\$\r\n$/, () => '$x$&#32;next\r\n');
+    await expect
+      .poll(async () => (await fixture(page)).files[path])
+      .toBe(exact);
+    await expect(
+      page.getByRole('status', { name: 'Document save status' }),
+    ).toHaveText('Saved to file');
+    const versions = [exact];
+    while (versions.at(-1) !== source && versions.length < 8) {
+      await page.keyboard.press('Control+z');
+      await expect
+        .poll(async () => (await fixture(page)).files[path])
+        .not.toBe(versions.at(-1));
+      versions.push((await fixture(page)).files[path]!);
+    }
+    expect(versions.at(-1)).toBe(source);
+    for (const version of versions.slice(0, -1).reverse()) {
+      await page.keyboard.press('Control+Shift+z');
+      await expect
+        .poll(async () => (await fixture(page)).files[path])
+        .toBe(version);
+    }
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}

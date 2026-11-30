@@ -512,6 +512,7 @@ export function createNativeProduct(
           }
         : {}),
       pendingCopies: state.pendingCopies,
+      vaultScope: state.vault?.vaultId ?? null,
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
       entries: (state.inventory?.entries ?? []).map((entry) => ({

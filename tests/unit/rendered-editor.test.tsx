@@ -897,3 +897,128 @@ it('reports a malformed MDX tag as a source diagnostic until the corrected note 
   expect(diagnostic).toHaveBeenLastCalledWith('note.mdx', fixed, null);
   expect(screen.getByRole('heading', { name: 'Recovered' })).toBeVisible();
 });
+
+it.each(['inside', 'outside'] as const)(
+  'continues writing after a final inline math delimiter with the caret %s its node',
+  (edge) => {
+    const source = 'First\nsecond\nthird\nfourth\n$x$ suffix\n\n$x$\n';
+    const props = { ...propsFor(source), path: 'note.md' };
+    const views = vi.spyOn(EditorView.prototype, 'setProps');
+    render(<RenderedEditor {...props} />);
+    const editor = views.mock.contexts.at(-1)! as EditorView;
+    views.mockRestore();
+    const last = editor.state.doc.lastChild!.lastChild!;
+    expect(last.type.name).toBe('inline_math');
+    const end = editor.state.doc.content.size - 1;
+    act(() => {
+      const at = edge === 'inside' ? end - 1 : end;
+      editor.dispatch(
+        editor.state.tr.setSelection(
+          TextSelection.create(editor.state.doc, at),
+        ),
+      );
+      editor.dispatch(editor.state.tr.insertText(' '));
+    });
+    const expected = source.slice(0, -1) + '&#32;\n';
+    expect(props.apply).toHaveBeenLastCalledWith(source, expected, true);
+    expect(screen.queryByRole('button', { name: 'Review draft' })).toBeNull();
+    expect(editor.state.selection.$head.parent.type.name).toBe('paragraph');
+    act(() => editor.dispatch(editor.state.tr.insertText('next')));
+    expect(editor.state.doc.lastChild!.textContent).toBe('$x$ next');
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it.each([
+  { label: 'an authored hard break', suffix: '  \r\nnext\r\n' },
+  { label: 'physical EOF', suffix: '' },
+  { label: 'a stale source receipt', suffix: '\r\n', refuse: true },
+])(
+  'preserves the exact math-edge space candidate across $label',
+  async ({ suffix, refuse }) => {
+    const prefix =
+      '\uFEFF# Kept\r\n\r\n<span data-keep="exact">Opaque JSX</span>\r\n\r\n';
+    const base = prefix + '$x$' + suffix;
+    const expected = prefix + '$x$&#32;' + suffix;
+    const apply = vi.fn(() => !refuse);
+    const retain = vi.fn();
+    const views = vi.spyOn(EditorView.prototype, 'setProps');
+    render(
+      <RenderedEditor
+        {...propsFor(base)}
+        path="note.mdx"
+        apply={apply}
+        onRetainAttempt={retain}
+      />,
+    );
+    const editor = views.mock.contexts.at(-1)! as EditorView;
+    views.mockRestore();
+    const before = editor.state.doc;
+    let end = -1;
+    before.descendants((node, at) => {
+      if (node.type.name === 'inline_math') end = at + 1 + node.content.size;
+    });
+    expect(end).toBeGreaterThan(0);
+    act(() => {
+      editor.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(before, end)),
+      );
+      editor.dispatch(editor.state.tr.insertText(' '));
+    });
+    expect(apply).toHaveBeenCalledWith(base, expected, true);
+    if (refuse) {
+      await waitFor(() => expect(retain).toHaveBeenCalledWith(base, expected));
+      expect(editor.state.doc.eq(before)).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Review draft' }));
+      expect(
+        (
+          screen.getByRole('textbox', {
+            name: 'Unapplied text',
+          }) as HTMLTextAreaElement
+        ).value,
+      ).toBe(expected.replaceAll('\r\n', '\n'));
+    } else {
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(editor.state.selection.$head.parent.type.name).toBe('paragraph');
+      expect(editor.state.selection.$head.nodeBefore?.text).toBe(' ');
+      if (suffix.startsWith('  '))
+        expect(editor.state.selection.$head.nodeAfter?.type.name).toBe(
+          'hard_break',
+        );
+    }
+  },
+);
+
+it('refreshes wikilink appearance on the same button when its target becomes ambiguous and resolves again', () => {
+  const source = '[[Guide]]';
+  const props = propsFor(source);
+  const span = { from: 0, to: source.length, raw: source, target: 'Guide' };
+  const openNote = vi.fn();
+  const resolved = [
+    { span, status: 'resolved' as const, targetId: 'Guide.md' },
+  ];
+  const ui = render(
+    <RenderedEditor {...props} openNote={openNote} wikilinks={resolved} />,
+  );
+  const button = screen.getByRole('button', { name: 'Guide' });
+  expect(button).not.toHaveAttribute('data-missing');
+  ui.rerender(
+    <RenderedEditor
+      {...props}
+      openNote={openNote}
+      wikilinks={[{ span, status: 'ambiguous' }]}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Guide' })).toBe(button);
+  expect(button).toHaveAttribute('data-missing', 'true');
+  fireEvent.click(button);
+  expect(openNote).not.toHaveBeenCalled();
+  ui.rerender(
+    <RenderedEditor {...props} openNote={openNote} wikilinks={resolved} />,
+  );
+  expect(screen.getByRole('button', { name: 'Guide' })).toBe(button);
+  expect(button).not.toHaveAttribute('data-missing');
+  fireEvent.click(button);
+  expect(openNote).toHaveBeenCalledWith('Guide.md');
+  expect(props.apply).not.toHaveBeenCalled();
+});

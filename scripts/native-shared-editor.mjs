@@ -922,6 +922,18 @@ async function requireMathPresentation(enabled) {
 // The page-side observations below only read the focused surface and selection.
 async function verifyMathCorrection() {
   stage = 'math_baseline';
+  const errorNotices = () =>
+    sync(
+      `return [...document.querySelectorAll('.pn-notice[data-tone="error"]')].map(n => n.innerText)`,
+    );
+  const previousErrors = await errorNotices();
+  async function noNewMathErrors() {
+    assert.deepEqual(
+      await errorNotices(),
+      previousErrors,
+      'Math typing must not raise an application error',
+    );
+  }
   const preview = '[aria-label="Editable document"]';
   const formulas = () =>
     sync(
@@ -964,12 +976,14 @@ async function verifyMathCorrection() {
     'Unfinished dollar stays ordinary prose',
   );
   // Ordinary typed dollars are escaped in Markdown until a closing delimiter pairs them.
+  await noNewMathErrors();
   stage = 'math_unfinished_disk';
   await bytes(visualSaved + '\\$');
   stage = 'math_invalid_closed';
   await type('x^$');
   stage = 'math_invalid_disk';
   await bytes(visualSaved + '$x^$');
+  await noNewMathErrors();
   stage = 'math_invalid_caret';
   await requireDocumentCaret();
   stage = 'math_invalid_presentation';
@@ -1009,6 +1023,7 @@ async function verifyMathCorrection() {
     await keys([down(arrow), up(arrow)]);
   assert.equal(await caretOffset(), target);
   await type('3');
+  await noNewMathErrors();
   stage = 'math_corrected_caret';
   await requireDocumentCaret();
   stage = 'math_corrected_disk';
@@ -1050,6 +1065,71 @@ async function verifyMathCorrection() {
   assert.deepEqual(await formulas(), baseline);
   await checkpoint(
     'actual-preview-unfinished-invalid-corrected-math-undo-exact-file',
+  );
+  for (const [caseNumber, typed] of [
+    '$\\forr$',
+    '$$x$',
+    ' $\\frac{1}{2}$',
+  ].entries()) {
+    stage = 'math_draft_' + caseNumber;
+    await click(
+      await sync(
+        `return [...document.querySelectorAll(arguments[0] + ' p')].at(-1)`,
+        [preview],
+      ),
+    );
+    await chord('\uE010');
+    let step = 0;
+    for (const character of typed) {
+      stage = 'math_draft_' + caseNumber + '_key_' + step++;
+      if (character === '\n') await keys([down('\uE007'), up('\uE007')]);
+      else await type(character);
+      await requireDocumentCaret();
+      await noNewMathErrors();
+    }
+    stage = 'math_draft_' + caseNumber + '_save';
+    try {
+      if (caseNumber === 0 || caseNumber === 2)
+        await bytes(visualSaved + typed);
+      else
+        await waitFor(() =>
+          sync(
+            `return document.querySelector('[aria-label="Document save status"]')?.textContent === 'Saved to file'`,
+          ),
+        );
+    } catch (error) {
+      await clickButton('Source');
+      const details = await sync(
+        `return [...document.querySelectorAll('.pn-notice button')].find(b=>b.textContent.trim()==='Details') ?? null`,
+      );
+      if (details) await click(details);
+      await screenshot('screenshot-source.png');
+      throw error;
+    }
+    if (caseNumber === 0) {
+      stage = 'math_invalid_command_red';
+      await waitFor(() =>
+        sync(
+          `return [...document.querySelectorAll('.rendered-math-invalid .rendered-math-source')].some(n => n.textContent === arguments[0])`,
+          [typed],
+        ),
+      );
+    }
+    stage = 'math_draft_' + caseNumber + '_undo';
+    for (
+      let count = 0;
+      count < 30 && (await readFile(file, 'utf8')) !== visualSaved;
+      count++
+    ) {
+      const before = await readFile(file, 'utf8');
+      await chord('z');
+      await waitFor(async () => (await readFile(file, 'utf8')) !== before);
+    }
+    await bytes(visualSaved);
+    await noNewMathErrors();
+  }
+  await checkpoint(
+    'actual-preview-invalid-command-incomplete-dollars-fraction-typing-undo-exact-file',
   );
 }
 async function verifyPluginHistory() {

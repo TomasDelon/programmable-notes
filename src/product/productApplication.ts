@@ -97,6 +97,8 @@ export interface ProductSnapshot {
   };
   readonly updates?: ProductUpdateState;
   readonly recovery?: ProductRecoveryState;
+  /** Current authorization identity for chrome state, never document authority. */
+  readonly vaultScope?: string | null;
   readonly vaultLabel: string | null;
   /** Navigation metadata only; never a source/save failure or filesystem grant. */
   readonly inventoryStale?: boolean;

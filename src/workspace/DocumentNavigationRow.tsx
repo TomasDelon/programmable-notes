@@ -2,6 +2,7 @@ import type { ComponentType, DragEventHandler } from 'react';
 
 export interface DocumentNavigationRowProps {
   title: string;
+  pathLabel?: string;
   selected: boolean;
   depth?: number;
   icon: ComponentType<{ size: number; strokeWidth: number }>;
@@ -18,6 +19,7 @@ export interface DocumentNavigationRowProps {
 /** Presentation only: the host admits navigation and owns every drag operation. */
 export function DocumentNavigationRow({
   title,
+  pathLabel = title,
   selected,
   depth = 0,
   icon: Icon,
@@ -48,8 +50,8 @@ export function DocumentNavigationRow({
         width: 'calc(100% - ' + depth * 16 + 'px)',
       }}
       onClick={onOpen}
-      title={title}
-      aria-label={'Open ' + title}
+      title={pathLabel}
+      aria-label={'Open ' + pathLabel}
       aria-current={selected ? 'page' : undefined}
     >
       <Icon size={14} strokeWidth={1.65} />

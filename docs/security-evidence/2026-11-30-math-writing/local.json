@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "previousInstalledExecutableSha256": "882e360c0151d63c514f3e1889b26d7c70ceef481cd30104208ea98fe01fdc75",
+  "candidatePackageSha256": "4f8e0106bef6bf8845894ba7aa296b784d2ca59630568bd60723ed443870f9dd",
+  "candidateExecutableSha256": "23b7de2b1bfd51256716f2917a9f5e60e31a7ba1929f1b21050b8ee6af0d9563",
+  "previousObservation": {
+    "result": "reproduced",
+    "stage": "space-rejected",
+    "caret": "inside-complete-math-after-closing-dollar",
+    "errors": ["Your edit was kept for recovery."]
+  },
+  "candidateObservation": {
+    "result": "passed",
+    "stage": "controlled-writing-math-history",
+    "binarySha256": "23b7de2b1bfd51256716f2917a9f5e60e31a7ba1929f1b21050b8ee6af0d9563",
+    "caret": "inside-complete-math-after-closing-dollar",
+    "errors": [],
+    "invalidCommandRed": true,
+    "exactUndoRedo": true,
+    "incompleteDollarsEditable": true
+  },
+  "previousReceiptSha256": "99a5642ccf2a9c1fb55021ea51a1a0d97e6ec53e841ec02b63e3745420044b58",
+  "candidateReceiptSha256": "d05f83cce6ac5dbeb95948c0e6c63ccb0a742299b0a8fcf8961966bb29174687",
+  "scope": "Ordinary user, actual WebKitGTK executable, disposable documents and private XDG profile on the local Linux computer. No VM. Candidate was extracted from the inspected Debian package and has not yet replaced the system installation."
+}

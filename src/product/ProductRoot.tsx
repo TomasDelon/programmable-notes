@@ -3,6 +3,7 @@ import type {
   ProductPreferenceServices,
 } from './productPreferences';
 import { ConflictReviewDialog } from './ConflictReviewDialog';
+import { VaultDocumentTree } from './VaultDocumentTree';
 import { PendingConflictCopies } from './PendingConflictCopies';
 import { RecoveryCopyDialog } from './RecoveryCopyDialog';
 import { ProductUpdates } from './ProductUpdates';
@@ -10,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -44,7 +46,6 @@ import { AppearanceSettings, CorePluginSettings } from './CorePluginSettings';
 import { ProductDialog } from '../ui/ProductDialog';
 import { useNotifications } from '../ui/useNotifications';
 import { DocumentSurface } from '../workspace/DocumentSurface';
-import { DocumentNavigationRow } from '../workspace/DocumentNavigationRow';
 import { useDocumentSession } from '../workspace/useDocumentSession';
 import type { EditorCommands } from '../editor/SourceEditor';
 import {
@@ -57,6 +58,11 @@ import {
   type DocumentRuntimeProps,
 } from '../preview/DocumentRuntime';
 import type { RenderedRuntimeProps } from '../editor/rendered/RenderedRuntime';
+import {
+  buildLinkCatalog,
+  parseSourceWikilinks,
+  resolveWithCatalog,
+} from '../links';
 import { corePluginEnabled } from '../plugins/coreRegistry';
 import { isMdxSource } from '../sourceTypes';
 import '../web/web.css';
@@ -184,6 +190,42 @@ export function ProductRoot({
     latest.current = { application, id, editorMount, mode };
   });
   const source = document?.witness.source ?? '';
+  const sourcePath = document?.logicalPath;
+  const linkSpans = useMemo(() => {
+    if (!sourcePath || !isMdxSource(sourcePath)) return [];
+    try {
+      return parseSourceWikilinks(source, sourcePath);
+    } catch {
+      // Unparseable or over-budget source stays editable with no link targets.
+      return [];
+    }
+  }, [source, sourcePath]);
+  const linkCatalog = useMemo(
+    () =>
+      buildLinkCatalog(
+        snapshot.entries.flatMap((entry) => {
+          if (entry.kind !== 'file' || !isMdxSource(entry.logicalPath))
+            return [];
+          const path = entry.logicalPath;
+          const slash = path.lastIndexOf('/');
+          return [
+            {
+              id: path,
+              title: path.slice(slash + 1, path.lastIndexOf('.')),
+              folder: slash < 0 ? '' : path.slice(0, slash),
+              trashed: false,
+              source: '',
+            },
+          ];
+        }),
+      ),
+    [snapshot.entries],
+  );
+  const wikilinks = useMemo(
+    () =>
+      snapshot.inventoryStale ? [] : resolveWithCatalog(linkSpans, linkCatalog),
+    [snapshot.inventoryStale, linkSpans, linkCatalog],
+  );
   const reactEnabled = corePluginEnabled(preferences.corePlugins, 'react');
   const updateInputExcluded = updateExcludesInput(snapshot.updates?.phase);
 
@@ -588,20 +630,25 @@ export function ProductRoot({
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   });
-  const entries = [...snapshot.entries];
-  for (const loaded of snapshot.loadedDocuments)
-    if (
-      !entries.some(
-        (entry) =>
-          entry.kind === 'file' && entry.logicalPath === loaded.logicalPath,
-      )
-    )
-      entries.push({
+  const entries = useMemo(() => {
+    const merged = [...snapshot.entries];
+    const present = new Set(
+      merged
+        .filter((entry) => entry.kind === 'file')
+        .map((entry) => entry.logicalPath),
+    );
+    for (const loaded of snapshot.loadedDocuments) {
+      if (present.has(loaded.logicalPath)) continue;
+      present.add(loaded.logicalPath);
+      merged.push({
         kind: 'file',
         logicalPath: loaded.logicalPath,
         loadedSessionId: loaded.sessionId,
         bytes: 0,
       });
+    }
+    return merged;
+  }, [snapshot.entries, snapshot.loadedDocuments]);
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
@@ -846,35 +893,13 @@ export function ProductRoot({
             Files may be out of date. Refresh to retry.
           </p>
         )}
-        <nav aria-label="Vault documents">
-          {entries
-            .filter((entry) =>
-              entry.logicalPath
-                .toLocaleLowerCase()
-                .includes(query.toLocaleLowerCase()),
-            )
-            .map((entry) =>
-              entry.kind === 'directory' ? (
-                <p
-                  key={'directory:' + entry.logicalPath}
-                  className="web-detail-path"
-                  aria-label={'Folder ' + entry.logicalPath}
-                >
-                  <FolderOpen size={15} /> {entry.logicalPath}
-                </p>
-              ) : (
-                <DocumentNavigationRow
-                  key={'file:' + entry.logicalPath}
-                  title={entry.logicalPath}
-                  selected={!!id && entry.loadedSessionId === id}
-                  icon={FileText}
-                  onOpen={() =>
-                    openEntry(entry.loadedSessionId ?? entry.logicalPath)
-                  }
-                />
-              ),
-            )}
-        </nav>
+        <VaultDocumentTree
+          entries={entries}
+          selectedSessionId={id}
+          query={query}
+          onOpen={openEntry}
+          vaultScope={snapshot.vaultScope ?? null}
+        />
         {!snapshot.vaultLabel && (
           <p>Choose a local folder to open your notes.</p>
         )}
@@ -949,6 +974,28 @@ export function ProductRoot({
                           session: application.session(id),
                           documentKey: id,
                           sourcePath: metadata.logicalPath,
+                          wikilinks,
+                          onOpenNote: (path) => {
+                            const current = application.snapshot();
+                            if (
+                              !mounted.current ||
+                              latest.current.application !== application ||
+                              latest.current.editorMount !== editorMount ||
+                              current.selectedSessionId !== id ||
+                              current.inventoryStale ||
+                              current.entries !== snapshot.entries ||
+                              !application
+                                .session(id)
+                                .isCurrent(document.witness) ||
+                              !wikilinks.some(
+                                (link) =>
+                                  link.status === 'resolved' &&
+                                  link.targetId === path,
+                              )
+                            )
+                              return;
+                            openEntry(path);
+                          },
                           histories,
                           commandsRef: commands,
                           onChange: () => {},

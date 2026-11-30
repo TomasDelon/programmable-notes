@@ -383,3 +383,28 @@ test('arrow navigation enters and leaves displayed mathematics from neighboring 
   await expect(editor).toBeFocused();
   expect(await exported(page)).toEqual(Buffer.from(original));
 });
+
+for (const raw of ['$\\forr$', '$$x$', '$\\frac{1}{2}$']) {
+  test(
+    'typing incomplete or invalid mathematics remains editable: ' + raw,
+    async ({ page }) => {
+      const editor = await open(page, '# Typing\n\nHere.\n');
+      await editor.getByText('Here.', { exact: true }).click();
+      await page.keyboard.press('End');
+      for (const character of raw) {
+        await page.keyboard.type(character);
+        await expect(editor).toBeFocused();
+        await expect(page.getByRole('alert')).toHaveCount(0);
+      }
+      if (raw === '$\\forr$')
+        await expect(
+          editor.locator('.rendered-math-invalid .rendered-math-source'),
+        ).toHaveText(raw);
+      else if (raw === '$$x$')
+        await expect(
+          editor.getByText('Here.' + raw, { exact: true }),
+        ).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    },
+  );
+}

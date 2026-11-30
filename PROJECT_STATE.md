@@ -4,6 +4,24 @@ Updated 30 November 2026. The approved Linux finish plan remains in progress.
 The approved working branch is fix/preview-markdown-input. Preserve all local
 edits, retained fixtures, Recovery records and failed receipts.
 
+## Desktop parity work in progress
+
+The owner prioritized ordinary writing, mathematical error tolerance and the
+sidebar after comparing the installed app with the web product. A live recovery
+notice was traced to typing one space immediately after a final `$x$` while its
+caret remained inside the math node. The correction retains that new space as
+prose and preserves existing physical spaces, hard breaks and source outside the
+edit. The full local check and package inspection pass. Actual local WebKitGTK
+keyboard controls reproduced the prior failure and verified the packaged
+correction, invalid-command coloring, incomplete dollars and exact undo/redo.
+System installation is pending. See the [dated evidence](docs/security-evidence/2026-11-30-math-writing/README.md).
+
+Wikilink navigation and a collapsible vault tree are implemented in the same
+working candidate. The owner deferred mobile/touch and explicitly superseded
+VM-based testing with direct Linux tests on disposable documents and controlled
+components. See [the parity audit](docs/plans/desktop-web-parity.md). Private
+owner diagnostic text and retained test receipts stay under ignored local paths.
+
 ## Current Linux implementation
 
 Review changes and Save my version as a copy use the canonical session and an editor-only, grant-free exclusive-create operation. A lost acknowledgement keeps the original paused and gates retries on read-only inspection. Copy choices are bound to the displayed session, local witness, observed revision and vault. The installed writer journey verified both exact files after restart. The installed Settings journey verified undo across a Mathematics toggle and correction of invalid TeX on the document surface. See the [dated receipts](docs/security-evidence/2026-11-30-conflict-copy/README.md).
@@ -12,7 +30,7 @@ The installed candidate above is commit `0817fd0`. Both required CI jobs passed 
 
 An ordinary writer can change the original after the final check or continue through an unlinked descriptor. Safe conflict replacement still needs a proved retention strategy. File moves now have a native intent journal and live single-process reservations for both names and the known source inode. Relocation still needs cross-process publication guards, verified move outcomes and recovery before reference rewrites or Trash can use it. The reference preview identifies exact occurrences and requires acknowledgement for affected missing targets.
 
-Browser input-method transport exercised a touch-selected paragraph, a Japanese composition and undo against exact mixed source. Physical touch and IME require installed input testing. Inline React requires the reviewed 8 GiB guest plus host overhead. The inactive updater can reconcile a recorded attempt against PackageKit history and package state. Activation requires a verified immutable handoff to the privileged installer as well as owner-approved distribution.
+Browser input-method transport exercised a touch-selected paragraph, a Japanese composition and undo against exact mixed source. The owner deferred mobile and touch work. Physical IME remains unverified. The owner superseded the VM testing approach with direct Linux functional tests using disposable files and controlled components. Favor the simplest scalable architecture and justify extra infrastructure by demonstrated need. The inactive updater can reconcile a recorded attempt against PackageKit history and package state. Activation requires a verified immutable handoff to the privileged installer as well as owner-approved distribution.
 
 The private task ledger is `.superpowers/sdd/approved-plan/progress.md`. Native relocation and copy tests use a private checkout-local TMPDIR when the host tmpfs is full. The earlier full native run failed during unrelated inventory fixture creation with ENOSPC. Source inspection, synthetic control checks and installed receipts have separate scopes.
 
