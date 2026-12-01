@@ -140,7 +140,7 @@ impl MoveIntent {
         intent.validate()?;
         Ok(intent)
     }
-    fn validate(&self) -> Result<(), IntentError> {
+    pub(super) fn validate(&self) -> Result<(), IntentError> {
         for endpoint in [&self.source, &self.destination] {
             if let Some((id, original)) = self.trash_slot_for(endpoint) {
                 if endpoint.logical_path != super::note_trash::private_payload_path(id, original)? {

@@ -29,6 +29,7 @@ use std::{
 const PRIVATE_ROOT: &str = ".programmable-notes";
 const TRASH: &str = "trash-v1";
 const MANIFEST: &str = "intent.json";
+const RESTORE_INTENT: &str = "restore-intent.json";
 const RESTORE_REVIEW: &str = "restore-review.json";
 const UNAVAILABLE: IntentError = IntentError::Rejected("Vault Trash custody is unavailable");
 const RESIDUE_PAGE_WORK: usize = 64;
@@ -743,6 +744,28 @@ pub struct PendingNoteRestore {
     pub destination: &'static str,
 }
 
+fn restore_placement(
+    vault: &Vault,
+    intent: &MoveIntent,
+    trash_id: String,
+) -> Result<PendingNoteRestore, IntentError> {
+    let Inspection::ArmedUnconfirmed {
+        intent,
+        source,
+        destination,
+    } = intent.clone().inspect(vault)
+    else {
+        return Err(UNAVAILABLE);
+    };
+    Ok(PendingNoteRestore {
+        operation_id: intent.operation_id,
+        trash_id,
+        destination_path: intent.destination.logical_path,
+        source: source.label(),
+        destination: destination.label(),
+    })
+}
+
 /// Recover the chosen restore path and its current placement after a lost
 /// reply. A matching location alone does not acknowledge the transfer.
 pub fn pending_note_trash_restores(vault: &Vault) -> Result<Vec<PendingNoteRestore>, IntentError> {
@@ -750,31 +773,21 @@ pub fn pending_note_trash_restores(vault: &Vault) -> Result<Vec<PendingNoteResto
     let root = observe_move(vault.root_descriptor())?;
     let mut restorations = Vec::new();
     for claim in &lock.claims {
-        let intent = get(&lock, claim)?;
-        let Some(FileMoveKind::NoteRestore { slot, .. }) = &intent.kind else {
+        let Some(intent) = discovered_restore(&lock, vault, claim, &root)? else {
             continue;
         };
-        if !intent.root.same_subject(&root) {
-            continue;
-        }
-        let trash_id = slot.clone();
-        let Inspection::ArmedUnconfirmed {
-            intent,
-            source,
-            destination,
-        } = intent.inspect(vault)
-        else {
+        let Some(FileMoveKind::NoteRestore { slot, .. }) = &intent.kind else {
             return Err(UNAVAILABLE);
         };
-        restorations.push(PendingNoteRestore {
-            operation_id: intent.operation_id,
-            trash_id,
-            destination_path: intent.destination.logical_path,
-            source: source.label(),
-            destination: destination.label(),
-        });
+        restorations.push(restore_placement(vault, &intent, slot.clone())?);
     }
     restorations.sort_by(|first, second| first.operation_id.cmp(&second.operation_id));
+    if restorations
+        .windows(2)
+        .any(|entries| entries[0].operation_id == entries[1].operation_id)
+    {
+        return Err(UNAVAILABLE);
+    }
     Ok(restorations)
 }
 
@@ -800,15 +813,57 @@ pub fn observe_restored_note(
     current_restore(&lock, vault, operation)
 }
 
+fn discovered_restore(
+    lock: &DurablePermits,
+    vault: &Vault,
+    claim: &Claim,
+    root: &DirectoryId,
+) -> Result<Option<MoveIntent>, IntentError> {
+    let intent = get(lock, claim)?;
+    if claim.phase != "held" || !intent.root.same_subject(root) {
+        return Ok(None);
+    }
+    match &intent.kind {
+        Some(FileMoveKind::NoteRestore { .. }) => Ok(Some(intent)),
+        Some(FileMoveKind::NoteTrash) => slot_restore(vault, &claim.id),
+        _ => Ok(None),
+    }
+}
+
+fn find_local_restore(
+    lock: &DurablePermits,
+    vault: &Vault,
+    operation: &str,
+) -> Result<Option<MoveIntent>, IntentError> {
+    let root = observe_move(vault.root_descriptor())?;
+    if let Some(claim) = lock.find(operation) {
+        let known = get(lock, claim)?;
+        if claim.phase != "held" || !known.root.same_subject(&root) {
+            return Err(UNAVAILABLE);
+        }
+        return Ok(Some(known));
+    }
+    let mut matched = None;
+    for claim in &lock.claims {
+        if let Some(intent) = discovered_restore(lock, vault, claim, &root)?
+            .filter(|intent| intent.operation_id == operation)
+        {
+            if matched.replace(intent).is_some() {
+                return Err(UNAVAILABLE);
+            }
+        }
+    }
+    Ok(matched)
+}
+
 fn restore_claims(
     lock: &DurablePermits,
     vault: &Vault,
     operation: &str,
 ) -> Result<Option<(MoveIntent, String)>, IntentError> {
-    let Some(claim) = lock.find(operation) else {
+    let Some(restored) = find_local_restore(lock, vault, operation)? else {
         return Ok(None);
     };
-    let restored = get(lock, claim)?;
     let Some(FileMoveKind::NoteRestore {
         slot,
         original_path,
@@ -818,8 +873,7 @@ fn restore_claims(
     };
     let old_claim = lock.find(slot).ok_or(UNAVAILABLE)?;
     let parked = get(lock, old_claim)?;
-    if claim.phase != "held"
-        || old_claim.phase != "held"
+    if old_claim.phase != "held"
         || parked.kind != Some(FileMoveKind::NoteTrash)
         || !restored
             .root
@@ -848,9 +902,7 @@ fn current_restore(
     vault: &Vault,
     operation: &str,
 ) -> Result<Option<NoteRestoreObservation>, IntentError> {
-    let Some((restored, slot)) = restore_claims(lock, vault, operation)? else {
-        return Ok(None);
-    };
+    let (restored, slot) = restore_claims(lock, vault, operation)?.ok_or(UNAVAILABLE)?;
     // Both names are resolved through the reviewed intent and current root.
     if restored
         .prepare_endpoint(vault, &restored.source)?
@@ -872,6 +924,151 @@ fn current_restore(
         destination_path: restored.destination.logical_path,
         revision,
     }))
+}
+
+const RESTORE_INTENT_DOMAIN: &[u8] = b"programmable-notes-vault-trash-restore-intent-v1";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreIntentRecord {
+    slot: DirectoryId,
+    manifest: DirectoryId,
+    record: DirectoryId,
+    intent: MoveIntent,
+}
+
+fn link_slot_record(
+    directory: &RelocationIntents,
+    name: &str,
+    encode: impl FnOnce(&File) -> Result<Vec<u8>, IntentError>,
+) -> Result<File, IntentError> {
+    let mut record = at(
+        &directory.directory,
+        ".",
+        libc::O_TMPFILE | libc::O_RDWR,
+        0o600,
+    )?;
+    record.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    record.write_all(&encode(&record)?)?;
+    record.sync_all()?;
+    let pinned =
+        CString::new(format!("/proc/self/fd/{}", record.as_raw_fd())).map_err(|_| UNAVAILABLE)?;
+    let name = CString::new(name).expect("Known private component");
+    if unsafe {
+        libc::linkat(
+            libc::AT_FDCWD,
+            pinned.as_ptr(),
+            directory.directory.as_raw_fd(),
+            name.as_ptr(),
+            libc::AT_SYMLINK_FOLLOW,
+        )
+    } < 0
+    {
+        return Err(IntentError::Incomplete);
+    }
+    Ok(record)
+}
+
+fn publish_slot_record(
+    directory: &RelocationIntents,
+    name: &str,
+    encode: impl FnOnce(&File) -> Result<Vec<u8>, IntentError>,
+) -> Result<File, IntentError> {
+    let record = link_slot_record(directory, name, encode)?;
+    directory
+        .directory
+        .sync_all()
+        .map_err(|_| IntentError::Incomplete)?;
+    Ok(record)
+}
+
+fn load_slot_restore(
+    directory: &RelocationIntents,
+    custody: &Custody,
+) -> Result<Option<(MoveIntent, File)>, IntentError> {
+    let (bytes, entry) = match directory.read_private_record(RESTORE_INTENT) {
+        Ok(record) => record,
+        Err(IntentError::PrivateIo(preparation::Error::Io(error)))
+            if error.kind() == ErrorKind::NotFound =>
+        {
+            return Ok(None);
+        }
+        Err(reason) => return Err(reason),
+    };
+    let envelope: Envelope<RestoreIntentRecord> =
+        serde_json::from_slice(&bytes).map_err(|_| UNAVAILABLE)?;
+    let stored = envelope.custody;
+    let intent = &stored.intent;
+    intent.validate()?;
+    let Some(FileMoveKind::NoteRestore {
+        slot,
+        original_path,
+    }) = &intent.kind
+    else {
+        return Err(UNAVAILABLE);
+    };
+    if !stored.slot.same_subject(&custody.slot)
+        || !stored.manifest.same_subject(&custody.manifest)
+        || !stored.record.same_subject(&regular(&entry, &custody.slot)?)
+        || intent.operation_id == *slot
+        || slot != &custody.intent.operation_id
+        || original_path != &custody.intent.original_path
+        || !intent.root.same_subject(&custody.intent.vault)
+        || intent.destination.logical_path != custody.intent.original_path
+        || !intent
+            .destination
+            .parent
+            .same_subject(&custody.intent.parent)
+        || !intent.source.parent.same_subject(&custody.slot)
+        || intent.source.logical_path != private_payload_path(slot, original_path)?
+        || !intent
+            .source_generation
+            .as_ref()
+            .is_some_and(|note| note.same_subject(&custody.intent.note))
+        || encode_record(RESTORE_INTENT_DOMAIN, &stored)? != bytes
+    {
+        return Err(UNAVAILABLE);
+    }
+    Ok(Some((stored.intent, entry)))
+}
+
+fn slot_restore(vault: &Vault, slot: &str) -> Result<Option<MoveIntent>, IntentError> {
+    let (directory, custody) = read_slot(vault, slot)?.ok_or(UNAVAILABLE)?;
+    Ok(load_slot_restore(&RelocationIntents { directory }, &custody)?.map(|(intent, _)| intent))
+}
+
+fn record_slot_restore(vault: &Vault, slot: &str, intent: &MoveIntent) -> Result<(), IntentError> {
+    let (directory, custody) = read_slot(vault, slot)?.ok_or(UNAVAILABLE)?;
+    if intent.destination.logical_path != custody.intent.original_path
+        || !intent
+            .destination
+            .parent
+            .same_subject(&custody.intent.parent)
+    {
+        return Err(UNAVAILABLE);
+    }
+    let directory = RelocationIntents { directory };
+    let record = publish_slot_record(&directory, RESTORE_INTENT, |entry| {
+        encode_record(
+            RESTORE_INTENT_DOMAIN,
+            &RestoreIntentRecord {
+                slot: custody.slot.clone(),
+                manifest: custody.manifest.clone(),
+                record: regular(entry, &custody.slot)?,
+                intent: intent.clone(),
+            },
+        )
+    })?;
+    let (stored, named) = load_slot_restore(&directory, &custody)
+        .map_err(|_| IntentError::Incomplete)?
+        .ok_or(IntentError::Incomplete)?;
+    if stored != *intent
+        || file_identity(&named.metadata().map_err(|_| IntentError::Incomplete)?)
+            != file_identity(&record.metadata().map_err(|_| IntentError::Incomplete)?)
+    {
+        return Err(IntentError::Incomplete);
+    }
+    Ok(())
 }
 
 const RESTORE_REVIEW_DOMAIN: &[u8] = b"programmable-notes-vault-trash-restore-review-v1";
@@ -921,9 +1118,7 @@ pub fn read_reviewed_restore(
         return Err(UNAVAILABLE);
     }
     let lock = coordination::read_permit()?.ok_or(UNAVAILABLE)?;
-    let Some((intent, slot)) = restore_claims(&lock, vault, operation)? else {
-        return Ok(None);
-    };
+    let (intent, slot) = restore_claims(&lock, vault, operation)?.ok_or(UNAVAILABLE)?;
     let (directory, custody) = read_slot(vault, &slot)?.ok_or(UNAVAILABLE)?;
     let reader = RelocationIntents { directory };
     let Some((reviewed, _)) = load_restore_review(&reader, &custody)? else {
@@ -962,41 +1157,17 @@ pub fn record_reviewed_restore(
         return Ok(());
     }
 
-    // Only the complete, synced record can reach the fixed private name.
-    let mut record = at(
-        &directory.directory,
-        ".",
-        libc::O_TMPFILE | libc::O_RDWR,
-        0o600,
-    )?;
-    record.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    let receipt = RestoreReview {
-        slot: custody.slot.clone(),
-        manifest: custody.manifest.clone(),
-        record: regular(&record, &custody.slot)?,
-        observation: expected.clone(),
-    };
-    record.write_all(&encode_record(RESTORE_REVIEW_DOMAIN, &receipt)?)?;
-    record.sync_all()?;
-    let pinned =
-        CString::new(format!("/proc/self/fd/{}", record.as_raw_fd())).map_err(|_| UNAVAILABLE)?;
-    let name = CString::new(RESTORE_REVIEW).expect("Known private component");
-    if unsafe {
-        libc::linkat(
-            libc::AT_FDCWD,
-            pinned.as_ptr(),
-            directory.directory.as_raw_fd(),
-            name.as_ptr(),
-            libc::AT_SYMLINK_FOLLOW,
+    let record = publish_slot_record(&directory, RESTORE_REVIEW, |entry| {
+        encode_record(
+            RESTORE_REVIEW_DOMAIN,
+            &RestoreReview {
+                slot: custody.slot.clone(),
+                manifest: custody.manifest.clone(),
+                record: regular(entry, &custody.slot)?,
+                observation: expected.clone(),
+            },
         )
-    } < 0
-    {
-        return Err(IntentError::Incomplete);
-    }
-    directory
-        .directory
-        .sync_all()
-        .map_err(|_| IntentError::Incomplete)?;
+    })?;
     let (confirmed, placed) = load_restore_review(&directory, &custody)
         .map_err(|_| IntentError::Incomplete)?
         .ok_or(IntentError::Incomplete)?;
@@ -1007,6 +1178,16 @@ pub fn record_reviewed_restore(
         return Err(IntentError::Incomplete);
     }
     Ok(())
+}
+
+fn restore_binding(slot: &str, revision: &str, destination: &str, operation: &str) -> String {
+    coordination::hash(&[
+        b"trash-restore-binding-v1",
+        slot.as_bytes(),
+        revision.as_bytes(),
+        destination.as_bytes(),
+        operation.as_bytes(),
+    ])
 }
 
 fn restore_intent(
@@ -1053,13 +1234,7 @@ fn restore_intent(
             parent,
         },
         expected: current.observed.expected,
-        grant_binding: Some(coordination::hash(&[
-            b"trash-restore-binding-v1",
-            slot.as_bytes(),
-            revision.as_bytes(),
-            destination.as_bytes(),
-            operation.as_bytes(),
-        ])),
+        grant_binding: Some(restore_binding(slot, revision, destination, operation)),
         source_generation: Some(current.observed.note),
         kind: Some(FileMoveKind::NoteRestore {
             slot: slot.into(),
@@ -1069,7 +1244,8 @@ fn restore_intent(
 }
 
 /// Restore the exact currently observed note to an explicitly chosen path.
-/// Both attempts remain protected until their delivery is acknowledged.
+/// The original endpoint can reuse its existing hold. A different endpoint
+/// needs its own hold before dispatch, including an empty destination.
 pub fn restore_trashed_note(
     vault: &Vault,
     slot: &str,
@@ -1087,11 +1263,337 @@ pub fn restore_trashed_note(
     if lock.find(operation).is_some() || lock.folder(operation).is_some() {
         return Uncertain;
     }
-    if lock.at_capacity() {
+    let Ok(None) = find_local_restore(&lock, vault, operation) else {
+        return Uncertain;
+    };
+    let Some(parked) = lock.find(slot).filter(|claim| claim.phase == "held") else {
         return Refused;
-    }
+    };
+    let Ok(parked) = get(&lock, parked) else {
+        return Uncertain;
+    };
+    let Ok(None) = slot_restore(vault, slot) else {
+        return Uncertain;
+    };
     let Ok(intent) = restore_intent(&lock, vault, slot, revision, destination, operation) else {
         return Refused;
     };
-    dispatch(&lock, vault, &intent)
+    if parked.source.logical_path != intent.destination.logical_path
+        || !parked
+            .source
+            .parent
+            .same_subject(&intent.destination.parent)
+    {
+        if lock.at_capacity() {
+            return Refused;
+        }
+        return dispatch(&lock, vault, &intent);
+    }
+    // Both names and the original inode are already protected.
+    if record_slot_restore(vault, slot, &intent).is_err() {
+        return Uncertain;
+    }
+    if finish_rename(vault, &intent).is_ok_and(|placed| placed) {
+        NoteTrashOutcome::Placed
+    } else {
+        Uncertain
+    }
+}
+
+fn sync_recovered_restore(
+    lock: &DurablePermits,
+    vault: &Vault,
+    intent: &MoveIntent,
+    slot: &str,
+) -> Result<(), IntentError> {
+    if let Some(claim) = lock.find(&intent.operation_id) {
+        lock.directory.sync_all()?;
+        if get(lock, claim)? != *intent {
+            return Err(UNAVAILABLE);
+        }
+        return Ok(());
+    }
+
+    let (directory, custody) = read_slot(vault, slot)?.ok_or(UNAVAILABLE)?;
+    let directory = RelocationIntents { directory };
+    let (stored, entry) = load_slot_restore(&directory, &custody)?.ok_or(UNAVAILABLE)?;
+    if stored != *intent {
+        return Err(UNAVAILABLE);
+    }
+    entry.sync_all()?;
+    directory.directory.sync_all()?;
+    let (stored, named) = load_slot_restore(&directory, &custody)?.ok_or(UNAVAILABLE)?;
+    if stored != *intent || file_identity(&entry.metadata()?) != file_identity(&named.metadata()?) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(())
+}
+
+/// Explicitly resume the same durable attempt after inspecting its unplaced
+/// source and destination. Both path protection and source revision still apply.
+pub fn resume_trash_restore(
+    vault: &Vault,
+    expected: &PendingNoteRestore,
+    observed: &NoteTrashObservation,
+) -> NoteTrashOutcome {
+    resume_trash_restore_with(vault, expected, observed, sync_recovered_restore)
+}
+
+fn resume_trash_restore_with(
+    vault: &Vault,
+    expected: &PendingNoteRestore,
+    observed: &NoteTrashObservation,
+    sync_record: impl FnOnce(&DurablePermits, &Vault, &MoveIntent, &str) -> Result<(), IntentError>,
+) -> NoteTrashOutcome {
+    use NoteTrashOutcome::{Placed, Refused, Uncertain};
+    if expected.source != "matches"
+        || expected.destination != "absent"
+        || expected.trash_id != observed.operation_id
+        || !record::valid_id(&expected.operation_id)
+        || !record::valid_id(&expected.trash_id)
+    {
+        return Refused;
+    }
+    let Ok(lock) = coordination::exclusive() else {
+        return Uncertain;
+    };
+    let Ok(Some((intent, slot))) = restore_claims(&lock, vault, &expected.operation_id) else {
+        return Refused;
+    };
+    let Ok(Some(current)) = current_note(&lock, vault, &slot) else {
+        return Refused;
+    };
+    if current.observation != *observed
+        || intent.grant_binding.as_deref()
+            != Some(
+                restore_binding(
+                    &slot,
+                    &current.observation.revision,
+                    &intent.destination.logical_path,
+                    &intent.operation_id,
+                )
+                .as_str(),
+            )
+        || !restore_placement(vault, &intent, slot.clone())
+            .is_ok_and(|placement| placement == *expected)
+    {
+        return Refused;
+    }
+    if sync_record(&lock, vault, &intent, &slot).is_ok()
+        && finish_rename(vault, &intent).is_ok_and(|placed| placed)
+    {
+        Placed
+    } else {
+        Uncertain
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::Read,
+        process::{Command, Stdio},
+    };
+
+    const CASE: &str =
+        "relocation_intent::note_trash::tests::restore_intent_survives_exit_and_fences_pending_save";
+    const TRASH: &str = "00000000000000000000000000000091";
+    const RESTORE: &str = "00000000000000000000000000000092";
+    const ORIGINAL: &str = "original.md";
+    const ALTERNATE: &str = "alternate.md";
+    const SOURCE: &str = "\u{feff}# Trashed note\r\n";
+
+    fn launch(root: &Path, role: &str, target: &str, stage: &str) -> std::process::ExitStatus {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE, role, target, stage])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        write!(child.stdin.take().unwrap(), "{}", root.display()).unwrap();
+        child.wait().unwrap()
+    }
+
+    #[test]
+    fn restore_intent_survives_exit_and_fences_pending_save() {
+        let args = std::env::args().collect::<Vec<_>>();
+        let Some(role) = args
+            .iter()
+            .position(|value| matches!(value.as_str(), "restore-fixture" | "restore-persist"))
+        else {
+            for (target, stage) in [
+                (ORIGINAL, "recorded"),
+                (ORIGINAL, "placed"),
+                (ALTERNATE, "recorded"),
+                (ALTERNATE, "placed"),
+                (ALTERNATE, "invalid-sidecar"),
+            ] {
+                let root = std::env::temp_dir().join(format!(
+                    "pn-interrupted-restore-{}",
+                    crate::random_id().unwrap()
+                ));
+                fs::create_dir(&root).unwrap();
+                assert!(launch(&root, "restore-fixture", target, stage).success());
+            }
+            return;
+        };
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input).unwrap();
+        let root = Path::new(&input);
+        let target = &args[role + 1];
+        let stage = &args[role + 2];
+        super::super::configure_file_moves(&root.join("coordinator")).unwrap();
+        let vault_dir = root.join("vault");
+        if args[role] == "restore-persist" {
+            let vault = Vault::select_authorized(&vault_dir).unwrap();
+            let observation = observe_trashed_note(&vault, TRASH).unwrap().unwrap();
+            let permit = coordination::exclusive().unwrap();
+            let intent = restore_intent(
+                &permit,
+                &vault,
+                TRASH,
+                &observation.revision,
+                target,
+                RESTORE,
+            )
+            .unwrap();
+            let _lease = if stage == "invalid-sidecar"
+                || (stage == "recorded" && target == ORIGINAL)
+            {
+                let (directory, custody) = read_slot(&vault, TRASH).unwrap().unwrap();
+                Some(
+                    link_slot_record(&RelocationIntents { directory }, RESTORE_INTENT, |entry| {
+                        encode_record(
+                            RESTORE_INTENT_DOMAIN,
+                            &RestoreIntentRecord {
+                                slot: custody.slot.clone(),
+                                manifest: custody.manifest.clone(),
+                                record: regular(entry, &custody.slot)?,
+                                intent: intent.clone(),
+                            },
+                        )
+                    })
+                    .unwrap(),
+                )
+            } else if target == ORIGINAL {
+                record_slot_restore(&vault, TRASH, &intent).unwrap();
+                None
+            } else if stage == "recorded" {
+                let reader = RelocationIntents {
+                    directory: permit.directory.try_clone().unwrap(),
+                };
+                let claim = Claim::from_intent(&intent);
+                Some(
+                    link_slot_record(&reader, &claim.name(), |entry| {
+                        record::encode_active(&intent, &reader.directory, entry)
+                    })
+                    .unwrap(),
+                )
+            } else {
+                let claim = Claim::from_intent(&intent);
+                Some(publish(&permit, &claim, &intent).ok().unwrap())
+            };
+            if stage == "placed" {
+                assert!(finish_rename(&vault, &intent).unwrap());
+            }
+            std::process::exit(75);
+        }
+
+        fs::create_dir(&vault_dir).unwrap();
+        let mut store = Store::default();
+        let pending_save = store.prepare_save_as(&vault_dir.join(target)).unwrap();
+        fs::write(vault_dir.join(ORIGINAL), SOURCE).unwrap();
+        let inode = fs::metadata(vault_dir.join(ORIGINAL)).unwrap().ino();
+        let vault = Vault::select_authorized(&vault_dir).unwrap();
+        let note = store
+            .open_vault(&vault, &[ORIGINAL.into()])
+            .unwrap()
+            .remove(0);
+        prepare_note_trash(&store, &vault, &note.id, &note.revision, TRASH).unwrap();
+        assert_eq!(
+            place_prepared_note_trash(&store, &vault, &note.id, &note.revision, TRASH),
+            NoteTrashOutcome::Placed
+        );
+        assert_eq!(
+            launch(root, "restore-persist", target, stage).code(),
+            Some(75)
+        );
+        let reopened = Vault::select_authorized(&vault_dir).unwrap();
+        if stage == "invalid-sidecar" {
+            assert!(pending_note_trash_restores(&reopened).is_err());
+            assert!(observe_restored_note(&reopened, RESTORE).is_err());
+            assert!(!vault_dir.join(target).exists());
+            assert!(observe_trashed_note(&reopened, TRASH).unwrap().is_some());
+            return;
+        }
+        let records = pending_note_trash_restores(&reopened).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].operation_id, RESTORE);
+        assert_eq!(records[0].destination_path, *target);
+        assert!(store
+            .commit_save_as(pending_save, "Stale vacant destination")
+            .is_err());
+        if stage == "placed" {
+            assert_eq!(records[0].source, "absent");
+            assert_eq!(records[0].destination, "matches");
+            let recovered = observe_restored_note(&reopened, RESTORE).unwrap().unwrap();
+            record_reviewed_restore(&reopened, &recovered).unwrap();
+            assert_eq!(
+                read_reviewed_restore(&reopened, RESTORE).unwrap(),
+                Some(recovered)
+            );
+            let restored = vault_dir.join(target);
+            assert_eq!(fs::read_to_string(&restored).unwrap(), SOURCE);
+            assert_eq!(fs::metadata(restored).unwrap().ino(), inode);
+            return;
+        }
+        assert_eq!(records[0].source, "matches");
+        assert_eq!(records[0].destination, "absent");
+        assert!(observe_restored_note(&reopened, RESTORE).unwrap().is_none());
+        let parked = observe_trashed_note(&reopened, TRASH).unwrap().unwrap();
+        assert_eq!(
+            restore_trashed_note(&reopened, TRASH, &parked.revision, target, RESTORE),
+            NoteTrashOutcome::Uncertain
+        );
+        assert!(!vault_dir.join(target).exists());
+        let payload = vault_dir.join(private_payload_path(TRASH, ORIGINAL).unwrap());
+        assert_eq!(fs::read_to_string(&payload).unwrap(), SOURCE);
+        assert_eq!(fs::metadata(&payload).unwrap().ino(), inode);
+        assert_eq!(
+            resume_trash_restore_with(&reopened, &records[0], &parked, |_, _, _, _| {
+                Err(IntentError::Incomplete)
+            }),
+            NoteTrashOutcome::Uncertain
+        );
+        assert!(payload.exists());
+        assert!(!vault_dir.join(target).exists());
+
+        let mut stale = parked.clone();
+        stale.revision = "stale".into();
+        assert_eq!(
+            resume_trash_restore(&reopened, &records[0], &stale),
+            NoteTrashOutcome::Refused
+        );
+        let occupant = vault_dir.join(target);
+        fs::write(&occupant, "Independent destination").unwrap();
+        assert_eq!(
+            resume_trash_restore(&reopened, &records[0], &parked),
+            NoteTrashOutcome::Refused
+        );
+        assert_eq!(
+            fs::read_to_string(&occupant).unwrap(),
+            "Independent destination"
+        );
+        fs::rename(occupant, vault_dir.join("retained-occupant.md")).unwrap();
+        assert!(payload.exists());
+        assert_eq!(
+            resume_trash_restore(&reopened, &records[0], &parked),
+            NoteTrashOutcome::Placed
+        );
+        assert!(!payload.exists());
+        let restored = vault_dir.join(target);
+        assert_eq!(fs::read_to_string(&restored).unwrap(), SOURCE);
+        assert_eq!(fs::metadata(restored).unwrap().ino(), inode);
+    }
 }

@@ -79,8 +79,11 @@ acknowledgement, a missing parent, collision refusal, and explicit alternate
 restore. Read-only discovery reports incomplete slots and exact restore
 destinations. The backend now observes a restored note by its exact inode and
 parent, records the reviewed observation atomically and rereads that receipt
-after later edits. Both recorded protection claims still apply. New write
-admission, capacity for restore and safe legacy claim retirement remain open.
+after later edits. The original path and parent can be restored at catalog
+capacity using the original hold. Alternate locations still require a separate
+hold. Explicit resume after process exit verifies the parked bytes, destination
+and durable record before moving. Fresh write admission and safe legacy hold
+retirement remain open.
 See `.superpowers/sdd/note-trash/progress.md`.
 
 The file move dialog can review captured links and imports using accepted open

@@ -5,8 +5,8 @@ use native_documents::{
         begin_note_trash_residue, configure_file_moves, inspect_note_trash, observe_restored_note,
         observe_trashed_note, pending_note_trash_restores, pending_trashed_notes,
         pending_vault_file_moves, place_prepared_note_trash, prepare_note_trash,
-        read_reviewed_restore, record_reviewed_restore, restore_trashed_note, NoteTrashOutcome,
-        NoteTrashPlacement,
+        read_reviewed_restore, record_reviewed_restore, restore_trashed_note, FileMoveOutcome,
+        NoteTrashOutcome, NoteTrashPlacement,
     },
     Store, Vault,
 };
@@ -31,6 +31,135 @@ fn initialize_coordination() -> &'static Path {
         configure_file_moves(&private).unwrap();
         private
     })
+}
+
+#[test]
+fn restores_original_path_at_capacity_without_a_second_legacy_claim() {
+    const CHILD: &str = "pn-trash-at-capacity-stdin";
+    const ORIGINAL: &str = "origin/original.md";
+    const ALTERNATE: &str = "sub/alternate.md";
+    const TRASH: &str = "00000000000000000000000000000031";
+    const RESTORE: &str = "00000000000000000000000000000032";
+    const SOURCE: &str = "\u{feff}# Trashed note\r\n";
+
+    if std::env::args().any(|arg| arg == CHILD) {
+        let mut input = String::new();
+        std::io::stdin().read_to_string(&mut input).unwrap();
+        let root = Path::new(&input);
+        let root_path = root.join("vault");
+        let private = root.join("coordinator");
+        fs::create_dir_all(root_path.join("sub")).unwrap();
+        fs::create_dir(root_path.join("origin")).unwrap();
+        let original = root_path.join(ORIGINAL);
+        let alternate = root_path.join(ALTERNATE);
+        fs::write(&original, SOURCE).unwrap();
+        let inode = fs::metadata(&original).unwrap().ino();
+        configure_file_moves(&private).unwrap();
+        let vault = Vault::select_authorized(&root_path).unwrap();
+        let mut old = Store::default();
+        let stale = old
+            .open_vault(&vault, &[ORIGINAL.into()])
+            .unwrap()
+            .remove(0);
+        let pending = old.prepare_save_as(&original).unwrap();
+
+        let mut store = Store::default();
+        let note = store
+            .open_vault(&vault, &[ORIGINAL.into()])
+            .unwrap()
+            .remove(0);
+        prepare_note_trash(&store, &vault, &note.id, &note.revision, TRASH).unwrap();
+        assert_eq!(
+            place_prepared_note_trash(&store, &vault, &note.id, &note.revision, TRASH),
+            NoteTrashOutcome::Placed
+        );
+        for i in 1..64 {
+            let source = format!("unrelated-{i}.md");
+            let destination = format!("moved-{i}.md");
+            fs::write(root_path.join(&source), format!("Unrelated source {i}\n")).unwrap();
+            let mut unrelated = Store::default();
+            let row = unrelated
+                .open_vault(&vault, std::slice::from_ref(&source))
+                .unwrap()
+                .remove(0);
+            let operation = format!("{}0000000000000001", &row.id[..16]);
+            assert!(matches!(
+                unrelated.move_vault_file(
+                    &vault,
+                    &row.id,
+                    &row.revision,
+                    &source,
+                    &destination,
+                    &operation
+                ),
+                FileMoveOutcome::Confirmed { .. }
+            ));
+        }
+        let catalog = || fs::read_dir(private.join("file-moves-v1")).unwrap().count();
+        assert_eq!(catalog(), 64);
+        let move_inventory = pending_vault_file_moves(&vault).unwrap();
+        assert_eq!(move_inventory.len(), 63);
+        let parked = observe_trashed_note(&vault, TRASH).unwrap().unwrap();
+        assert_eq!(
+            restore_trashed_note(&vault, TRASH, &parked.revision, ALTERNATE, RESTORE),
+            NoteTrashOutcome::Refused
+        );
+        assert!(pending_note_trash_restores(&vault).unwrap().is_empty());
+        assert!(!alternate.exists());
+        fs::rename(root_path.join("origin"), root_path.join("original-parent")).unwrap();
+        fs::create_dir(root_path.join("origin")).unwrap();
+        assert_eq!(
+            restore_trashed_note(&vault, TRASH, &parked.revision, ORIGINAL, RESTORE),
+            NoteTrashOutcome::Refused
+        );
+        assert!(!original.exists());
+        assert!(pending_note_trash_restores(&vault).unwrap().is_empty());
+        fs::rename(
+            root_path.join("origin"),
+            root_path.join("replacement-parent"),
+        )
+        .unwrap();
+        fs::rename(root_path.join("original-parent"), root_path.join("origin")).unwrap();
+        assert_eq!(
+            restore_trashed_note(&vault, TRASH, &parked.revision, ORIGINAL, RESTORE),
+            NoteTrashOutcome::Placed
+        );
+        assert_eq!(catalog(), 64);
+        let reopened = Vault::select_authorized(&root_path).unwrap();
+        assert_eq!(pending_vault_file_moves(&reopened).unwrap(), move_inventory);
+        let pending_restores = pending_note_trash_restores(&reopened).unwrap();
+        assert_eq!(pending_restores.len(), 1);
+        assert_eq!(pending_restores[0].destination_path, ORIGINAL);
+        let reviewed = observe_restored_note(&reopened, RESTORE).unwrap().unwrap();
+        record_reviewed_restore(&reopened, &reviewed).unwrap();
+        assert_eq!(
+            read_reviewed_restore(&reopened, RESTORE).unwrap(),
+            Some(reviewed)
+        );
+        assert!(old.save(&stale.id, &stale.revision, "Stale grant").is_err());
+        assert!(old.commit_save_as(pending, "Stale Save As").is_err());
+        assert_eq!(fs::metadata(&original).unwrap().ino(), inode);
+        assert_eq!(fs::read(&original).unwrap(), SOURCE.as_bytes());
+        assert!(!alternate.exists());
+        return;
+    }
+
+    let root = std::env::temp_dir().join(format!(
+        "pn-note-trash-at-capacity-{}",
+        native_documents::new_vault_session_token().unwrap()
+    ));
+    fs::create_dir(&root).unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "restores_original_path_at_capacity_without_a_second_legacy_claim",
+            CHILD,
+        ])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    write!(child.stdin.take().unwrap(), "{}", root.display()).unwrap();
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]

@@ -37,6 +37,20 @@ through the original open descriptor created a new current observation while
 the historical review remained readable. A substituted file, copied receipt,
 replacement parent and unrelated vault were refused.
 
+A later native test filled the move catalog with the original Trash hold and
+63 ordinary move records. The same original path and parent restored without
+adding another catalog entry. An alternate path and a replacement parent
+at the same path were refused before dispatch at that capacity. The 63 ordinary
+records remained readable. Pre-existing save grants and pending Save As writes
+stayed blocked.
+
+Separate processes exited before and after the restore rename. Both the
+original-path record and the dedicated alternate claim protected a vacant
+destination from a previously selected Save As. Inspection recovered the actual
+placement from fresh vault authority. Explicit resume reread and synced the
+record before moving. A refused sync, stale review or independent occupant
+left the note parked. No restart replayed an operation automatically.
+
 ## Idle restart and navigation
 
 The optional authored-inline executable `5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc`
