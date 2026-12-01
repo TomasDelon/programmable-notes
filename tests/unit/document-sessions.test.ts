@@ -731,3 +731,77 @@ describe('single document move admission', () => {
     });
   });
 });
+
+describe('folder move session admission', () => {
+  it('reserves and adopts every affected session together, preserving their source witnesses', async () => {
+    const writer = vi.fn(saved);
+    const controller = new DocumentSessions(writer, async () => {});
+    const a = controller.attach({
+      ...baseline('a'),
+      logicalPath: 'Notes/A.mdx',
+    });
+    const b = controller.attach({
+      ...baseline('b'),
+      logicalPath: 'Notes/Sub/B.mdx',
+    });
+    const outside = controller.attach({
+      ...baseline('c'),
+      logicalPath: 'Notes-old/C.mdx',
+    });
+    const originals = [a.witness, b.witness];
+    const id = 'a'.repeat(32);
+    expect(() =>
+      controller.beginFolderMove(
+        [a.witness, outside.witness],
+        'Notes',
+        'Archive',
+        id,
+      ),
+    ).toThrow();
+    expect(controller.state('a').phase).toBe('open');
+    expect(controller.state('c').phase).toBe('open');
+
+    const group = controller.beginFolderMove(originals, 'Notes', 'Archive', id);
+    expect(controller.state('a').phase).toBe('moving');
+    expect(controller.state('b').phase).toBe('moving');
+    expect(controller.state('c').phase).toBe('open');
+    publish(outside, 'unrelated accepted text');
+    await controller.flush('c');
+    expect(await group.drain()).toEqual(
+      new Map([
+        ['a', 'disk-0'],
+        ['b', 'disk-0'],
+      ]),
+    );
+    group.assertReady();
+    expect(() =>
+      group.adopt(
+        new Map([
+          ['a', 'moved-a'],
+          ['b', 'disk-0'],
+        ]),
+      ),
+    ).toThrow();
+    expect(controller.state('a').logicalPath).toBe('Notes/A.mdx');
+    expect(controller.state('a').autosave.diskRevision).toBe('disk-0');
+    expect(controller.state('b').logicalPath).toBe('Notes/Sub/B.mdx');
+
+    group.adopt(
+      new Map([
+        ['a', 'moved-a'],
+        ['b', 'moved-b'],
+      ]),
+    );
+    group.finish();
+    expect(controller.state('a').logicalPath).toBe('Archive/A.mdx');
+    expect(controller.state('b').logicalPath).toBe('Archive/Sub/B.mdx');
+    expect([a.witness, b.witness]).toEqual(originals);
+    publish(b, 'continued');
+    await controller.flush('b');
+    expect(writer).toHaveBeenLastCalledWith({
+      documentId: 'b',
+      expectedDiskRevision: 'moved-b',
+      source: 'continued',
+    });
+  });
+});

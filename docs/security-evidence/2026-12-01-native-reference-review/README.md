@@ -40,6 +40,25 @@ process and its writing stayed open. The system package update and installed
 AppArmor path tests are pending. WebDriver evidence covers this editor workflow.
 Runtime containment, native Wayland and physical IME have separate gates.
 
+Two later test runs reused the exact extracted image. X11 key injection into a
+private French XKB layout produced trusted composition input in Source and
+Preview. Undo and redo preserved exact Unicode, BOM, CRLF and mode 0640. The first run exposed an
+incorrect fixture mode under umask 0077 and a private X server resetting its
+keymap. Both fixture corrections were applied before the passing run.
+
+A French AltGr stroke wrote a literal backslash, preserved exact undo and redo,
+and kept navigation closed. On the same private display, the US-layout
+Ctrl+backslash shortcut opened navigation with the document intact. WebKit
+reported trusted AltGraph and backslash key events while its AltGraph modifier
+query returned false. The first observer stopped at that unexpected modifier
+result. The passing observer used the actual event sequence and disk result.
+
+The real Settings check showed that the signed update channel was unavailable
+in this build. Normal editing and autosave continued afterward. All 38 separate
+native update policy tests passed, including synthetic tamper, downgrade,
+cancellation and interrupted-attempt checks. Signed distribution and the
+privileged installer handoff remain separate A13 gates.
+
 ## Folder relocation library
 
 The library tests exercised case-only placement, collision and symlink refusal,

@@ -18,9 +18,12 @@ fn held_folder_claim_blocks_preopened_descendants() {
             "writer" => exercise(scratch),
             "mover" => hold_and_move(scratch),
             "publisher" => exercise_normal_placement(scratch),
-            "collision" => exercise_late_collision(scratch),
+            "collision" => exercise_late_collision(scratch, false),
+            "wrong-observation" => exercise_late_collision(scratch, true),
             "crash" => interrupt_placement(scratch),
             "recover" => inspect_interrupted_placement(scratch),
+            "bind-group" => exercise_group_rebind(scratch, false),
+            "stale-group" => exercise_group_rebind(scratch, true),
             _ => panic!("Unknown test role"),
         }
         return;
@@ -139,7 +142,10 @@ fn exercise(scratch: &Path) {
     );
     run_role("publisher", scratch);
     run_role("collision", scratch);
+    run_role("wrong-observation", scratch);
     exercise_restart(scratch);
+    run_role("bind-group", scratch);
+    run_role("stale-group", scratch);
     let replacement = Vault::select_authorized(&copied).unwrap();
     assert!(claim.inspect(&replacement).is_err());
     assert_eq!(
@@ -152,10 +158,26 @@ fn exercise(scratch: &Path) {
         folder_claim::FolderClaim::load(&other, &receipt).is_err(),
         "copied private claim must fail custody check"
     );
+    std::fs::rename(root.join("destination"), root.join("moved-again")).unwrap();
+    assert_eq!(
+        inspect_vault_folder_claim(&fresh, &operation).unwrap(),
+        (FolderPlacement::Absent, FolderPlacement::Absent)
+    );
+    assert!(
+        writer
+            .save(&foreign.id, &foreign.revision, "unsafe displaced write")
+            .is_err(),
+        "protection must follow the observed foreign directory across another rename"
+    );
+    assert_eq!(
+        std::fs::read(root.join("moved-again/nested/note.md")).unwrap(),
+        b"external tree"
+    );
 }
 
 thread_local! {
     static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+    static BEFORE_REBIND: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
     static EXIT_AFTER_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 pub(super) fn before_rename() {
@@ -166,6 +188,12 @@ pub(super) fn before_rename() {
 pub(super) fn after_rename() {
     if EXIT_AFTER_RENAME.get() {
         std::process::exit(73);
+    }
+}
+
+pub(super) fn before_rebind() {
+    if let Some(action) = BEFORE_REBIND.take() {
+        action();
     }
 }
 
@@ -264,11 +292,17 @@ fn exercise_normal_placement(scratch: &Path) {
     assert!(!root.join("Never").exists());
 }
 
-fn exercise_late_collision(scratch: &Path) {
-    use std::fs;
+fn exercise_late_collision(scratch: &Path, wrong_observation: bool) {
+    use std::fs::{self, OpenOptions};
 
-    configure_file_moves(&scratch.join("collision-private")).unwrap();
-    let root = scratch.join("collision-vault");
+    let name = if wrong_observation {
+        "wrong-observation"
+    } else {
+        "collision"
+    };
+    let private = scratch.join(format!("{name}-private"));
+    configure_file_moves(&private).unwrap();
+    let root = scratch.join(format!("{name}-vault"));
     fs::create_dir_all(root.join("source")).unwrap();
     fs::write(root.join("source/keep.md"), "original").unwrap();
     let vault = Vault::select_authorized(&root).unwrap();
@@ -288,6 +322,44 @@ fn exercise_late_collision(scratch: &Path) {
     );
     assert_eq!(fs::read(root.join("source/keep.md")).unwrap(), b"original");
     assert_eq!(fs::read_dir(root.join("destination")).unwrap().count(), 0);
+
+    let observation = if wrong_observation {
+        let unrelated =
+            fs::read(scratch.join(
+                "publisher-private/file-moves-v1/00000000000000000000000000000002.folder-held",
+            ))
+            .unwrap();
+        let split = unrelated.iter().position(|byte| *byte == b'\n').unwrap();
+        unrelated[split..].to_vec()
+    } else {
+        b"\n{".to_vec()
+    };
+    let mut record = OpenOptions::new()
+        .append(true)
+        .open(
+            private
+                .join("file-moves-v1")
+                .join(format!("{operation}{}", folder_claim::SUFFIX)),
+        )
+        .unwrap();
+    record.write_all(&observation).unwrap();
+    record.sync_all().unwrap();
+    drop(record);
+    // A valid base claim remains inspectable after an interrupted or invalid
+    // observation append, but the operation cannot authorize any publication.
+    let fresh = Vault::select_authorized(&root).unwrap();
+    assert_eq!(
+        inspect_vault_folder_claim(&fresh, operation).unwrap(),
+        (FolderPlacement::Expected, FolderPlacement::Different)
+    );
+    let rows = pending_vault_folder_moves(&fresh).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].damaged_observation);
+    assert!(Store::default()
+        .create_vault(&fresh, "unrelated.md", "leave blocked until inspection")
+        .is_err());
+    assert!(!root.join("unrelated.md").exists());
+    assert_eq!(fs::read(root.join("source/keep.md")).unwrap(), b"original");
 }
 
 const INTERRUPTED: &str = "00000000000000000000000000000004";
@@ -345,4 +417,78 @@ fn inspect_interrupted_placement(scratch: &Path) {
         .create_vault(&vault, "destination/nested/unsafe.md", "blocked")
         .is_err());
     assert!(!root.join("destination/nested/unsafe.md").exists());
+}
+
+fn exercise_group_rebind(scratch: &Path, stale: bool) {
+    use std::fs;
+
+    let name = if stale { "stale-group" } else { "bind-group" };
+    configure_file_moves(&scratch.join(format!("{name}-private"))).unwrap();
+    let root = scratch.join(format!("{name}-vault"));
+    fs::create_dir_all(root.join("source/nested")).unwrap();
+    let vault = Vault::select_authorized(&root).unwrap();
+    let mut store = Store::default();
+    let first = store
+        .create_vault(&vault, "source/first.md", "first")
+        .unwrap();
+    let second = store
+        .create_vault(&vault, "source/nested/second.md", "second")
+        .unwrap();
+    store
+        .create_vault(&vault, "unrelated.md", "unrelated")
+        .unwrap();
+    let id = "00000000000000000000000000000005";
+    let revisions = &[
+        (first.id.as_str(), first.revision.as_str()),
+        (second.id.as_str(), second.revision.as_str()),
+    ];
+    assert_eq!(
+        store.move_vault_folder(&vault, "source", "destination", id, &revisions[..1]),
+        FolderRebindOutcome::Refused
+    );
+    assert!(pending_vault_folder_moves(&vault).unwrap().is_empty());
+    assert!(!root.join("destination").exists());
+    if stale {
+        let changed = root.join("destination/nested/second.md");
+        BEFORE_REBIND.replace(Some(Box::new(move || {
+            fs::write(changed, "external").unwrap()
+        })));
+    }
+    let result = store.move_vault_folder(&vault, "source", "destination", id, revisions);
+    assert_eq!(
+        fs::read(root.join("destination/first.md")).unwrap(),
+        b"first"
+    );
+    if stale {
+        assert_eq!(result, FolderRebindOutcome::Uncertain);
+        assert_eq!(
+            fs::read(root.join("destination/nested/second.md")).unwrap(),
+            b"external"
+        );
+        for document in [first, second] {
+            let grant = &store.grants[&document.id];
+            assert_eq!(grant.logical_path, document.logical_path);
+            assert_eq!(grant.revision, document.revision);
+        }
+    } else {
+        let FolderRebindOutcome::Rebound { grants } = result else {
+            panic!("Group adoption failed: {result:?}");
+        };
+        assert_eq!(grants.len(), 2);
+        for document in [first, second] {
+            let rebound = grants
+                .iter()
+                .find(|row| row.grant_id == document.id)
+                .unwrap();
+            let old = document.logical_path.strip_prefix("source/").unwrap();
+            assert_eq!(rebound.logical_path, format!("destination/{old}"));
+            assert_ne!(rebound.revision, document.revision);
+            assert_eq!(
+                store.grants[&document.id].logical_path,
+                rebound.logical_path
+            );
+            assert_eq!(store.grants[&document.id].revision, rebound.revision);
+        }
+    }
+    assert_eq!(pending_vault_folder_moves(&vault).unwrap().len(), 1);
 }

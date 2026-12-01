@@ -53,6 +53,11 @@ export interface PersistenceReservation {
     next: AcceptedSource & { readonly diskRevision: string },
   ): void;
   /** Caller must retain competing versions and validate the checked observation. */
+  assertCanReconcile(
+    expected: AcceptedSource & { readonly diskRevision: string },
+    next: AcceptedSource,
+    baseline: DiskBaseline,
+  ): void;
   reconcile(
     expected: AcceptedSource & { readonly diskRevision: string },
     next: AcceptedSource,
@@ -177,6 +182,36 @@ export class AutosaveCoordinator {
       if (this.entries.get(documentId) !== entry || entry.reservation !== token)
         throw Error('Persistence reservation is no longer current.');
     };
+    const assertCanReconcile: PersistenceReservation['assertCanReconcile'] = (
+      expected,
+      next,
+      baseline,
+    ) => {
+      requireHeld();
+      if (
+        entry.running ||
+        entry.error ||
+        !entry.durable ||
+        expected.documentId !== documentId ||
+        next.documentId !== documentId ||
+        expected.editorRevision !== entry.latest.editorRevision ||
+        expected.source !== entry.latest.source ||
+        expected.diskRevision !== entry.diskBaseline.revision ||
+        !validRevision(next.editorRevision) ||
+        !(
+          next.editorRevision === expected.editorRevision + 1 ||
+          (next.editorRevision === expected.editorRevision &&
+            next.source === expected.source)
+        ) ||
+        typeof next.source !== 'string' ||
+        typeof baseline.source !== 'string' ||
+        typeof baseline.revision !== 'string' ||
+        !baseline.revision
+      )
+        throw Error(
+          'Reconciliation is stale, unsettled or has an unresolved write.',
+        );
+    };
     return {
       settled: async () => {
         requireHeld();
@@ -218,31 +253,9 @@ export class AutosaveCoordinator {
         };
         this.notify(entry);
       },
+      assertCanReconcile,
       reconcile: (expected, next, baseline) => {
-        requireHeld();
-        if (
-          entry.running ||
-          entry.error ||
-          !entry.durable ||
-          expected.documentId !== documentId ||
-          next.documentId !== documentId ||
-          expected.editorRevision !== entry.latest.editorRevision ||
-          expected.source !== entry.latest.source ||
-          expected.diskRevision !== entry.diskBaseline.revision ||
-          !validRevision(next.editorRevision) ||
-          !(
-            next.editorRevision === expected.editorRevision + 1 ||
-            (next.editorRevision === expected.editorRevision &&
-              next.source === expected.source)
-          ) ||
-          typeof next.source !== 'string' ||
-          typeof baseline.source !== 'string' ||
-          typeof baseline.revision !== 'string' ||
-          !baseline.revision
-        )
-          throw Error(
-            'Reconciliation is stale, unsettled or has an unresolved write.',
-          );
+        assertCanReconcile(expected, next, baseline);
         const snapshot = {
           editorRevision: next.editorRevision,
           source: next.source,

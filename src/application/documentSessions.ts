@@ -474,8 +474,79 @@ export class DocumentSessions {
     destinationPath: string,
     operationId: string,
   ) {
-    const id = expected.sessionId;
-    const entry = this.get(id);
+    const entry = this.requireMoveEntry(expected, destinationPath, operationId);
+    return this.holdMove(entry, destinationPath, operationId);
+  }
+
+  /** The vault use case supplies every affected current session in its scope. */
+  beginFolderMove(
+    expected: readonly SourceWitness[],
+    source: string,
+    destination: string,
+    operationId: string,
+  ) {
+    const prefix = source + '/';
+    if (
+      this.aggregateClose ||
+      !source ||
+      !destination ||
+      source === destination ||
+      destination.startsWith(prefix) ||
+      !/^[0-9a-f]{32}$/.test(operationId) ||
+      expected.length > this.entries.size ||
+      new Set(expected.map((witness) => witness.sessionId)).size !==
+        expected.length
+    )
+      throw Error('Folder move admission is invalid.');
+    const prepared = expected.map((witness) => {
+      const { logicalPath } = this.get(witness.sessionId);
+      if (!logicalPath.startsWith(prefix))
+        throw Error('The session is outside the moved folder.');
+      const target = destination + logicalPath.slice(source.length);
+      return {
+        target,
+        entry: this.requireMoveEntry(witness, target, operationId),
+      };
+    });
+    const holds = prepared.map(({ entry, target }) => ({
+      id: entry.witness.sessionId,
+      move: this.holdMove(entry, target, operationId),
+    }));
+    return {
+      drain: async () =>
+        new Map(
+          await Promise.all(
+            holds.map(
+              async ({ id, move }) => [id, await move.drain()] as const,
+            ),
+          ),
+        ),
+      assertReady: () => {
+        for (const { move } of holds) move.assertReady();
+      },
+      adopt: (revisions: ReadonlyMap<string, string>) => {
+        if (revisions.size !== holds.length)
+          throw Error('The folder receipt does not cover every session.');
+        const adoptions = holds.map(({ id, move }) =>
+          move.prepareAdoption(revisions.get(id)),
+        );
+        for (const adopt of adoptions) adopt();
+      },
+      finish: () => {
+        for (const { move } of holds) move.finish();
+      },
+      uncertain: () => {
+        for (const { move } of holds) move.uncertain();
+      },
+    };
+  }
+
+  private requireMoveEntry(
+    expected: SourceWitness,
+    destinationPath: string,
+    operationId: string,
+  ) {
+    const entry = this.get(expected.sessionId);
     if (
       this.aggregateClose ||
       entry.phase !== 'open' ||
@@ -487,6 +558,11 @@ export class DocumentSessions {
       throw Error('The move no longer addresses this version of the note.');
     }
     this.requireApplied(entry);
+    return entry;
+  }
+
+  private holdMove(entry: Entry, destinationPath: string, operationId: string) {
+    const id = entry.witness.sessionId;
     const witness = { ...entry.witness };
     const move: NonNullable<Entry['move']> = {
       placement: {
@@ -517,6 +593,30 @@ export class DocumentSessions {
       entry.phase = 'open';
       this.notify(entry);
     };
+    const prepareAdoption = (revision: string | undefined) => {
+      held();
+      if (
+        !persistence ||
+        !diskRevision ||
+        !revision ||
+        revision === diskRevision
+      )
+        throw Error('Move has no fresh disk revision.');
+      const snapshot = {
+        documentId: id,
+        editorRevision: witness.editorRevision,
+        source: witness.source,
+      };
+      const before = { ...snapshot, diskRevision };
+      const baseline = { revision, source: witness.source };
+      const reserved = persistence;
+      reserved.assertCanReconcile(before, snapshot, baseline);
+      return () => {
+        reserved.reconcile(before, snapshot, baseline);
+        entry.logicalPath = destinationPath;
+        this.notify(entry);
+      };
+    };
     return {
       drain: async () => {
         applied();
@@ -539,27 +639,8 @@ export class DocumentSessions {
         if (!persistence || !diskRevision)
           throw Error('Move is waiting for durable autosave.');
       },
-      adopt: (revision: string) => {
-        held();
-        if (
-          !persistence ||
-          !diskRevision ||
-          !revision ||
-          revision === diskRevision
-        )
-          throw Error('Move has no fresh disk revision.');
-        const snapshot = {
-          documentId: id,
-          editorRevision: witness.editorRevision,
-          source: witness.source,
-        };
-        persistence.reconcile({ ...snapshot, diskRevision }, snapshot, {
-          revision,
-          source: witness.source,
-        });
-        entry.logicalPath = destinationPath;
-        this.notify(entry);
-      },
+      prepareAdoption,
+      adopt: (revision: string) => prepareAdoption(revision)(),
       captureRelease: () => {
         const changes = move.changes;
         const assertCurrent = () => {

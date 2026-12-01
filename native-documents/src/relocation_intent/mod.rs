@@ -9,6 +9,8 @@ pub use folder_claim::{
 };
 #[cfg(test)]
 mod folder_claim_tests;
+mod folder_rebind;
+pub use folder_rebind::{FolderRebindOutcome, ReboundFolderGrant};
 mod inspection;
 pub(crate) use coordination::{read_permit, DurablePermits};
 pub use file_move::{

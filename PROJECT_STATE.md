@@ -11,10 +11,13 @@ machine after the desktop reported the test service's OOM.
 Folder rename is in development under DATA-02/A06. Native tests exercise a real
 case-only rename, collisions, exact bytes and permissions, late external writes,
 pre-opened descendant grants, and inspection under fresh vault authority after
-process exit. The app has no folder move command yet. Independent review found
-that a substituted tree can leave both recorded names before inspection and
-escape the current guard. Durable acknowledgement and atomic session rebinding
-are also required before exposing folder moves. The active handoff is in
+process exit. An active claim now retains the identity of an observed destination
+after a second rename. Damaged observations remain inspectable and block
+publication. The native Store and shared session controller rebind an entire
+verified group or leave every binding held. An unobserved substituted tree can
+still leave both names before inspection. Durable acknowledgement must reject
+stale grants and pending Save As selections across processes. The app has no
+folder move command yet. The active handoff is in
 `.superpowers/sdd/folder-relocation/progress.md`.
 
 The file move dialog can review captured links and imports using accepted open
@@ -23,7 +26,14 @@ note retires the review. The preview is read-only and the move still requires
 explicit acknowledgement. The exact extracted Debian image passed review,
 move, continued autosave, undo/redo and normal restart on local WebKitGTK.
 Automatic reference rewrites need safe replacement and a durable per-file
-journal. See the [reference review evidence](docs/security-evidence/2026-12-01-native-reference-review/README.md).
+journal. Commit `f171950` passed both required checks in CI run `46606562810`.
+See the [reference review evidence](docs/security-evidence/2026-12-01-native-reference-review/README.md).
+
+The same package passed French XKB composition, exact undo/redo and autosave
+in Source and Preview on the private X11 harness. The actual Settings check
+confirmed the signed channel is disabled and left editing usable. The synthetic
+native updater suite passed 38 tests. A13 still needs an authorized feed and key,
+verified privileged package handoff, and an actual installed upgrade.
 
 The optional authored-inline Linux build uses the existing editor and one
 resource-limited service per document. A real single counter passed physical

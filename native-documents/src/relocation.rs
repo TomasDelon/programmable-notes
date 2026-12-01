@@ -4,7 +4,7 @@ use crate::{vault::validate_source_path, Error, Grant, Store, Vault};
 use std::{os::unix::fs::MetadataExt, sync::Arc};
 
 impl Grant {
-    fn issued_by(&self, vault: &Vault) -> bool {
+    pub(super) fn issued_by(&self, vault: &Vault) -> bool {
         self.vault_origin
             .as_ref()
             .is_some_and(|origin| Arc::ptr_eq(origin, &vault.origin))
