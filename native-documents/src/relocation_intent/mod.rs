@@ -13,12 +13,13 @@ mod folder_rebind;
 pub use folder_rebind::{FolderRebindOutcome, ReboundFolderGrant};
 mod note_trash;
 pub use note_trash::{
-    begin_note_trash_residue, inspect_note_trash, inspect_restored_file, observe_restored_note,
-    observe_trashed_note, open_restored_file, pending_note_trash_restores, pending_trashed_notes,
-    place_prepared_note_trash, prepare_note_trash, read_reviewed_restore, record_reviewed_restore,
-    restore_trashed_note, resume_trash_restore, NoteRestoreObservation, NoteTrashObservation,
-    NoteTrashOutcome, NoteTrashPlacement, NoteTrashPreparation, NoteTrashResidue,
-    NoteTrashResiduePage, NoteTrashResidueScan, PendingNoteRestore, PendingTrashedNote,
+    begin_note_trash_residue, compare_restore_review_boot, inspect_note_trash,
+    inspect_restored_file, observe_restored_note, observe_trashed_note, open_restored_file,
+    pending_note_trash_restores, pending_trashed_notes, place_prepared_note_trash,
+    prepare_note_trash, read_reviewed_restore, record_reviewed_restore, restore_trashed_note,
+    resume_trash_restore, NoteRestoreObservation, NoteTrashObservation, NoteTrashOutcome,
+    NoteTrashPlacement, NoteTrashPreparation, NoteTrashResidue, NoteTrashResiduePage,
+    NoteTrashResidueScan, PendingNoteRestore, PendingTrashedNote, RestoreReviewBoot,
     RestoredFileEditor, RestoredFileObservation,
 };
 mod inspection;

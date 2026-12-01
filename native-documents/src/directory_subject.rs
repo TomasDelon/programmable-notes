@@ -166,6 +166,26 @@ pub(crate) fn mount_id(file: &File, mask: u32) -> std::io::Result<u64> {
     ))
 }
 
+pub(crate) fn boot_id() -> std::io::Result<String> {
+    let value = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let boot = value.trim();
+    if boot.len() != 36
+        || !boot.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+            }
+        })
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Kernel boot identity is unavailable",
+        ));
+    }
+    Ok(boot.to_owned())
+}
+
 pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
     let (kind, handle) = export(dir, false)?;
     let fd = dir.as_raw_fd();
@@ -178,16 +198,8 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
         Volume::Uuid(uuid[1..=usize::from(uuid[0])].into())
     } else {
         let mount = mount_id(dir, libc::STATX_MNT_ID_UNIQUE)?;
-        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
-        let boot = boot.trim();
-        if boot.len() != 36 || !boot.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Stable directory identity is unavailable",
-            ));
-        }
         Volume::Mounted {
-            boot: boot.into(),
+            boot: boot_id()?,
             mount,
         }
     };

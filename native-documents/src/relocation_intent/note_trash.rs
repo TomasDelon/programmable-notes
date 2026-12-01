@@ -7,7 +7,7 @@ use super::{
     MAX_RECORD_BYTES,
 };
 use crate::{
-    directory_subject::{mount_id, observe_move, regular, DirectoryId},
+    directory_subject::{boot_id, mount_id, observe_move, regular, DirectoryId},
     linux::{check_observed_owner, AuthorizedFile},
     preparation::{self, at, create_file, file_identity, named_matches, private_directory},
     snapshots::SourceIdentity,
@@ -1123,12 +1123,21 @@ struct RestoreReview {
     manifest: DirectoryId,
     record: DirectoryId,
     observation: NoteRestoreObservation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recorded_boot: Option<String>,
+}
+
+fn review_boot_digest() -> Result<String, IntentError> {
+    Ok(coordination::hash(&[
+        b"trash-review-boot-v1",
+        boot_id()?.as_bytes(),
+    ]))
 }
 
 fn load_restore_review(
     directory: &RelocationIntents,
     slot: &Custody,
-) -> Result<Option<(NoteRestoreObservation, File)>, IntentError> {
+) -> Result<Option<(RestoreReview, File)>, IntentError> {
     let (bytes, file) = match directory.read_private_record(RESTORE_REVIEW) {
         Ok(record) => record,
         Err(IntentError::PrivateIo(preparation::Error::Io(error)))
@@ -1144,11 +1153,17 @@ fn load_restore_review(
     if !stored.slot.same_subject(&slot.slot)
         || !stored.manifest.same_subject(&slot.manifest)
         || !stored.record.same_subject(&regular(&file, &slot.slot)?)
+        || stored.recorded_boot.as_ref().is_some_and(|digest| {
+            digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
         || encode_record(RESTORE_REVIEW_DOMAIN, &stored)? != bytes
     {
         return Err(UNAVAILABLE);
     }
-    Ok(Some((stored.observation, file)))
+    Ok(Some((stored, file)))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1299,7 +1314,7 @@ fn verified_restored_file(
             revision: coordination::hash(&[
                 b"trash-restored-current-file-v1",
                 operation.as_bytes(),
-                reviewed.revision.as_bytes(),
+                reviewed.observation.revision.as_bytes(),
                 &current.fingerprint,
             ]),
             source: current.source,
@@ -1314,6 +1329,36 @@ pub fn read_reviewed_restore(
     vault: &Vault,
     operation: &str,
 ) -> Result<Option<NoteRestoreObservation>, IntentError> {
+    read_review_record(vault, operation).map(|review| review.map(|record| record.observation))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreReviewBoot {
+    UnknownOrigin,
+    SameBoot,
+    DifferentBoot,
+}
+
+/// Compare an authenticated review to the current kernel boot. This observation
+/// conveys no retirement authority: the original holds remain in place.
+pub fn compare_restore_review_boot(
+    vault: &Vault,
+    operation: &str,
+) -> Result<Option<RestoreReviewBoot>, IntentError> {
+    let Some(review) = read_review_record(vault, operation)? else {
+        return Ok(None);
+    };
+    match review.recorded_boot {
+        None => Ok(Some(RestoreReviewBoot::UnknownOrigin)),
+        Some(boot) if boot == review_boot_digest()? => Ok(Some(RestoreReviewBoot::SameBoot)),
+        Some(_) => Ok(Some(RestoreReviewBoot::DifferentBoot)),
+    }
+}
+
+fn read_review_record(
+    vault: &Vault,
+    operation: &str,
+) -> Result<Option<RestoreReview>, IntentError> {
     if !record::valid_id(operation) {
         return Err(UNAVAILABLE);
     }
@@ -1326,15 +1371,15 @@ fn reviewed_restore(
     vault: &Vault,
     intent: &MoveIntent,
     slot: &str,
-) -> Result<Option<NoteRestoreObservation>, IntentError> {
+) -> Result<Option<RestoreReview>, IntentError> {
     let (directory, custody) = read_slot(vault, slot)?.ok_or(UNAVAILABLE)?;
     let reader = RelocationIntents { directory };
     let Some((reviewed, _)) = load_restore_review(&reader, &custody)? else {
         return Ok(None);
     };
-    if reviewed.operation_id != intent.operation_id
-        || reviewed.trash_id != slot
-        || reviewed.destination_path != intent.destination.logical_path
+    if reviewed.observation.operation_id != intent.operation_id
+        || reviewed.observation.trash_id != slot
+        || reviewed.observation.destination_path != intent.destination.logical_path
     {
         return Err(UNAVAILABLE);
     }
@@ -1357,7 +1402,7 @@ pub fn record_reviewed_restore(
     let (directory, custody) = read_slot(vault, &expected.trash_id)?.ok_or(UNAVAILABLE)?;
     let directory = RelocationIntents { directory };
     if let Some((existing, record)) = load_restore_review(&directory, &custody)? {
-        if existing != *expected {
+        if existing.observation != *expected {
             return Err(UNAVAILABLE);
         }
         record.sync_all()?;
@@ -1365,6 +1410,7 @@ pub fn record_reviewed_restore(
         return Ok(());
     }
 
+    let boot = review_boot_digest()?;
     let record = publish_slot_record(&directory, RESTORE_REVIEW, |entry| {
         encode_record(
             RESTORE_REVIEW_DOMAIN,
@@ -1373,13 +1419,15 @@ pub fn record_reviewed_restore(
                 manifest: custody.manifest.clone(),
                 record: regular(entry, &custody.slot)?,
                 observation: expected.clone(),
+                recorded_boot: Some(boot.clone()),
             },
         )
     })?;
     let (confirmed, placed) = load_restore_review(&directory, &custody)
         .map_err(|_| IntentError::Incomplete)?
         .ok_or(IntentError::Incomplete)?;
-    if confirmed != *expected
+    if confirmed.observation != *expected
+        || confirmed.recorded_boot.as_deref() != Some(boot.as_str())
         || file_identity(&placed.metadata().map_err(|_| IntentError::Incomplete)?)
             != file_identity(&record.metadata().map_err(|_| IntentError::Incomplete)?)
     {
@@ -1640,6 +1688,8 @@ mod tests {
                 (NESTED, "detached-parent"),
                 (NESTED, "hard-link"),
                 (ORIGINAL, "competing-writers"),
+                (ORIGINAL, "legacy-review"),
+                (ORIGINAL, "different-review-boot"),
             ] {
                 let root = std::env::temp_dir().join(format!(
                     "pn-interrupted-restore-{}",
@@ -1655,6 +1705,15 @@ mod tests {
         let root = Path::new(&input);
         let target = &args[role + 1];
         let stage = &args[role + 2];
+        let renamed = matches!(
+            stage.as_str(),
+            "placed"
+                | "detached-parent"
+                | "hard-link"
+                | "competing-writers"
+                | "legacy-review"
+                | "different-review-boot"
+        );
         super::super::configure_file_moves(&root.join("coordinator")).unwrap();
         let vault_dir = root.join("vault");
         if args[role] == "restore-persist" {
@@ -1706,10 +1765,7 @@ mod tests {
                 let claim = Claim::from_intent(&intent);
                 Some(publish(&permit, &claim, &intent).ok().unwrap())
             };
-            if matches!(
-                stage.as_str(),
-                "placed" | "detached-parent" | "hard-link" | "competing-writers"
-            ) {
+            if renamed {
                 assert!(finish_rename(&vault, &intent).unwrap());
             }
             std::process::exit(75);
@@ -1750,14 +1806,45 @@ mod tests {
         assert!(store
             .commit_save_as(pending_save, "Stale vacant destination")
             .is_err());
-        if matches!(
-            stage.as_str(),
-            "placed" | "detached-parent" | "hard-link" | "competing-writers"
-        ) {
+        if renamed {
             assert_eq!(records[0].source, "absent");
             assert_eq!(records[0].destination, "matches");
             let recovered = observe_restored_note(&reopened, RESTORE).unwrap().unwrap();
+            let fixture_boot = match stage.as_str() {
+                "legacy-review" => Some((None, RestoreReviewBoot::UnknownOrigin)),
+                "different-review-boot" => {
+                    Some((Some("0".repeat(64)), RestoreReviewBoot::DifferentBoot))
+                }
+                _ => None,
+            };
+            let expected_boot = if let Some((recorded_boot, result)) = fixture_boot {
+                let (directory, custody) = read_slot(&reopened, TRASH).unwrap().unwrap();
+                publish_slot_record(&RelocationIntents { directory }, RESTORE_REVIEW, |entry| {
+                    encode_record(
+                        RESTORE_REVIEW_DOMAIN,
+                        &RestoreReview {
+                            slot: custody.slot.clone(),
+                            manifest: custody.manifest.clone(),
+                            record: regular(entry, &custody.slot)?,
+                            observation: recovered.clone(),
+                            recorded_boot,
+                        },
+                    )
+                })
+                .unwrap();
+                result
+            } else {
+                assert_eq!(
+                    compare_restore_review_boot(&reopened, RESTORE).unwrap(),
+                    None,
+                );
+                RestoreReviewBoot::SameBoot
+            };
             record_reviewed_restore(&reopened, &recovered).unwrap();
+            assert_eq!(
+                compare_restore_review_boot(&reopened, RESTORE).unwrap(),
+                Some(expected_boot),
+            );
             assert_eq!(
                 read_reviewed_restore(&reopened, RESTORE).unwrap(),
                 Some(recovered)

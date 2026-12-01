@@ -67,6 +67,15 @@ creates a private directory with a random identity, so parallel tests can
 start in the same clock tick. All 13 reconciliation tests passed with 16
 test threads. [Required CI jobs](https://github.com/TomasDelon/programmable-notes/actions/runs/46725531559)
 
+New native review receipts also record a digest of the kernel boot in which
+the placement was reviewed. A fresh process in the same boot verified that
+digest. Earlier canonical receipts remained readable with unknown origin. A
+synthetic different origin exercised the comparison while the claims stayed
+in place. A genuine
+later boot and terminal retirement remain unverified. The read-only comparison
+leaves the claims in place. Earlier library versions refuse the extra field
+in newly written receipts, while their ordinary write protections still apply.
+
 ## Current user-local package
 
 The optimized editor `e0553a41…` passed the real Linux chooser, file autosave
@@ -77,6 +86,10 @@ durable retained text. The user-local desktop entry separately opened and
 closed that executable with automation disabled. These journeys cover the
 named scopes in A02, A03, A06 and A07. Full production acceptance remains
 open. [Linux editor package evidence](../2026-12-01-editor-reliability/README.md)
+
+The same package retained exact Undo and Redo when Mathematics was toggled
+and restored the preference and note after restart. Its update check reported
+the unconfigured signed channel.
 
 ## Idle restart and navigation
 

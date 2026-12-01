@@ -182,3 +182,10 @@ risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
 Trash remain open. Signed updates still need immutable
 handoff and approved feed/key custody. The [Linux acceptance record](docs/security-evidence/2026-12-01-linux-acceptance/README.md)
 tracks the remaining A01–A12 evidence and the separate A13 distribution gate.
+
+The current native Trash checkpoint records and compares authenticated review
+boot identity while preserving historical receipts and their write holds.
+Next, prove terminal retirement under a local single-host coordination
+namespace and preserve unrelated grants. Synthetic comparison tests establish
+branch behavior. The installed editor still uses the scoped package identified
+above.
