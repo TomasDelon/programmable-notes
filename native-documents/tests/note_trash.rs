@@ -2,9 +2,10 @@
 
 use native_documents::{
     relocation_intent::{
-        begin_note_trash_residue, configure_file_moves, inspect_note_trash, observe_trashed_note,
-        pending_note_trash_restores, pending_trashed_notes, pending_vault_file_moves,
-        place_prepared_note_trash, prepare_note_trash, restore_trashed_note, NoteTrashOutcome,
+        begin_note_trash_residue, configure_file_moves, inspect_note_trash, observe_restored_note,
+        observe_trashed_note, pending_note_trash_restores, pending_trashed_notes,
+        pending_vault_file_moves, place_prepared_note_trash, prepare_note_trash,
+        read_reviewed_restore, record_reviewed_restore, restore_trashed_note, NoteTrashOutcome,
         NoteTrashPlacement,
     },
     Store, Vault,
@@ -61,6 +62,16 @@ fn trash_is_recoverable_after_the_dispatching_process_exits() {
     ));
     fs::create_dir(&root).unwrap();
     fs::write(root.join(PATH), SOURCE).unwrap();
+    fs::write(root.join("other.md"), "# Disjoint\n").unwrap();
+    let before_trash = Vault::select_authorized(&root).unwrap();
+    let mut old = Store::default();
+    let mut opened = old
+        .open_vault(&before_trash, &[PATH.into(), "other.md".into()])
+        .unwrap();
+    let original = opened.remove(0);
+    let unrelated = opened.remove(0);
+    let staged_save_as = old.prepare_save_as(&root.join(PATH)).unwrap();
+
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -91,7 +102,28 @@ fn trash_is_recoverable_after_the_dispatching_process_exits() {
         ),
         NoteTrashOutcome::Placed
     );
+    let observed = observe_restored_note(&reopened, RESTORE).unwrap().unwrap();
+    record_reviewed_restore(&reopened, &observed).unwrap();
+    assert_eq!(
+        read_reviewed_restore(&reopened, RESTORE).unwrap(),
+        Some(observed)
+    );
+    assert!(old
+        .save(&original.id, &original.revision, "stale writer")
+        .is_err());
+    assert!(old
+        .commit_save_as(staged_save_as, "stale replacement")
+        .is_err());
+    assert!(
+        old.save(&unrelated.id, &unrelated.revision, "# Continued editing\n")
+            .unwrap()
+            .durable
+    );
     assert_eq!(fs::read(root.join(PATH)).unwrap(), SOURCE.as_bytes());
+    assert_eq!(
+        fs::read(root.join("other.md")).unwrap(),
+        b"# Continued editing\n"
+    );
 }
 
 #[test]
@@ -267,7 +299,6 @@ fn placed_trash_protects_the_real_note_and_retains_late_external_writes() {
     let first_observation = observe_trashed_note(&reopened, id).unwrap().unwrap();
     external.write_all(b"Another edit\r\n").unwrap();
     external.sync_all().unwrap();
-    drop(external);
     let restore_id = "00000000000000000000000000000003";
     let alternate = "notes/Restored.mdx";
     assert_eq!(
@@ -337,4 +368,76 @@ fn placed_trash_protects_the_real_note_and_retains_late_external_writes() {
         NoteTrashOutcome::Uncertain
     );
     assert!(pending_vault_file_moves(&reopened).unwrap().is_empty());
+
+    let observation = observe_restored_note(&reopened, restore_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(observation.operation_id, restore_id);
+    assert_eq!(observation.trash_id, id);
+    assert_eq!(observation.destination_path, alternate);
+    assert!(Store::default()
+        .open_vault(&reopened, &[alternate.into()])
+        .is_err());
+    external.write_all(b"Late write after restore\r\n").unwrap();
+    external.sync_all().unwrap();
+    let revised = observe_restored_note(&reopened, restore_id)
+        .unwrap()
+        .unwrap();
+    assert_ne!(revised.revision, observation.revision);
+    assert_eq!(revised.destination_path, observation.destination_path);
+    assert_eq!(fs::metadata(&restored).unwrap().ino(), inode);
+    assert!(fs::read_to_string(&restored)
+        .unwrap()
+        .ends_with("Late write after restore\r\n"));
+
+    let review = payload.parent().unwrap().join("restore-review.json");
+    assert!(record_reviewed_restore(&reopened, &observation).is_err());
+    assert!(!review.exists());
+    record_reviewed_restore(&reopened, &revised).unwrap();
+    let recorded = fs::read(&review).unwrap();
+    assert_eq!(fs::metadata(&review).unwrap().mode() & 0o777, 0o600);
+    record_reviewed_restore(&reopened, &revised).unwrap();
+    assert_eq!(fs::read(&review).unwrap(), recorded);
+    let retained_review = review.with_file_name("retained-restore-review.json");
+    fs::rename(&review, &retained_review).unwrap();
+    fs::copy(&retained_review, &review).unwrap();
+    assert!(record_reviewed_restore(&reopened, &revised).is_err());
+    assert_eq!(fs::read(&review).unwrap(), recorded);
+    assert!(Store::default()
+        .open_vault(&reopened, &[alternate.into()])
+        .is_err());
+
+    fs::rename(&review, review.with_file_name("copied-restore-review.json")).unwrap();
+    fs::rename(&retained_review, &review).unwrap();
+    external.write_all(b"Late write after review\r\n").unwrap();
+    external.sync_all().unwrap();
+    drop(external);
+    let newer = observe_restored_note(&reopened, restore_id)
+        .unwrap()
+        .unwrap();
+    assert_ne!(newer.revision, revised.revision);
+    assert_eq!(
+        read_reviewed_restore(&reopened, restore_id).unwrap(),
+        Some(revised)
+    );
+    assert!(record_reviewed_restore(&reopened, &newer).is_err());
+    assert_eq!(fs::read(&review).unwrap(), recorded);
+    assert!(fs::read_to_string(&restored)
+        .unwrap()
+        .ends_with("Late write after review\r\n"));
+
+    let foreign = Vault::select_authorized(&scratch).unwrap();
+    assert!(observe_restored_note(&foreign, restore_id).is_err());
+    assert!(read_reviewed_restore(&foreign, restore_id).is_err());
+    let retained = root.join("notes/retained-original.mdx");
+    fs::rename(&restored, &retained).unwrap();
+    fs::copy(&retained, &restored).unwrap();
+    assert!(observe_restored_note(&reopened, restore_id).is_err());
+
+    let retired_parent = root.join("retired-parent");
+    fs::rename(root.join("notes"), &retired_parent).unwrap();
+    fs::create_dir(root.join("notes")).unwrap();
+    fs::rename(retired_parent.join("retained-original.mdx"), &restored).unwrap();
+    assert_eq!(fs::metadata(&restored).unwrap().ino(), inode);
+    assert!(observe_restored_note(&reopened, restore_id).is_err());
 }

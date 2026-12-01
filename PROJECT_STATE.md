@@ -19,8 +19,9 @@ Linux verification for persistent Recents in visit order, removing a selected no
 exact Preview deletion and closing with a retained attempt. Native source-file
 import was verified in the installed build with a related MDX and TSX pair,
 cancellation, collision and restart. Tab and Enter passed sidebar navigation
-and transferred focus to Source. Folder import, attachments, the French
-keyboard shortcut and Linux production acceptance remain open. See
+and transferred focus to Source. Trusted French X11 input verified both the
+navigation shortcut and ordinary AltGr backslash. Folder import, attachments
+and Linux production acceptance remain open. See
 the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
 and [Linux package evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
 
@@ -72,7 +73,10 @@ The note Trash backend moves and restores the original inode through private,
 typed vault slots. Tests cover late external writes, a process exit before
 acknowledgement, a missing parent, collision refusal, and explicit alternate
 restore. Read-only discovery reports incomplete slots and exact restore
-destinations. Writable release and application integration remain pending.
+destinations. The backend now observes a restored note by its exact inode and
+parent, records the reviewed observation atomically and rereads that receipt
+after later edits. Both recorded protection claims still apply. New write
+admission, capacity for restore and safe legacy claim retirement remain open.
 See `.superpowers/sdd/note-trash/progress.md`.
 
 The file move dialog can review captured links and imports using accepted open
@@ -132,7 +136,7 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `c3baa3f7…` and its
+The desktop entry points to the verified user-local ELF `26277551…` and its
 notices. The exact Debian image and previous launcher are retained privately.
 An existing window must close before the desktop entry can start the new ELF.
 The earlier `0ea12315…` window's pending edit was kept through the existing

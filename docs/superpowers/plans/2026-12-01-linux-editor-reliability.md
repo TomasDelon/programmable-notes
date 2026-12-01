@@ -26,7 +26,7 @@
 - [x] Verify the packaged tabs, current-session recents and collapsible Documents on Linux.
 - [x] Store recent paths in a separate private, bounded shelf keyed by the validated native vault identity. Match the web's stable order, removal and Show more behavior. Replaying a last-note selection at startup leaves the shelf unchanged. Serialize ordered add and remove mutations against the current shelf so quick edits or a second window preserve both operations.
 - [x] Use the native chooser and exclusive-create authority for file import. Verify cancellation, mixed selections, duplicate basenames and partial results. Reuse shared sidebar file actions as the underlying operations pass acceptance.
-- [x] Verify the sidebar search and file navigation journey with Tab and Enter against the web reference. Check the Ctrl+backslash shortcut separately on the French keyboard layout.
+- [x] Verify the sidebar search and file navigation journey with Tab and Enter against the web reference. Confirm Ctrl+backslash and literal AltGr entry separately on the French keyboard layout.
 
 ## 4. Complete Linux acceptance
 

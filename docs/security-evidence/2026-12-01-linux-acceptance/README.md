@@ -29,6 +29,14 @@ When the synthetic probe parked that last claim outside the catalog, both
 pre-Trash authorities could write again. Terminal release needs durable stale-grant
 retirement. A06 remains open.
 
+The next native test retained the old Store grant and a pending Save As while
+a separate process placed the note in Trash. An explicitly reauthorized vault
+restored it at the original name and recorded a durable review receipt. Both
+old writes remained refused, and an unrelated save succeeded. A later write
+through the original open descriptor created a new current observation while
+the historical review remained readable. A substituted file, copied receipt,
+replacement parent and unrelated vault were refused.
+
 ## Idle restart and navigation
 
 The optional authored-inline executable `5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc`
@@ -46,3 +54,12 @@ attempts remain failed and A11 remains open.
 ## Distribution
 
 A13 is separate from the editor gates. Settings reported an unconfigured signed channel, and subsequent ordinary editing worked. Synthetic updater checks covered tampering, downgrade, cancellation and interruption. A real update still needs an authorized signing feed and key, immutable privileged handoff and an installed upgrade witness. [Source-bound settings evidence](../2026-12-01-native-reference-review/README.md)
+
+A separate ordinary-user APT fixture used a synthetic archive key and an
+isolated localhost repository. APT accepted the signed index, downloaded the
+exact package bytes, kept a higher installed-version candidate and rejected
+changed bytes under the same signed index. Download-only execution left the
+synthetic installed database unchanged. This covers archive authentication
+as a possible installer transport. Production still requires the installed
+PackageKit backend to select the authorized archive and exact release, along
+with an approved trust configuration and key custody. [Debian archive authentication](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html) · [PackageKit transaction interface](https://packagekit.freedesktop.org/doc/dbus-org.freedesktop.packagekit1.Transaction.html)

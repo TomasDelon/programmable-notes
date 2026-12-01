@@ -109,8 +109,9 @@ into the focused Source editor. Keyboard search found content in an unopened
 note and transferred focus into that note. Keys switched between Documents
 and Connections, collapsed and reopened Documents and a nested folder, and
 opened the nested note. Removing its Recent shortcut by keyboard left the
-note selected. The advertised Ctrl+backslash path produced no toggle in a
-separate French-layout WebKit driver attempt. That shortcut needs its own
-physical keymap check.
+note selected. The synthetic driver key left Ctrl+backslash unverified. A follow-up used
+trusted X11 keycodes on the French layout. AltGr alone entered and saved
+the literal backslash. Ctrl with AltGr and the backslash key opened
+navigation while preserving the document bytes.
 
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)
