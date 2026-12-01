@@ -215,14 +215,14 @@ pub const INVENTORY_PAGE_WORK: usize = 256;
 pub const MAX_INVENTORY_PAGES: usize = 370;
 
 #[derive(Clone, PartialEq, Eq)]
-struct DirectoryStamp {
+pub(crate) struct DirectoryStamp {
     dev: u64,
     ino: u64,
     modified: (i64, i64),
     changed: (i64, i64),
 }
 impl DirectoryStamp {
-    fn read(directory: &File) -> Result<Self, Error> {
+    pub(crate) fn read(directory: &File) -> Result<Self, Error> {
         let metadata = directory.metadata()?;
         if !metadata.is_dir() {
             return Err(Error::Conflict);
@@ -234,7 +234,7 @@ impl DirectoryStamp {
             changed: (metadata.ctime(), metadata.ctime_nsec()),
         })
     }
-    fn check(&self, directory: &File) -> Result<(), Error> {
+    pub(crate) fn check(&self, directory: &File) -> Result<(), Error> {
         if *self != Self::read(directory)? {
             return Err(Error::Conflict);
         }

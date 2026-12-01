@@ -34,6 +34,13 @@ pub struct ExpectedFile {
     pub gid: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum FileMoveKind {
+    NoteTrash,
+    NoteRestore { slot: String, original_path: String },
+}
+
 /// Observation only. Display roots and executable authorizations are never persisted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,9 +55,26 @@ pub struct MoveIntent {
     pub(super) grant_binding: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) source_generation: Option<DirectoryId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) kind: Option<FileMoveKind>,
 }
 
 impl MoveIntent {
+    pub(super) fn trash_slot_for(&self, endpoint: &MoveEndpoint) -> Option<(&str, &str)> {
+        match self.kind.as_ref() {
+            Some(FileMoveKind::NoteTrash)
+                if endpoint.logical_path == self.destination.logical_path =>
+            {
+                Some((&self.operation_id, &self.source.logical_path))
+            }
+            Some(FileMoveKind::NoteRestore {
+                slot,
+                original_path,
+            }) if endpoint.logical_path == self.source.logical_path => Some((slot, original_path)),
+            _ => None,
+        }
+    }
+
     pub(super) fn overlaps(&self, other: &MoveIntent) -> bool {
         if self.expected.identity == other.expected.identity {
             return true;
@@ -104,6 +128,7 @@ impl MoveIntent {
             },
             grant_binding: None,
             source_generation: None,
+            kind: None,
             expected: ExpectedFile {
                 identity: file_identity(&observed.metadata),
                 contents: SourceIdentity::of(&actual),
@@ -116,8 +141,15 @@ impl MoveIntent {
         Ok(intent)
     }
     fn validate(&self) -> Result<(), IntentError> {
-        validate_source_path(&self.source.logical_path)?;
-        validate_source_path(&self.destination.logical_path)?;
+        for endpoint in [&self.source, &self.destination] {
+            if let Some((id, original)) = self.trash_slot_for(endpoint) {
+                if endpoint.logical_path != super::note_trash::private_payload_path(id, original)? {
+                    return Err(IntentError::Rejected("Invalid Trash endpoint"));
+                }
+            } else {
+                validate_source_path(&endpoint.logical_path)?;
+            }
+        }
         if self.schema != 2
             || !valid_id(&self.operation_id)
             || self.source.logical_path == self.destination.logical_path
@@ -128,6 +160,8 @@ impl MoveIntent {
             || self.source.parent.file.device != self.destination.parent.file.device
             || self.expected.identity.device != self.source.parent.file.device
             || self.expected.mode & !0o7777 != 0
+            || self.kind.is_some()
+                && (self.grant_binding.is_none() || self.source_generation.is_none())
             || self.grant_binding.as_ref().is_some_and(|binding| {
                 binding.len() != 64
                     || !binding

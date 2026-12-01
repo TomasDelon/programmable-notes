@@ -76,7 +76,7 @@ fn new_revision(id: &str, grant_binding: &str) -> String {
     coordination::hash(&[b"move-revision", id.as_bytes(), grant_binding.as_bytes()])[..32]
         .to_owned()
 }
-fn get(lock: &DurablePermits, claim: &Claim) -> Result<MoveIntent, IntentError> {
+pub(super) fn get(lock: &DurablePermits, claim: &Claim) -> Result<MoveIntent, IntentError> {
     let reader = RelocationIntents {
         directory: lock.directory.try_clone()?,
     };
@@ -103,11 +103,11 @@ fn stage(lock: &DurablePermits, intent: &MoveIntent) -> Result<File, IntentError
     super::tests::interrupt_at("move-before-link")?;
     Ok(file)
 }
-enum PublicationFailure {
+pub(super) enum PublicationFailure {
     BeforeLink,
     Linked(File),
 }
-fn publish(
+pub(super) fn publish(
     lock: &DurablePermits,
     claim: &Claim,
     intent: &MoveIntent,
@@ -212,9 +212,9 @@ fn matches_expected(before: &crate::linux::Snapshot, expected: &super::ExpectedF
             .collect::<String>()
             == expected.contents.sha256
 }
-fn finish_rename(vault: &Vault, intent: &MoveIntent) -> Result<bool, IntentError> {
-    let (source, _) = vault.select_source(&intent.source.logical_path)?;
-    let target = vault.prepare_create(&intent.destination.logical_path)?;
+pub(super) fn finish_rename(vault: &Vault, intent: &MoveIntent) -> Result<bool, IntentError> {
+    let (source, _) = intent.read_endpoint(vault, &intent.source)?;
+    let target = intent.prepare_endpoint(vault, &intent.destination)?;
     if directory_subject::observe_move(source.parent_descriptor())? != intent.source.parent
         || directory_subject::observe_move(target.parent_descriptor())? != intent.destination.parent
     {
@@ -236,7 +236,7 @@ fn finish_rename(vault: &Vault, intent: &MoveIntent) -> Result<bool, IntentError
     // Resolve both parents from the selected root again after reading source bytes.
     // These are pre-dispatch observations. External writers do not take our locks.
     for endpoint in [&intent.source, &intent.destination] {
-        let latest = vault.prepare_create(&endpoint.logical_path)?;
+        let latest = intent.prepare_endpoint(vault, endpoint)?;
         if directory_subject::observe_move(latest.parent_descriptor())? != endpoint.parent {
             return Ok(false);
         }
@@ -797,15 +797,6 @@ fn observed_row(
     intent: &MoveIntent,
 ) -> Result<PendingFileMove, IntentError> {
     let (source, destination) = placement(intent, vault)?;
-    fn label(state: EndpointObservation) -> &'static str {
-        match state {
-            EndpointObservation::Absent => "absent",
-            EndpointObservation::Expected => "matches",
-            EndpointObservation::Other(_) => "different",
-            EndpointObservation::ParentChanged => "parentChanged",
-            EndpointObservation::Unavailable => "unavailable",
-        }
-    }
     Ok(PendingFileMove {
         operation_id: claim.id.clone(),
         source_path: intent.source.logical_path.clone(),
@@ -815,8 +806,8 @@ fn observed_row(
             "refused" => "refused",
             _ => "uncertain",
         },
-        source: label(source),
-        destination: label(destination),
+        source: source.label(),
+        destination: destination.label(),
         observation_id: None,
     })
 }
@@ -827,6 +818,9 @@ pub fn pending_vault_file_moves(vault: &Vault) -> Result<Vec<PendingFileMove>, I
     let mut result = vec![];
     for claim in &lock.claims {
         let intent = get(&lock, claim)?;
+        if intent.kind.is_some() {
+            continue;
+        }
         let current = if intent.root.persistent_volume() {
             root.clone()
         } else {
@@ -849,6 +843,11 @@ pub fn inspect_pending_vault_file_move(
     let lock = coordination::read_permit()?.ok_or(IntentError::Incomplete)?;
     let claim = lock.find(operation).ok_or(IntentError::Incomplete)?;
     let intent = get(&lock, claim)?;
+    if intent.kind.is_some() {
+        return Err(IntentError::Rejected(
+            "Use Trash inspection for this operation",
+        ));
+    }
     let mut row = observed_row(vault, claim, &intent)?;
     row.observation_id = Some(crate::random_id()?);
     *vault

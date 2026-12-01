@@ -20,6 +20,13 @@ stale grants and pending Save As selections across processes. The app has no
 folder move command yet. The active handoff is in
 `.superpowers/sdd/folder-relocation/progress.md`.
 
+The note Trash backend moves and restores the original inode through private,
+typed vault slots. Tests cover late external writes, a process exit before
+acknowledgement, a missing parent, collision refusal, and explicit alternate
+restore. Read-only discovery reports incomplete slots and exact restore
+destinations. Writable release and application integration remain pending.
+See `.superpowers/sdd/note-trash/progress.md`.
+
 The file move dialog can review captured links and imports using accepted open
 source and verified reads of unopened files. Changing the destination or current
 note retires the review. The preview is read-only and the move still requires
@@ -34,6 +41,12 @@ in Source and Preview on the private X11 harness. The actual Settings check
 confirmed the signed channel is disabled and left editing usable. The synthetic
 native updater suite passed 38 tests. A13 still needs an authorized feed and key,
 verified privileged package handoff, and an actual installed upgrade.
+
+The GitHub native check for `289fa6a` exposed a journal lock that could survive
+briefly in a concurrent forked descriptor after its owning Store dropped.
+A deterministic duplicate-descriptor test reproduced the failure. Explicit
+owner-drop unlock is now covered locally. The installed reference-review image
+remains tied to the fully checked `f171950` checkpoint.
 
 The optional authored-inline Linux build uses the existing editor and one
 resource-limited service per document. A real single counter passed physical

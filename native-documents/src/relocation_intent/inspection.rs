@@ -1,6 +1,7 @@
-use super::{MoveEndpoint, MoveIntent};
+use super::{note_trash, MoveEndpoint, MoveIntent};
 use crate::{
-    directory_subject, preparation::file_identity, snapshots::SourceIdentity, Error, Vault,
+    directory_subject, linux::AuthorizedFile, preparation::file_identity,
+    snapshots::SourceIdentity, Error, Vault,
 };
 use std::os::unix::fs::MetadataExt;
 
@@ -13,6 +14,18 @@ pub enum EndpointObservation {
     Other(super::ExpectedFile),
     ParentChanged,
     Unavailable,
+}
+
+impl EndpointObservation {
+    pub(super) fn label(&self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::Expected => "matches",
+            Self::Other(_) => "different",
+            Self::ParentChanged => "parentChanged",
+            Self::Unavailable => "unavailable",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,7 +48,7 @@ pub enum Inspection {
 
 impl MoveEndpoint {
     fn observe(&self, vault: &Vault, intent: &MoveIntent) -> Result<EndpointObservation, Error> {
-        let parent = vault.prepare_create(&self.logical_path)?;
+        let parent = intent.prepare_endpoint(vault, self)?;
         let endpoint = parent.endpoint()?;
         if !self.parent.same_subject(
             &(if intent.grant_binding.is_some() && self.parent.persistent_volume() {
@@ -47,18 +60,18 @@ impl MoveEndpoint {
             return Ok(EndpointObservation::ParentChanged);
         }
         if !parent.entry_exists()? {
-            let latest = vault.prepare_create(&self.logical_path)?;
+            let latest = intent.prepare_endpoint(vault, self)?;
             if latest.endpoint()? == endpoint && !latest.entry_exists()? {
                 return Ok(EndpointObservation::Absent);
             }
             return Ok(EndpointObservation::Unavailable);
         }
-        let (file, contents) = vault.select_source(&self.logical_path)?;
+        let (file, contents) = intent.read_endpoint(vault, self)?;
         let snapshot = file.snapshot.as_ref().ok_or(Error::Conflict)?;
         if file.endpoint()? != endpoint {
             return Ok(EndpointObservation::ParentChanged);
         }
-        let latest = vault.prepare_create(&self.logical_path)?;
+        let latest = intent.prepare_endpoint(vault, self)?;
         if latest.endpoint()? != endpoint {
             return Ok(EndpointObservation::ParentChanged);
         }
@@ -90,6 +103,30 @@ impl MoveEndpoint {
 }
 
 impl MoveIntent {
+    pub(super) fn prepare_endpoint(
+        &self,
+        vault: &Vault,
+        endpoint: &MoveEndpoint,
+    ) -> Result<AuthorizedFile, Error> {
+        if self.trash_slot_for(endpoint).is_some() {
+            note_trash::prepare_payload(vault, self, endpoint)
+        } else {
+            vault.prepare_create(&endpoint.logical_path)
+        }
+    }
+
+    pub(super) fn read_endpoint(
+        &self,
+        vault: &Vault,
+        endpoint: &MoveEndpoint,
+    ) -> Result<(AuthorizedFile, String), Error> {
+        if self.trash_slot_for(endpoint).is_some() {
+            note_trash::read_payload(vault, self, endpoint)
+        } else {
+            vault.select_source(&endpoint.logical_path)
+        }
+    }
+
     pub(super) fn inspect(self, vault: &Vault) -> Inspection {
         if (if self.grant_binding.is_some() && self.root.persistent_volume() {
             directory_subject::observe_move(vault.root_descriptor())

@@ -74,8 +74,16 @@ autosave and restart. The tested executable is available from the user-local
 desktop entry. Automatic rewrites require a verified publication protocol and
 per-file journal.
 
-Folder operations, reference rewrites, Trash, attachments and export remain open.
-General native React stays disabled.
+The inactive native note Trash backend stages a private custody-bound receipt
+and reuses the ordinary durable claim and no-overwrite rename. A process-exit
+test recovered the parked note under fresh vault authority. A separate
+alternate-restore test preserved its inode, mode and late external writes.
+Missing parents and occupied paths keep the note recoverable. Read-only discovery retains the
+original path, incomplete slots and observed restore destinations. Session
+retirement and safe write re-admission remain required before exposing Trash.
+
+Folder operations, automatic reference rewrites, Trash activation, attachments
+and export remain open. General native React stays disabled.
 The owner explicitly superseded VM-based functional testing with direct local
 Linux testing on disposable files/controlled components and deferred mobile/touch.
 [Local runtime feasibility](plans/native-inline-local-feasibility.md) separates

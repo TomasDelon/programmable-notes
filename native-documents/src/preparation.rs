@@ -178,6 +178,14 @@ struct Scan {
     root_stamp: Stamp,
 }
 
+impl Drop for PreparationStore {
+    fn drop(&mut self) {
+        // A fork can retain this open file description until exec. Release
+        // ownership when the Store ends instead of waiting for that child.
+        let _ = self.lock.unlock();
+    }
+}
+
 impl PreparationStore {
     pub fn open(directory: File) -> Result<Self, Error> {
         let root = directory.metadata()?;
@@ -1002,6 +1010,20 @@ mod tests {
             );
             assert!(operation.is_dir());
         }
+    }
+
+    #[test]
+    fn dropping_the_store_releases_its_lock_even_when_a_child_inherited_the_descriptor() {
+        let (_, directory, _, _) = fixture();
+        let reopen = || at(&directory, ".", libc::O_DIRECTORY | libc::O_RDONLY, 0).unwrap();
+        let store = PreparationStore::open(reopen()).unwrap();
+        // A concurrent subprocess inherits this open file description between
+        // fork and exec even though the descriptor has close-on-exec.
+        let inherited = store.lock.try_clone().unwrap();
+        assert!(PreparationStore::open(reopen()).is_err());
+        drop(store);
+        assert!(PreparationStore::open(reopen()).is_ok());
+        drop(inherited);
     }
 
     #[test]

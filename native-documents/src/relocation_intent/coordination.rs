@@ -195,11 +195,25 @@ impl DurablePermits {
     pub(crate) fn check(
         &self,
         parent: &File,
-        (dev, ino, name): (u64, u64, &CStr),
+        endpoint: (u64, u64, &CStr),
         object: Option<&Metadata>,
     ) -> Result<(), Error> {
+        self.check_excluding(parent, endpoint, object, None)
+    }
+    pub(super) fn check_excluding(
+        &self,
+        parent: &File,
+        (dev, ino, name): (u64, u64, &CStr),
+        object: Option<&Metadata>,
+        excluded: Option<&str>,
+    ) -> Result<(), Error> {
         self.check_folder(parent, name)?;
-        if !self.claims.iter().any(|c| c.phase == "held") {
+        let mut active = self
+            .claims
+            .iter()
+            .filter(|claim| claim.phase == "held" && excluded != Some(&claim.id))
+            .peekable();
+        if active.peek().is_none() {
             return Ok(());
         }
         let ep = endpoint(dev, ino, name.to_bytes());
@@ -229,7 +243,7 @@ impl DurablePermits {
         };
         let coarse = coarse_endpoint(ino, name.to_bytes());
         let possible_inode = object.map(|m| coarse_inode(m.ino()));
-        if self.claims.iter().any(|c| {
+        if active.any(|c| {
             c.conflicts(&ep, numeric.as_deref())
                 || (stable.is_none()
                     && c.phase == "held"
