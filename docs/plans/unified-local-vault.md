@@ -1,12 +1,21 @@
 # Living plan: coherent local-vault application
 
-Updated: 29 November 2026. Scope: setup and subsequent architecture-led migration.
+Updated: 1 December 2026. Scope: setup and subsequent architecture-led migration.
 Requirements: [PRODUCT_CONTRACT](../PRODUCT_CONTRACT.md); engineering boundaries:
 [ARCHITECTURE_TARGET](../ARCHITECTURE_TARGET.md); exit gates:
 [PRODUCT_ACCEPTANCE](../PRODUCT_ACCEPTANCE.md). This plan does not authorize public
 release, merge, paid services, history rewriting or weaker isolation.
 
 ## Current Linux implementation
+
+Current [math/recovery evidence](../security-evidence/2026-11-30-dollar-demotion/README.md)
+passes exact dollar authoring, plain clipboard history, real GTK repair/restart
+and ordinary Wayland input. The verified editor is installed under a user-local
+menu entry without sudo; the retained owner text is open unchanged. The system
+DEB remains older, with its separate policy/update path. Whole-product acceptance,
+general native React, linked folder lifecycle and signed distribution remain open.
+The next independent runtime step is the same-window fixed local proof, retaining
+all admission and containment requirements before authored execution.
 
 Review changes and Save my version as a copy use the canonical session and an editor-only, grant-free exclusive-create operation. A lost acknowledgement keeps the original paused and gates retries on read-only inspection. Copy choices are bound to the displayed session, local witness, observed revision and vault. The installed writer journey verified both exact files after restart. The installed Settings journey verified undo across a Mathematics toggle and correction of invalid TeX on the document surface. See the [dated receipts](../security-evidence/2026-11-30-conflict-copy/README.md).
 
@@ -24,8 +33,8 @@ Bounded source search and backlinks are integrated with the shared native produc
 sidebar. They read unopened notes without acquiring editing grants and keep
 accepted live source authoritative. Scan coverage, manual refresh and stale-click
 checks remain explicit. [Current evidence](../security-evidence/2026-11-30-vault-content/README.md)
-records source checks and the actual300-file production-image journey separately
-from the pending installed upgrade.
+records source checks and its original 300-file production-image journey separately
+from the newer user-local upgrade described above.
 
 ## Earlier packet — inactive retained-publication preparation
 

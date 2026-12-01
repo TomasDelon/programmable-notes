@@ -75,6 +75,67 @@ it('acknowledges captured recovery bytes only after matching metadata and exact 
   expect(h.ports.snapshot.mock.calls[1]![0].parent).toBe('snapshot-1');
   expect(h.ports.restoreSnapshot).toHaveBeenCalledTimes(2);
 });
+async function twoRecoveryVersions() {
+  const h = fixture();
+  const original = input();
+  await h.services.preserveAttempt(original);
+  const repaired = input();
+  repaired.batch.source += '!';
+  await h.services.preserveAttempt(repaired);
+  const [first, current] = await Promise.all(
+    h.ports.snapshot.mock.results.map((result) => result.value),
+  );
+  return { ...h, original, repaired, first: first!, current: current! };
+}
+it('reads back the unchanged current native snapshot after repair and appends the next change to that head', async () => {
+  const h = await twoRecoveryVersions();
+  // Rust append returns the existing version, including its original predecessor.
+  h.ports.snapshot.mockResolvedValueOnce(structuredClone(h.current));
+  h.repaired.batch.expected.editorRevision++;
+  await expect(h.services.preserveAttempt(h.repaired)).resolves.toEqual({
+    durable: true,
+  });
+  expect(h.ports.snapshot.mock.lastCall![0].parent).toBe(h.current.snapshot.id);
+  expect(h.current.snapshot.metadata.parent).toBe(h.first.snapshot.id);
+  expect(h.ports.restoreSnapshot).toHaveBeenLastCalledWith(
+    h.current.snapshot.file,
+  );
+  await h.services.preserveAttempt(h.original);
+  expect(h.ports.snapshot.mock.lastCall![0].parent).toBe(h.current.snapshot.id);
+});
+it('refuses an older version, an altered current version, and a same-length substitution', async () => {
+  const h = await twoRecoveryVersions();
+  h.ports.snapshot.mockResolvedValueOnce(h.first);
+  await expect(h.services.preserveAttempt(h.original)).rejects.toThrow(
+    /acknowledgement/,
+  );
+  const altered = structuredClone(h.current);
+  altered.snapshot.file += '-other';
+  altered.snapshot.metadata.generation++;
+  altered.snapshot.metadata.parent = h.current.snapshot.id;
+  h.ports.snapshot.mockResolvedValueOnce(altered);
+  await expect(h.services.preserveAttempt(h.repaired)).rejects.toThrow(
+    /acknowledgement/,
+  );
+  h.ports.snapshot.mockResolvedValueOnce(h.current);
+  h.repaired.batch.source = h.repaired.batch.source.replace('!', '?');
+  await expect(h.services.preserveAttempt(h.repaired)).rejects.toThrow(
+    /acknowledgement/,
+  );
+  expect(h.ports.restoreSnapshot).toHaveBeenCalledTimes(2);
+});
+it('requires a fresh exact readback even for a known unchanged recovery version', async () => {
+  const h = await twoRecoveryVersions();
+  h.ports.snapshot.mockResolvedValueOnce(h.current);
+  h.ports.restoreSnapshot.mockResolvedValueOnce({
+    name: 'plain.md',
+    source: 'other bytes',
+  });
+  await expect(h.services.preserveAttempt(h.repaired)).rejects.toThrow(
+    /readback/,
+  );
+  expect(h.ports.restoreSnapshot).toHaveBeenCalledTimes(3);
+});
 it('refuses cross-session attempts before IPC and cannot turn a mismatching readback into durable recovery', async () => {
   const h = fixture();
   await expect(

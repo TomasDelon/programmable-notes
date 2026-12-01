@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "scope": "MATH-01 and EDIT-01 Preview dollar authoring, plain clipboard and native recovery acknowledgements; not whole-product acceptance",
+  "sourceInputs": {
+    "entries": 2274,
+    "sha256": "40b6b6aeb30e90e8f74a1ea0ecd16e4348df00f8e3db889f18ae195d3bc35bb6",
+    "excludes": [
+      "PROJECT_STATE.md",
+      "docs/IMPLEMENTATION_STATUS.md",
+      "docs/plans/desktop-web-parity.md",
+      "docs/plans/unified-local-vault.md",
+      "this reporting directory"
+    ]
+  },
+  "production": {
+    "packageBytes": 13048494,
+    "packageSha256": "2401ef9ce77b37e3c5e58c882ef6fca61e32d55327ee970400f3fc24dde60de5",
+    "binarySha256": "9400c60792f0ddfbf3d177927ae06ec3d4d68688dfe15986abf54342fefd2edf",
+    "userLocalInstalled": true,
+    "userDesktopEntryLaunchVerified": true,
+    "systemPackageChanged": false
+  },
+  "checks": {
+    "formatLintStrictTypes": true,
+    "unit": 1551,
+    "unitFiles": 125,
+    "tooling": 455,
+    "toolingSkipped": 0,
+    "chromium": 225,
+    "localPages": 9,
+    "localD1": 4,
+    "productInjectedOSPorts": 14,
+    "focusedRenderedUnits": 88,
+    "focusedClipboardAndComposition": 17,
+    "independentSourceReview": "No blocker; static review only",
+    "independentNormalOwnerScreenshotReview": "Whole invalid command and both delimiters red, valid neighbor remains typeset, no toast"
+  },
+  "native": {
+    "freshCompleteWritingRuns": 3,
+    "delimiterRepairCasesPerRun": 6,
+    "normalOwnerWaylandFileCheckpoints": 14,
+    "normalOwnerInspectorOrWebDriver": false,
+    "sameImageContentRegressionFiles": 300,
+    "sourceInputReuse": {
+      "unchangedNativeInputs": 274,
+      "priorPacket": "../2026-11-30-vault-content/README.md",
+      "nativeDocuments": 218,
+      "unchangedDeclaredIgnores": 7,
+      "tauri": 55,
+      "clippy": "strict library and content integration target; unchanged backend inputs only"
+    }
+  },
+  "retainedFailures": [
+    "Actual recovery error after Undo/Redo/repair despite durable autosave; corrected strict no-op acknowledgement contract",
+    "Actual simple clipboard promotion failure; shared insertion path correction",
+    "Actual paste Undo swallowed previously typed prefix; isolated paste history correction",
+    "Earlier tests expected bare incomplete dollars, contrary to later owner requirement; changed exact canonical expectations while retaining geometry/history/source assertions",
+    "Formatting refusals; canonical formatter and current full gate passed",
+    "Native observer escapes, entity-space and replacement-string dollar expectations, and initial focus/navigation race; exact byte and real control oracles corrected without application changes",
+    "Desktop-launch monitor inherited captured pipes, then a launch remained in the automation process session; corrected detached CLI launch is verified alive across tool exits"
+  ],
+  "limits": [
+    "No physical IME acceptance from dispatched composition controls",
+    "No native general React, production containment or resource/network matrix claim",
+    "System DEB remains older; user-local editor installation is separate",
+    "A01-A12 whole-product acceptance remains unfinished",
+    "Signed distribution A13 remains separate",
+    "No public release or merge is implied"
+  ]
+}

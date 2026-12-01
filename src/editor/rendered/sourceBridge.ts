@@ -12,6 +12,9 @@ import { decodeString } from 'micromark-util-decode-string';
 import { parseWikilinks, type LinkSourceSpan } from '../../links';
 import {
   analyzeLiveSource,
+  completedMath,
+  collectLiveMath,
+  preserveMathBreaks,
   safeMathSpan,
   type SyntaxNode,
 } from '../math/mathSource';
@@ -1316,6 +1319,156 @@ export function renderedSourceRange(
   node: ProseMirrorNode,
 ): RenderedSourceRange | null {
   return projection.mapping.ranges.get(node) ?? null;
+}
+
+/** Keep actual physical paragraph gaps when Preview presents multiple blank lines
+ * as one PM block boundary. Hidden Markdown syntax cannot join the candidate. */
+export function authoredMathPart(
+  raw: string,
+  displayed: string,
+): string | null {
+  const decoded = decodeString(raw);
+  return normalized(decoded).replace(/\n{2,}/g, '\n\n') ===
+    normalized(displayed).replace(/\n{2,}/g, '\n\n')
+    ? decoded
+    : null;
+}
+
+function literalMathSpelling(
+  physical: string,
+  visible: string,
+  atEnd: boolean,
+) {
+  const replacement = preserveMathBreaks(
+    physical,
+    escapeRenderedText(visible, atEnd),
+  );
+  const offsets = textOffsets(replacement, visible, false);
+  if (!offsets)
+    throw Error('The edited mathematics could not be mapped to literal text.');
+  const leading = visible.match(/^\$*/)?.[0].length ?? 0;
+  const trailing = visible.length - (visible.match(/\$*$/)?.[0].length ?? 0);
+  const owned = new Map<number, 'delimiter' | 'tex'>();
+  for (let i = 0; i < visible.length; i++) {
+    if (visible[i] !== '$') continue;
+    const at = offsets[i]!;
+    let slashes = 0;
+    for (let cursor = i - 1; cursor >= 0 && visible[cursor] === '\\'; cursor--)
+      slashes++;
+    if (replacement.slice(at, at + 2) === '\\$')
+      owned.set(
+        at,
+        slashes % 2 === 0 && (i < leading || i >= trailing)
+          ? 'delimiter'
+          : 'tex',
+      );
+  }
+  return { replacement, offsets, owned };
+}
+
+/** Only an actual edit to a parser-identified bare dollar draft adopts that
+ * draft's delimiters; deliberate Source escapes elsewhere confer no ownership. */
+export function editedLiteralMathDraft(
+  physical: string,
+  visible: string,
+  caret: number,
+  from: number,
+  atEnd: boolean,
+) {
+  const { replacement, offsets, owned } = literalMathSpelling(
+    physical,
+    visible,
+    atEnd,
+  );
+  return {
+    replacement,
+    caret: from + offsets[caret]!,
+    owned: new Map([...owned].map(([at, kind]) => [from + at, kind] as const)),
+  };
+}
+
+/** Convert only a changed, previously paired math node into inert Markdown prose.
+ * Its PM text is the visible TeX, including any literal backslashes and braces. */
+export function demoteEditedMath(
+  previous: RenderedProjection,
+  from: number,
+  transaction: Transaction,
+  serialized: string,
+) {
+  const point = previous.doc.resolve(from);
+  const old = point.parent;
+  if (
+    old.type !== schema.nodes.inline_math &&
+    old.type !== schema.nodes.math_block
+  )
+    return null;
+  const start = point.start();
+  const updated = transaction.doc.nodeAt(start - 1);
+  const range = previous.mapping.ranges.get(old);
+  if (!range || updated?.type !== old.type || updated.eq(old)) return null;
+  const source = previous.mapping.source;
+  const raw = source.slice(range.from, range.to);
+  const oldVisible = old.textContent;
+  const visible = updated.textContent;
+  const suffix = source.slice(range.to);
+  const physical = serialized.slice(
+    range.from,
+    serialized.length - suffix.length,
+  );
+  if (
+    !serialized.startsWith(source.slice(0, range.from)) ||
+    !serialized.endsWith(suffix) ||
+    normalized(physical) !== visible ||
+    normalized(raw) !== oldVisible
+  )
+    return null;
+  const original = completedMath(raw);
+  if (!original || completedMath(physical)?.originalInner.trim()) return null;
+  // An insertion outside an intact equation belongs to its neighbouring prose.
+  // Exact full-source parser positions distinguish this from a changed dollar run.
+  if (
+    (visible.startsWith(oldVisible) || visible.endsWith(oldVisible)) &&
+    collectLiveMath(serialized, previous.mapping.path).some(
+      (span) =>
+        span.originalOuter === raw &&
+        span.from >= range.from &&
+        span.to <= range.from + physical.length,
+    )
+  )
+    return null;
+  const literal = literalMathSpelling(
+    physical,
+    visible,
+    !suffix || /^[\r\n]/.test(suffix),
+  );
+  const { replacement, offsets } = literal;
+  const caret = transaction.selection.head - start;
+  if (caret < 0 || caret > visible.length) return null;
+  const owned = new Map(
+    [...literal.owned].map(([at, kind]) => [range.from + at, kind] as const),
+  );
+  const width = original.innerFrom;
+  const length = oldVisible.length;
+  for (let i = 0; i < length; i++) {
+    if (oldVisible[i] !== '$') continue;
+    const left = transaction.mapping.mapResult(start + i, 1);
+    const right = transaction.mapping.mapResult(start + i + 1, -1);
+    const now = left.pos - start;
+    if (
+      left.deleted ||
+      right.deleted ||
+      right.pos !== left.pos + 1 ||
+      visible[now] !== '$'
+    )
+      continue;
+    const at = offsets[now]!;
+    if (replacement.slice(at, at + 2) === '\\$')
+      owned.set(
+        range.from + at,
+        i < width || i >= length - width ? 'delimiter' : 'tex',
+      );
+  }
+  return { ...range, replacement, owned, caret: range.from + offsets[caret]! };
 }
 
 /** Refresh provenance while keeping the caller's document nodes and selection. */

@@ -58,6 +58,9 @@ import {
 import { renderedSchema } from './schema';
 import {
   parseRenderedSource,
+  demoteEditedMath,
+  authoredMathPart,
+  editedLiteralMathDraft,
   escapeRenderedText,
   renderedTextSourceOffset,
   renderedPositionFromSourceOffset,
@@ -309,10 +312,11 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         return { accepted: false };
       return { accepted: true, witness: { ...receipt.witness } };
     }
-    let pendingDollars = new Set<number>();
+    type DollarKind = 'delimiter' | 'tex';
+    let pendingDollars = new Map<number, DollarKind>();
     // Equal source bytes can belong to different history entries. Remember
     // empty provenance too, and permanently refuse ambiguous ownership.
-    const pendingHistory = new Map<string, number[] | null>([
+    const pendingHistory = new Map<string, [number, DollarKind][] | null>([
       [acceptedSource, []],
     ]);
     let pendingHistoryAvailable = true;
@@ -320,13 +324,16 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
     let pendingHistoryTimer: number | null = null;
     function rememberPendingDollars() {
       if (!pendingHistoryAvailable) return;
-      const offsets = [...pendingDollars].sort((a, b) => a - b);
+      const offsets = [...pendingDollars].sort(([a], [b]) => a - b);
       const existing = pendingHistory.get(acceptedSource);
       if (existing !== null) {
         const matches =
           existing === undefined ||
           (existing.length === offsets.length &&
-            existing.every((offset, index) => offset === offsets[index]));
+            existing.every(
+              ([offset, kind], index) =>
+                offset === offsets[index]![0] && kind === offsets[index]![1],
+            ));
         pendingHistory.set(acceptedSource, matches ? offsets : null);
       }
       let retained = 0;
@@ -365,25 +372,22 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       );
     }
     function pendingAfterPatch(from: number, to: number, newEnd: number) {
-      return new Set(
-        [...pendingDollars].flatMap((offset) =>
-          offset + 2 <= from
-            ? [offset]
-            : offset >= to
-              ? [offset + newEnd - to]
-              : [],
-        ),
-      );
+      const retained = new Map<number, DollarKind>();
+      for (const [offset, kind] of pendingDollars) {
+        if (offset + 2 <= from) retained.set(offset, kind);
+        else if (offset >= to) retained.set(offset + newEnd - to, kind);
+      }
+      return retained;
     }
     function pendingAfterTransaction(
       next: typeof projection,
       transaction: Transaction,
     ) {
-      const retained = new Set<number>();
+      const retained = new Map<number, DollarKind>();
       // A structural canonicalization can replace the whole projection. Refuse
       // provenance rather than infer character ownership from repeated bytes.
       if (!next.doc.eq(transaction.doc)) return retained;
-      for (const offset of pendingDollars) {
+      for (const [offset, kind] of pendingDollars) {
         const position = renderedPositionFromSourceOffset(projection, offset);
         if (position === null) continue;
         const start = transaction.mapping.mapResult(position, 1);
@@ -394,13 +398,13 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           mapped !== null &&
           next.mapping.source.slice(mapped, mapped + 2) === '\\$'
         )
-          retained.add(mapped);
+          retained.set(mapped, kind);
       }
       return retained;
     }
     function acceptProjection(
       next: typeof projection,
-      pending = new Set<number>(),
+      pending = new Map<number, DollarKind>(),
       witness = projectionWitness,
     ) {
       const report =
@@ -920,6 +924,9 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
     // DOM selection as authorization to replace only part of the document.
     let selectingAll = false;
     let compositionBase: EditorState | null = null;
+    let compositionSteps: Transaction['steps'] | null = null;
+    let compositionUnits = 0;
+    let compositionRange: { from: number; to: number } | null = null;
     let compositionFrame: number | null = null;
     function ownedNativeInputRange(
       current: EditorView,
@@ -953,10 +960,11 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       from: number,
       to: number,
       text: string,
+      input: 'typing' | 'composition' | 'paste' = 'typing',
     ): boolean {
       if (
-        !text.includes('$') ||
-        current.composing ||
+        (!text.includes('$') && !pendingDollars.size) ||
+        (current.composing && input !== 'composition') ||
         compositionBase ||
         latest.current.disabled ||
         retainedDraft.current !== null
@@ -978,9 +986,29 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           node?.marks.some((mark) => mark.type === marks.math_source),
         )
       )
-        return insertMathDollar(current, from, to, text);
-      if (parent.type === nodes.inline_math || parent.type === nodes.math_block)
-        return insertMathDollar(current, from, to, text);
+        return insertMathDollar(current, from, to, text, input !== 'paste');
+      if (
+        parent.type === nodes.inline_math ||
+        parent.type === nodes.math_block
+      ) {
+        if (!text.includes('$')) return false;
+        const endPoint = current.state.doc.resolve(to);
+        if (point.sameParent(endPoint)) {
+          const raw = parent.textContent;
+          const edited =
+            raw.slice(0, point.parentOffset) +
+            text +
+            raw.slice(endPoint.parentOffset);
+          if (completedMath(edited)?.originalInner.trim())
+            return insertMathDollar(current, from, to, text, input !== 'paste');
+        }
+        // An interrupted pair needs the witnessed PM demotion, while the
+        // valid-pair native route above retains explicit CR/CRLF input exactly.
+        const transaction = current.state.tr.insertText(text, from, to);
+        if (input === 'paste') transaction.setMeta('isolated', true);
+        current.dispatch(transaction);
+        return true;
+      }
       if (
         parent.type.spec.code ||
         current.state.doc
@@ -990,66 +1018,135 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       )
         return false;
       let offset = renderedTextSourceOffset(projection, from, -1);
-      const end = renderedTextSourceOffset(projection, to, -1);
+      let end = renderedTextSourceOffset(projection, to, -1);
       if (offset === null || end === null || end < offset) return false;
-      let replacement = escapeRenderedText(
+      const literalFrom = offset;
+      const literalTo = end;
+      const literalText = escapeRenderedText(
         text,
         to === current.state.doc.resolve(to).end(),
       );
+      let replacement = literalText;
       let promoted = false;
-      // Only this editor's own dollars may become delimiters. Source-authored
-      // escapes have identical spelling, but never receive this provenance.
-      // Bound speculative parsing even in a long sequence of unpaired runs.
-      let candidateBudget = 500_000;
-      for (const opening of [...pendingDollars]
-        .filter((value) => value <= offset! && !pendingDollars.has(value - 2))
+      let caretInReplacement = replacement.length;
+      // Try the closest owned delimiter runs on either side, plus delimiters
+      // actually supplied by this edit. Raw Source escapes have no provenance.
+      const delimiters = [...pendingDollars]
+        .filter(([, kind]) => kind === 'delimiter')
+        .map(([at]) => at);
+      const left = delimiters
+        .filter(
+          (value) =>
+            value < offset! && pendingDollars.get(value - 2) !== 'delimiter',
+        )
         .sort((a, b) => b - a)
-        .slice(0, 32)) {
-        const position = renderedPositionFromSourceOffset(projection, opening);
-        if (position === null || position > from) continue;
-        candidateBudget -= from - position + text.length;
-        if (candidateBudget < 0) break;
-        let opaque = false;
-        current.state.doc.nodesBetween(position, to, (node) => {
-          if (
-            node.type === nodes.source_inline ||
-            node.type === nodes.source_block ||
-            node.type.spec.code ||
-            node.marks.some((mark) => mark.type !== marks.math_source)
-          )
-            opaque = true;
-        });
-        if (opaque) continue;
-        // A deliberate Source escape inside the candidate remains literal.
-        let foreignDollar = false;
-        for (let index = opening; index < end; index++) {
-          if (acceptedSource[index] === '$' && !pendingDollars.has(index - 1))
-            foreignDollar = true;
-        }
-        if (foreignDollar) continue;
-        const visible =
-          current.state.doc.textBetween(position, from, '\n\n', '') + text;
-        const pair = completedMath(visible);
-        if (!pair || !pair.originalInner.trim()) continue;
-        offset = opening;
-        replacement = preserveMathBreaks(
-          acceptedSource.slice(opening, end),
-          visible,
-        );
-        promoted = true;
-        break;
-      }
-      if (!promoted) {
-        const pair = completedMath(text);
-        if (pair?.originalInner.trim()) {
-          replacement = text;
+        .slice(0, 32);
+      const right = delimiters
+        .filter(
+          (value) =>
+            value >= end! && pendingDollars.get(value + 2) !== 'delimiter',
+        )
+        .sort((a, b) => a - b)
+        .slice(0, 32)
+        .map((value) => value + 2);
+      if (text.startsWith('$')) left.unshift(offset);
+      if (text.endsWith('$')) right.unshift(end);
+      let budget = 500_000;
+      let trials = 0;
+      candidates: for (const opening of left) {
+        const first =
+          opening === offset
+            ? from
+            : renderedPositionFromSourceOffset(projection, opening);
+        if (first === null || first > from) continue;
+        for (const closing of right) {
+          if (++trials > 64) break candidates;
+          const last =
+            closing === end
+              ? to
+              : renderedPositionFromSourceOffset(projection, closing);
+          if (last === null || last < to) continue;
+          budget -= last - first + text.length;
+          if (budget < 0) break candidates;
+          let opaque = false;
+          current.state.doc.nodesBetween(first, last, (node) => {
+            if (
+              node.type === nodes.source_inline ||
+              node.type === nodes.source_block ||
+              node.type === nodes.inline_math ||
+              node.type === nodes.math_block ||
+              node.type === nodes.wikilink ||
+              node.type.spec.code ||
+              node.marks.some((mark) => mark.type !== marks.math_source)
+            )
+              opaque = true;
+          });
+          if (opaque) continue;
+          let foreign = false;
+          for (let index = opening; index < closing; index++) {
+            if (index >= offset && index < end) continue;
+            if (
+              acceptedSource[index] === '$' &&
+              !pendingDollars.has(index - 1)
+            ) {
+              foreign = true;
+              break;
+            }
+          }
+          if (foreign) continue;
+          const prefix = authoredMathPart(
+            acceptedSource.slice(opening, offset),
+            current.state.doc.textBetween(first, from, '\n\n', ''),
+          );
+          const suffix = authoredMathPart(
+            acceptedSource.slice(end, closing),
+            current.state.doc.textBetween(to, last, '\n\n', ''),
+          );
+          if (prefix === null || suffix === null) continue;
+          const physical =
+            acceptedSource.slice(offset, end) ||
+            acceptedSource.slice(opening, closing);
+          const entered = text.includes('\r')
+            ? text
+            : preserveMathBreaks(physical, text);
+          const candidate = prefix + entered + suffix;
+          if (!completedMath(candidate)?.originalInner.trim()) continue;
+          replacement = candidate;
+          caretInReplacement = prefix.length + entered.length;
+          offset = opening;
+          end = closing;
           promoted = true;
+          break candidates;
         }
       }
-      const next =
+      if (!promoted && !text.includes('$')) return false;
+      let next =
         acceptedSource.slice(0, offset) +
         replacement +
         acceptedSource.slice(end);
+      // A neighbouring raw dollar can merge individually valid expressions.
+      // Only remove prose escapes when this exact span parses as the new pair
+      // in the actual document, not merely when its substring parses alone.
+      if (
+        promoted &&
+        !collectLiveMath(next, latest.current.path).some(
+          (span) =>
+            span.from === offset &&
+            span.to === offset! + replacement.length &&
+            span.originalOuter === replacement,
+        )
+      ) {
+        if (!text.includes('$')) return false;
+        promoted = false;
+        offset = literalFrom;
+        end = literalTo;
+        replacement = literalText;
+        caretInReplacement = literalText.length;
+        next =
+          acceptedSource.slice(0, offset) +
+          replacement +
+          acceptedSource.slice(end);
+      }
       if (
         !mathSourceContextPreserved(
           acceptedSource,
@@ -1069,22 +1166,24 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       );
       const caret = renderedPositionFromSourceOffset(
         parsed,
-        offset + replacement.length,
+        offset + caretInReplacement,
       );
       if (caret === null) return false;
-      const receipt = applyCanonical(next, true);
+      const receipt = applyCanonical(
+        next,
+        input !== 'paste',
+        input === 'composition' ? 'start' : undefined,
+      );
       if (!receipt.accepted) return false;
-      const pending = [...pendingDollars].flatMap((value) =>
-        value + 2 <= offset!
-          ? [value]
-          : value >= end
-            ? [value + offset! + replacement.length - end]
-            : [],
+      const pending = pendingAfterPatch(
+        offset,
+        end,
+        offset + replacement.length,
       );
       if (!promoted)
         for (let index = 0; index < replacement.length - 1; index++)
           if (replacement[index] === '\\' && replacement[index + 1] === '$')
-            pending.push(offset + index);
+            pending.set(offset + index, 'delimiter');
       selectingAll = false;
       const transaction = current.state.tr.replaceWith(
         0,
@@ -1097,7 +1196,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       const nextState = current.state.apply(transaction);
       acceptProjection(
         rebaseRenderedProjection(parsed, nextState.doc, next),
-        new Set(pending),
+        pending,
         receipt.witness,
       );
       current.updateState(nextState);
@@ -1108,6 +1207,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       from: number,
       to: number,
       text: string,
+      typing: boolean,
     ): boolean {
       if (
         !text.includes('$') ||
@@ -1148,16 +1248,73 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             '\n';
         replacement = preserveMathBreaks(physical, text);
       }
-      const next =
+      let next =
         acceptedSource.slice(0, offset) +
         replacement +
         acceptedSource.slice(end);
+      const target = collectLiveMath(next, latest.current.path, true).find(
+        (span) => span.from <= offset && span.to >= offset + replacement.length,
+      );
+      if (!target) return false;
+      let patchFrom = offset,
+        patchTo = end,
+        caretOffset = offset + replacement.length;
+      let adopted: Map<number, DollarKind> | undefined;
+      if (target.literal) {
+        const previous = collectLiveMath(
+          acceptedSource,
+          latest.current.path,
+          true,
+        ).find(
+          (span) =>
+            span.literal &&
+            span.originalOuter.startsWith('$') &&
+            span.from <= offset &&
+            span.to >= end,
+        );
+        if (
+          previous &&
+          target.from === previous.from &&
+          target.to === previous.to + replacement.length - (end - offset)
+        ) {
+          const first = renderedPositionFromSourceOffset(
+            projection,
+            previous.from,
+          );
+          const last = renderedPositionFromSourceOffset(
+            projection,
+            previous.to,
+          );
+          if (first === null || last === null || first > from || last < to)
+            return false;
+          const prefix = current.state.doc.textBetween(first, from, '\n\n', '');
+          const suffix = current.state.doc.textBetween(to, last, '\n\n', '');
+          const entered = text.replace(/\r\n?/g, '\n');
+          const draft = editedLiteralMathDraft(
+            target.originalOuter,
+            prefix + entered + suffix,
+            prefix.length + entered.length,
+            previous.from,
+            !acceptedSource[previous.to] ||
+              /[\r\n]/.test(acceptedSource[previous.to]!),
+          );
+          patchFrom = previous.from;
+          patchTo = previous.to;
+          replacement = draft.replacement;
+          caretOffset = draft.caret;
+          adopted = draft.owned;
+          next =
+            acceptedSource.slice(0, patchFrom) +
+            replacement +
+            acceptedSource.slice(patchTo);
+        }
+      }
       if (
         !mathSourceContextPreserved(
           acceptedSource,
           next,
-          offset,
-          end,
+          patchFrom,
+          patchTo,
           latest.current.path,
         )
       )
@@ -1165,19 +1322,13 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       const parsed = reparseRenderedMathEdit(
         projection,
         next,
-        offset,
-        end,
-        offset + replacement.length,
+        patchFrom,
+        patchTo,
+        patchFrom + replacement.length,
       );
-      const target = collectLiveMath(next, latest.current.path, true).find(
-        (span) => span.from <= offset && span.to >= offset + replacement.length,
-      );
-      const caret = renderedPositionFromSourceOffset(
-        parsed,
-        offset + replacement.length,
-      );
-      if (caret === null || !target) return false;
-      const receipt = applyCanonical(next, true);
+      const caret = renderedPositionFromSourceOffset(parsed, caretOffset);
+      if (caret === null) return false;
+      const receipt = applyCanonical(next, typing);
       if (!receipt.accepted) return false;
       selectingAll = false;
       const transaction = current.state.tr.replaceWith(
@@ -1189,9 +1340,15 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         TextSelection.near(transaction.doc.resolve(caret)),
       );
       const nextState = current.state.apply(transaction);
+      const pending = pendingAfterPatch(
+        patchFrom,
+        patchTo,
+        patchFrom + replacement.length,
+      );
+      for (const [at, kind] of adopted ?? []) pending.set(at, kind);
       acceptProjection(
         rebaseRenderedProjection(parsed, nextState.doc, next),
-        pendingAfterPatch(offset, end, offset + replacement.length),
+        pending,
         receipt.witness,
       );
       current.updateState(nextState);
@@ -1327,7 +1484,13 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           }
           if (latest.current.disabled || retainedDraft.current !== null)
             return true;
-          if (!compositionBase) compositionBase = current.state;
+          if (!compositionBase) {
+            compositionBase = current.state;
+            compositionSteps = [];
+            compositionUnits = 0;
+            compositionRange =
+              ownedNativeInputRange(current) ?? current.state.selection;
+          }
           current.setProps({});
           // Own the whole IME from its first DOM mutation until its final
           // native read, including when a competing revision locks the editor.
@@ -1399,7 +1562,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           if (
             event.inputType === 'insertText' &&
             typeof event.data === 'string' &&
-            event.data.includes('$')
+            (event.data.includes('$') || pendingDollars.size > 0)
           ) {
             // selectionchange is asynchronous: the native range may already be
             // in a different paragraph than the cached PM selection. Map the
@@ -1643,7 +1806,13 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           );
           return true;
         }
-        if (!/[\n\r]|^#{1,6}\s|\*\*|^[-*+] |\[\[/.test(text)) return false;
+        if (!/[\n\r]|^#{1,6}\s|\*\*|^[-*+] |\[\[/.test(text)) {
+          const selection = current.state.selection;
+          return (
+            selection instanceof TextSelection &&
+            insertDollar(current, selection.from, selection.to, text, 'paste')
+          );
+        }
         const parsed = parseRenderedSource(text, 'paste.md');
         // A single paragraph supplies inline content. Closing its wrapper
         // leaves the insertion endpoint between blocks, beyond the pasted text.
@@ -1756,6 +1925,18 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         if (transaction.docChanged) selectingAll = false;
         let nextState = editor.state.apply(transaction);
         if (transaction.docChanged && compositionBase) {
+          if (compositionSteps) {
+            for (const map of transaction.mapping.maps)
+              map.forEach((_oldFrom, _oldTo, from, to) => {
+                compositionUnits += to - from;
+              });
+            if (
+              compositionSteps.length + transaction.steps.length <= 256 &&
+              compositionUnits <= 2_000_000
+            )
+              compositionSteps.push(...transaction.steps);
+            else compositionSteps = null;
+          }
           // An IME can temporarily remove dollars, then continue mutating the
           // same source text. Keep that owned DOM alive until its final read;
           // commit one source transaction after composition ends.
@@ -1776,117 +1957,166 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             );
             attempted = next;
             let rebased;
-            try {
-              rebased = rebaseRenderedProjection(
-                projection,
-                nextState.doc,
-                next,
-              );
-            } catch (reason) {
-              // Removing a delimiter intentionally changes math into ordinary
-              // text. Only canonicalize an owned edit wholly inside its exact
-              // original source span; every unrelated MDX byte stays guarded.
-              const oldHead = editor.state.selection.$head;
-              const oldMath = oldHead.parent;
-              const complete =
-                oldMath.type === nodes.inline_math ||
-                oldMath.type === nodes.math_block;
-              const around = [oldHead.nodeBefore, oldHead.nodeAfter].find(
-                (node) =>
-                  node?.isText &&
-                  node.marks.some((mark) => mark.type === marks.math_source),
-              );
-              // Adjacent resolved text may be a cut text node; use its original
-              // parent child identity so provenance is never guessed by string.
-              let draftNode: ProseNode | null = null;
-              if (around)
-                oldMath.forEach((node, start) => {
-                  if (
-                    node.isText &&
-                    node.marks.some(
-                      (mark) => mark.type === marks.math_source,
-                    ) &&
-                    start <= oldHead.parentOffset &&
-                    start + node.nodeSize >= oldHead.parentOffset
-                  )
-                    draftNode = node;
-                });
-              const mathRange = projection.mapping.ranges.get(
-                complete ? oldMath : draftNode!,
-              );
+            let pending: Map<number, DollarKind> | undefined;
+            const literal = demoteEditedMath(
+              projection,
+              editor.state.selection.head,
+              transaction,
+              next,
+            );
+            if (literal) {
+              next =
+                acceptedSource.slice(0, literal.from) +
+                literal.replacement +
+                acceptedSource.slice(literal.to);
+              const end = literal.from + literal.replacement.length;
               if (
-                (!complete && !draftNode) ||
-                !mathRange ||
-                !next.startsWith(acceptedSource.slice(0, mathRange.from)) ||
-                !next.endsWith(acceptedSource.slice(mathRange.to)) ||
                 !mathSourceContextPreserved(
                   acceptedSource,
                   next,
-                  mathRange.from,
-                  mathRange.to,
+                  literal.from,
+                  literal.to,
                   latest.current.path,
                 )
               )
-                throw reason;
-              // At the inner edge past a closing dollar, typed whitespace
-              // belongs to the paragraph. Anchor to the proven math span so
-              // existing literal spaces (including hard breaks) stay intact.
-              if (
-                oldMath.type === nodes.inline_math &&
-                editor.state.selection.empty &&
-                oldHead.parentOffset === oldMath.content.size
-              ) {
-                const end = mathRange.to;
-                const suffix = acceptedSource.slice(end);
-                const inserted = next.slice(end, next.length - suffix.length);
-                if (
-                  next.startsWith(acceptedSource.slice(0, end)) &&
-                  /^[ \t]+$/.test(inserted) &&
-                  /^[ \t]*(?:[\r\n]|$)/.test(suffix)
-                ) {
-                  next =
-                    acceptedSource.slice(0, end) +
-                    escapeRenderedText(inserted) +
-                    suffix;
-                }
-              }
-              let changedFrom = 0;
-              while (
-                changedFrom < acceptedSource.length &&
-                changedFrom < next.length &&
-                acceptedSource[changedFrom] === next[changedFrom]
-              )
-                changedFrom++;
-              let oldEnd = acceptedSource.length,
-                newEnd = next.length;
-              while (
-                oldEnd > changedFrom &&
-                newEnd > changedFrom &&
-                acceptedSource[oldEnd - 1] === next[newEnd - 1]
-              ) {
-                oldEnd--;
-                newEnd--;
-              }
-              const parsed = reparseRenderedMathEdit(
+                throw Error('The surrounding document could not be preserved.');
+              rebased = reparseRenderedMathEdit(
                 projection,
                 next,
-                changedFrom,
-                oldEnd,
-                newEnd,
+                literal.from,
+                literal.to,
+                end,
               );
-              const caret = renderedPositionFromSourceOffset(parsed, newEnd);
-              if (caret === null) throw reason;
+              const caret = renderedPositionFromSourceOffset(
+                rebased,
+                literal.caret,
+              );
+              if (caret === null)
+                throw Error('The literal math caret could not be mapped.');
               const canonical = nextState.tr.replaceWith(
                 0,
                 nextState.doc.content.size,
-                parsed.doc.content,
+                rebased.doc.content,
               );
               canonical.setSelection(
                 TextSelection.near(canonical.doc.resolve(caret)),
               );
               nextState = nextState.apply(canonical);
-              rebased = parsed;
-            }
+              pending = pendingAfterPatch(literal.from, literal.to, end);
+              for (const [offset, kind] of literal.owned)
+                pending.set(offset, kind);
+            } else
+              try {
+                rebased = rebaseRenderedProjection(
+                  projection,
+                  nextState.doc,
+                  next,
+                );
+              } catch (reason) {
+                // Removing a delimiter intentionally changes math into ordinary
+                // text. Only canonicalize an owned edit wholly inside its exact
+                // original source span; every unrelated MDX byte stays guarded.
+                const oldHead = editor.state.selection.$head;
+                const oldMath = oldHead.parent;
+                const complete =
+                  oldMath.type === nodes.inline_math ||
+                  oldMath.type === nodes.math_block;
+                const around = [oldHead.nodeBefore, oldHead.nodeAfter].find(
+                  (node) =>
+                    node?.isText &&
+                    node.marks.some((mark) => mark.type === marks.math_source),
+                );
+                // Adjacent resolved text may be a cut text node; use its original
+                // parent child identity so provenance is never guessed by string.
+                let draftNode: ProseNode | null = null;
+                if (around)
+                  oldMath.forEach((node, start) => {
+                    if (
+                      node.isText &&
+                      node.marks.some(
+                        (mark) => mark.type === marks.math_source,
+                      ) &&
+                      start <= oldHead.parentOffset &&
+                      start + node.nodeSize >= oldHead.parentOffset
+                    )
+                      draftNode = node;
+                  });
+                const mathRange = projection.mapping.ranges.get(
+                  complete ? oldMath : draftNode!,
+                );
+                if (
+                  (!complete && !draftNode) ||
+                  !mathRange ||
+                  !next.startsWith(acceptedSource.slice(0, mathRange.from)) ||
+                  !next.endsWith(acceptedSource.slice(mathRange.to)) ||
+                  !mathSourceContextPreserved(
+                    acceptedSource,
+                    next,
+                    mathRange.from,
+                    mathRange.to,
+                    latest.current.path,
+                  )
+                )
+                  throw reason;
+                // At the inner edge past a closing dollar, typed whitespace
+                // belongs to the paragraph. Anchor to the proven math span so
+                // existing literal spaces (including hard breaks) stay intact.
+                if (
+                  oldMath.type === nodes.inline_math &&
+                  editor.state.selection.empty &&
+                  oldHead.parentOffset === oldMath.content.size
+                ) {
+                  const end = mathRange.to;
+                  const suffix = acceptedSource.slice(end);
+                  const inserted = next.slice(end, next.length - suffix.length);
+                  if (
+                    next.startsWith(acceptedSource.slice(0, end)) &&
+                    /^[ \t]+$/.test(inserted) &&
+                    /^[ \t]*(?:[\r\n]|$)/.test(suffix)
+                  ) {
+                    next =
+                      acceptedSource.slice(0, end) +
+                      escapeRenderedText(inserted) +
+                      suffix;
+                  }
+                }
+                let changedFrom = 0;
+                while (
+                  changedFrom < acceptedSource.length &&
+                  changedFrom < next.length &&
+                  acceptedSource[changedFrom] === next[changedFrom]
+                )
+                  changedFrom++;
+                let oldEnd = acceptedSource.length,
+                  newEnd = next.length;
+                while (
+                  oldEnd > changedFrom &&
+                  newEnd > changedFrom &&
+                  acceptedSource[oldEnd - 1] === next[newEnd - 1]
+                ) {
+                  oldEnd--;
+                  newEnd--;
+                }
+                const parsed = reparseRenderedMathEdit(
+                  projection,
+                  next,
+                  changedFrom,
+                  oldEnd,
+                  newEnd,
+                );
+                const caret = renderedPositionFromSourceOffset(parsed, newEnd);
+                if (caret === null) throw reason;
+                const canonical = nextState.tr.replaceWith(
+                  0,
+                  nextState.doc.content.size,
+                  parsed.doc.content,
+                );
+                canonical.setSelection(
+                  TextSelection.near(canonical.doc.resolve(caret)),
+                );
+                nextState = nextState.apply(canonical);
+                rebased = parsed;
+              }
             const typing =
               !transaction.getMeta('isolated') &&
               transaction.steps.every(
@@ -1910,7 +2140,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             }
             acceptProjection(
               rebased,
-              pendingAfterTransaction(rebased, transaction),
+              pending ?? pendingAfterTransaction(rebased, transaction),
               receipt.witness,
             );
             setError('');
@@ -1985,7 +2215,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       const nextState = editor.state.apply(transaction);
       acceptProjection(
         rebaseRenderedProjection(parsed, nextState.doc, next),
-        new Set(restoredPending ?? []),
+        new Map(restoredPending ?? []),
         incoming,
       );
       editor.updateState(nextState);
@@ -2014,6 +2244,10 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         const base = compositionBase;
         compositionBase = null;
         const final = editor.state;
+        const steps = compositionSteps;
+        const range = compositionRange;
+        compositionSteps = null;
+        compositionRange = null;
         if (latest.current.disabled && !final.doc.eq(base.doc)) {
           let attempted = final.doc.textBetween(
             0,
@@ -2034,17 +2268,50 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           // The canonical apply still compares the original source revision;
           // a concurrent external update refuses this patch and retains it.
           editor.updateState(base);
-          const transaction = base.tr.replaceWith(
-            0,
-            base.doc.content.size,
-            final.doc.content,
-          );
-          transaction.setSelection(
-            Selection.fromJSON(transaction.doc, final.selection.toJSON()),
-          );
-          editor.dispatch(
-            transaction.setMeta('renderedCompositionCommit', true),
-          );
+          let promoted = false;
+          if (range && !base.doc.resolve(range.from).parent.type.spec.code) {
+            // Use an ordinary-text insert only if that exact starting selection
+            // and authored contents reproduce the entire final composition.
+            const end =
+              range.to + final.doc.content.size - base.doc.content.size;
+            if (
+              end >= range.from &&
+              end <= final.doc.content.size &&
+              base.doc
+                .resolve(range.from)
+                .sameParent(base.doc.resolve(range.to))
+            ) {
+              const text = final.doc.textBetween(range.from, end, '\n\n', '');
+              if (
+                text &&
+                (pendingDollars.size > 0 || text.includes('$')) &&
+                base.tr.insertText(text, range.from, range.to).doc.eq(final.doc)
+              )
+                promoted = insertDollar(
+                  editor,
+                  range.from,
+                  range.to,
+                  text,
+                  'composition',
+                );
+            }
+          }
+          if (!promoted) {
+            let transaction = base.tr;
+            if (steps) for (const step of steps) transaction.step(step);
+            if (!transaction.doc.eq(final.doc))
+              transaction = base.tr.replaceWith(
+                0,
+                base.doc.content.size,
+                final.doc.content,
+              );
+            transaction.setSelection(
+              Selection.fromJSON(transaction.doc, final.selection.toJSON()),
+            );
+            editor.dispatch(
+              transaction.setMeta('renderedCompositionCommit', true),
+            );
+          }
         }
         setDocumentComposing(false);
         // Refresh EditorView's cached editable flag even if the composition

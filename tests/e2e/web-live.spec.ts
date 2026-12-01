@@ -148,7 +148,7 @@ test('removing a dollar commits literal text without blocking other editing or c
   await page.keyboard.press('End');
   await page.keyboard.insertText(' safe');
   const incomplete = original
-    .replace('$x^2$', '$x^2')
+    .replace('$x^2$', '\\$x^2')
     .replace('Keep this', 'Keep this safe');
   expect(await exportSource(page)).toEqual(Buffer.from(incomplete));
   const paragraph = view.locator('p').filter({ hasText: 'Before' });

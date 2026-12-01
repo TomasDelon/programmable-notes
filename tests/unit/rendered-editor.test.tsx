@@ -229,7 +229,7 @@ describe('rendered editor host transaction boundary', () => {
     await changeMath(mathSource(), '$x');
     expect(props.apply).toHaveBeenCalledWith(
       'Keep $x$ here.',
-      'Keep $x here.',
+      'Keep \\$x here.',
       true,
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

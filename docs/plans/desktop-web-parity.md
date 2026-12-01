@@ -1,7 +1,7 @@
 # Web and Linux desktop parity
 
 The owner reported working web functions missing in the installed Linux app.
-The inspected Linux executable has SHA-256
+The original system-installed executable inspected at the start had SHA-256
 `882e360c0151d63c514f3e1889b26d7c70ceef481cd30104208ea98fe01fdc75`.
 The application code is from the source checkpoint preceding `5078200`, whose
 subsequent change only corrects a test checksum fixture.
@@ -45,14 +45,22 @@ ancestors of matching paths and restores disclosure state when cleared.
 
 ## Latest scoped progress
 
+The [current math packet](../security-evidence/2026-11-30-dollar-demotion/README.md)
+closes Preview dollar ownership, demotion/repair, escaped inner TeX dollars and
+plain clipboard promotion/Undo gaps. A strict recovery acknowledgement correction
+removes the actual operational error seen during native repair. Fresh native
+journeys and ordinary owner Wayland input pass on the new user-local installation;
+the normal desktop entry now resolves to that verified executable. The system DEB
+and signed distribution remain separate, and general native React remains gated.
+
 The new [single-file move packet](../security-evidence/2026-11-30-file-moves/README.md)
 adds source-derived document details and actual rename/move with explicit
 uncertainty/recovery. The production extracted image passes the owner's math
 examples, exact history, real movement, occupied refusal, continued autosave and
 normal close/restart. A real screen review exposed the details-title overlap;
 a failing character hit-test and actual WebKitGTK geometry/visual checks verified
-the correction. The installed owner window is still older. These are engineering
-checks, not whole-product or installed-upgrade acceptance.
+the correction. That packet tested an extracted image; the newer user-local upgrade is recorded
+above. These scoped checks do not establish whole-product acceptance.
 
 ## Findings from the current entry points
 

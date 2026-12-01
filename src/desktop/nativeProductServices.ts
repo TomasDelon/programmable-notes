@@ -8,7 +8,7 @@ import {
 } from '../application/nativeWorkspace';
 import { nativeDocuments } from '../documents/native';
 import { desktopUpdates } from './updates';
-import { recoveryDigest } from '../documents/recovery';
+import { recoveryDigest, type RecoverySnapshot } from '../documents/recovery';
 import { validSourceWitness } from '../editor/sourceWitness';
 import {
   negotiateNativeCloseGuard,
@@ -23,6 +23,21 @@ type RecoveryPorts = Pick<
   Partial<
     Pick<typeof nativeDocuments, 'snapshots' | 'contextRead' | 'contextWrite'>
   >;
+// A schema-1 snapshot's immutable fields, in wire-independent order.
+function recoveryHeadIdentity({ id, file, metadata }: RecoverySnapshot) {
+  return JSON.stringify([
+    id,
+    file,
+    metadata.schema,
+    metadata.documentId,
+    metadata.name,
+    metadata.baseline,
+    metadata.parent,
+    metadata.generation,
+    metadata.createdAtMs,
+    metadata.sourceBytes,
+  ]);
+}
 /** Capture privileged bindings once, keeping grants and private identities out of product chrome. */
 export function createNativeProductServices(
   ports: RecoveryPorts = nativeDocuments,
@@ -32,7 +47,10 @@ export function createNativeProductServices(
   const { dirty, snapshot, restoreSnapshot, snapshots } = ports;
   const { check, install } = updatePorts;
   const runId = newIdentity();
-  const heads = new Map<string, string>();
+  const heads = new Map<
+    string,
+    { id: string; identity: string; sourceDigest: string }
+  >();
   let recovery = Promise.resolve();
   return {
     updates: { check: () => check(), install: (id) => install(id) },
@@ -83,8 +101,12 @@ export function createNativeProductServices(
           await recoveryDigest(`product:${runId}:${sessionId}:${logicalPath}`)
         ).slice(0, 32);
         const name = logicalPath.split('/').at(-1)!;
-        const baseline = await recoveryDigest(batch.expected.source);
-        const parent = heads.get(documentId) ?? null;
+        const [baseline, sourceDigest] = await Promise.all([
+          recoveryDigest(batch.expected.source),
+          recoveryDigest(batch.source),
+        ]);
+        const head = heads.get(documentId);
+        const parent = head?.id ?? null;
         const receipt = await snapshot({
           documentId,
           name,
@@ -103,7 +125,7 @@ export function createNativeProductServices(
           metadata.documentId !== documentId ||
           metadata.name !== name ||
           metadata.baseline !== baseline ||
-          metadata.parent !== parent ||
+          metadata.reconciliation !== undefined ||
           metadata.sourceBytes !==
             new TextEncoder().encode(batch.source).byteLength ||
           !Number.isSafeInteger(metadata.generation) ||
@@ -114,12 +136,24 @@ export function createNativeProductServices(
           throw Error(
             'Native recovery acknowledgement does not match the captured attempt.',
           );
+        // Native append may return the current head unchanged. That record still
+        // names its original predecessor, even though we requested its own id as parent.
+        const identity = recoveryHeadIdentity(record);
+        const id = record.id;
+        const matchesLineage =
+          head && id === head.id
+            ? identity === head.identity && sourceDigest === head.sourceDigest
+            : metadata.parent === parent;
+        if (!matchesLineage)
+          throw Error(
+            'Native recovery acknowledgement does not match the captured attempt.',
+          );
         const restored = await restoreSnapshot(record.file);
         if (restored.name !== name || restored.source !== batch.source)
           throw Error(
             'Native recovery readback differs from the captured attempt.',
           );
-        heads.set(documentId, record.id);
+        heads.set(documentId, { id, identity, sourceDigest });
         return { durable: true };
       });
       recovery = task.then(

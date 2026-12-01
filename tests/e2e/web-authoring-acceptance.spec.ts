@@ -388,7 +388,7 @@ test('the same document caret edits and corrects mathematics while React stays l
     await keys.press('Backspace');
     await expect(speed).toHaveText('Speed $v^2 stays finite.');
     await expect(speed.locator('.rendered-math-host')).toHaveCount(0);
-    await expectExport(page, original.replace('$v^2$', '$v^2'));
+    await expectExport(page, original.replace('$v^2$', '\\$v^2'));
 
     await selectDocumentText(speed, 'Speed $v^2'.length, 'Speed $v^2'.length);
     await keys.type('$');

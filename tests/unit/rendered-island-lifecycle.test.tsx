@@ -111,7 +111,7 @@ it('keeps the running island mounted when math loses and regains its closing del
       }),
     );
   });
-  const unmatched = original.replace('$x$', '$x');
+  const unmatched = original.replace('$x$', '\\$x');
   await waitFor(() =>
     expect(apply).toHaveBeenLastCalledWith(original, unmatched, true),
   );

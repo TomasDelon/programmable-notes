@@ -1,4 +1,5 @@
 import { math } from 'micromark-extension-math';
+import { texMathText } from './texMathText';
 import { mathFromMarkdown } from 'mdast-util-math';
 import type {} from 'remark-parse';
 import type { Processor } from 'unified';
@@ -413,7 +414,12 @@ export function remarkMathAuthoring(this: Processor) {
   syntax.flow = { ...syntax.flow, 36: pairedFlow };
   syntax.text = {
     ...syntax.text,
-    36: [...text, dollarLiteral],
+    36: [
+      ...text.map((standard) =>
+        texMathText(standard, mathLookaheadBudget, chargeLookahead),
+      ),
+      dollarLiteral,
+    ],
     92: texLiteral,
     95: texLiteral,
     94: texLiteral,

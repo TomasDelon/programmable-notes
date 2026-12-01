@@ -153,11 +153,18 @@ export function safeMathSpan(
     originalOuter.length <= 2 * delimiter.length
   )
     return null;
-  if (
-    kind === 'inline' &&
-    (originalOuter.startsWith('$$') || originalOuter.endsWith('$$'))
-  )
-    return null;
+  if (kind === 'inline' && originalOuter.endsWith('$$')) {
+    // The parser can end a width-one expression immediately after a TeX
+    // literal dollar. Only an odd backslash run escapes that penultimate byte.
+    let slashes = 0;
+    for (
+      let i = originalOuter.length - 3;
+      i >= 0 && originalOuter[i] === '\\';
+      i--
+    )
+      slashes++;
+    if (slashes % 2 === 0) return null;
+  }
   const innerFrom = from + delimiter.length;
   const innerTo = to - delimiter.length;
   const originalInner = source.slice(innerFrom, innerTo);

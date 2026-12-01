@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { selectDocumentText } from './helpers/math-text';
 
 // Synthetic IME events exercise the shared ProseMirror document observer.
 // They are not physical Android keyboard validation or a nested input test.
@@ -220,7 +221,23 @@ for (const endFirst of [false, true]) {
     const download = page.waitForEvent('download');
     await command(page, 'Export current source');
     expect(readFileSync((await (await download).path())!)).toEqual(
-      Buffer.from(original.replace('$x^2$', '$x^七')),
+      Buffer.from(original.replace('$x^2$', '\\$x^七')),
+    );
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    const literal = editor
+      .locator('p')
+      .filter({ hasText: 'Before $x^七 after.' });
+    const offset = 'Before $x^七'.length;
+    await selectDocumentText(literal, offset, offset);
+    await page.keyboard.insertText('$');
+    await editor
+      .getByRole('heading', { name: 'Delimiter composition' })
+      .click();
+    await expect(editor.locator('.katex')).toHaveCount(1);
+    const repaired = page.waitForEvent('download');
+    await command(page, 'Export current source');
+    expect(readFileSync((await (await repaired).path())!)).toEqual(
+      Buffer.from(original.replace('$x^2$', '$x^七$')),
     );
     await expect(page.getByRole('alert')).toHaveCount(0);
   });

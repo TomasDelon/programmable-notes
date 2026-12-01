@@ -2,6 +2,15 @@
 
 ## Current Linux implementation
 
+The latest [dollar-authoring packet](security-evidence/2026-11-30-dollar-demotion/README.md)
+implements the owner's escape/demotion rule, inline TeX dollar lexing, raw invalid
+coloring and plain clipboard/atomic history. It also corrects a real recovery
+acknowledgement error after Undo/Redo. Current-source full gates and actual native
+writing/content journeys pass. The verified ELF 9400c607… is now installed through
+a user-local desktop entry without sudo, and a normal launch opens the retained
+owner text unchanged. The system DEB remains older; user-local execution does not
+inherit its AppArmor or system-updater path. General native React remains disabled.
+
 Ordinary writing after a final formula and the owner's invalid/incomplete TeX
 examples pass actual local WebKitGTK keyboard controls. Resolved wikilink opening
 and collapsible folder navigation use current canonical source and real vault

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "scope": "User-local editor installation and normal desktop launch",
+  "binarySha256": "9400c60792f0ddfbf3d177927ae06ec3d4d68688dfe15986abf54342fefd2edf",
+  "packageSha256": "2401ef9ce77b37e3c5e58c882ef6fca61e32d55327ee970400f3fc24dde60de5",
+  "userDesktopEntryValidated": true,
+  "userDesktopEntrySha256": "d05cde5d104136e700dcc228b4a07a852eaf03d696d58eb81ad41e6fbc4f4dfb",
+  "launchedThroughUserDesktopEntry": true,
+  "launchCommand": ["gtk-launch", "Programmable Notes"],
+  "survivedLaunchingToolExit": true,
+  "normalOwnerSession": true,
+  "retainedOwnerTextOpenedWithoutEditing": true,
+  "retainedOwnerFileUnchanged": true,
+  "documentStatus": "Saved to file",
+  "operationalAlerts": 0,
+  "privilegedInstallation": false,
+  "systemPackageChanged": false,
+  "limits": [
+    "The system DEB executable remains older",
+    "User-local execution does not inherit the DEB path-attached AppArmor policy or supported system update path",
+    "General native React remains disabled",
+    "Owner text and private recovery paths are excluded"
+  ]
+}

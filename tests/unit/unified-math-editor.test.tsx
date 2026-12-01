@@ -361,9 +361,12 @@ describe('mathematics shares the document text editor', () => {
     expect(props.apply).not.toHaveBeenCalled();
   });
 
-  it.each(['x$', '$x'])(
-    'removing a delimiter projects %s into ordinary editable text',
-    async (raw) => {
+  it.each([
+    { raw: 'x$', canonical: 'x\\$' },
+    { raw: '$x', canonical: '\\$x' },
+  ])(
+    'removing a delimiter projects $raw into ordinary editable text',
+    async ({ raw, canonical }) => {
       const original =
         '\uFEFFexport const keep = 1\r\n\r\nBefore $x$ after.\r\n\r\n<Counter />\r\n';
       const { editor, props } = mount(original);
@@ -371,7 +374,7 @@ describe('mathematics shares the document text editor', () => {
       await waitFor(() =>
         expect(props.apply).toHaveBeenLastCalledWith(
           original,
-          original.replace('$x$', raw),
+          original.replace('$x$', () => canonical),
           true,
         ),
       );

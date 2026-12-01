@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "scope": "Actual local production WebKitGTK writing and recovery; functional evidence only",
+  "binarySha256": "9400c60792f0ddfbf3d177927ae06ec3d4d68688dfe15986abf54342fefd2edf",
+  "runs": 3,
+  "engine": "Real normal-user WebKitGTK on isolated local X11 display with external WebDriver and fresh synthetic XDG state",
+  "casesPerRun": [
+    {
+      "kind": "closing",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    },
+    {
+      "kind": "opening",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    },
+    {
+      "kind": "display",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    },
+    {
+      "kind": "empty",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    },
+    {
+      "kind": "inner",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    },
+    {
+      "kind": "extra",
+      "escaped": true,
+      "exactUndoRedo": true,
+      "repaired": true,
+      "mode640": true
+    }
+  ],
+  "uniformInvalidRedAndUnrelatedWriting": true,
+  "freshIncompleteAndCompletion": true,
+  "normalOSClose": true,
+  "freshProcessReauthorization": true,
+  "generalNativeReactOrContainmentAcceptance": false
+}

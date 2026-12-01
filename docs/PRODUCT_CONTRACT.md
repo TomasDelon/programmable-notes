@@ -66,6 +66,16 @@ unbalanced delimiters remain ordinary editable text; this is not a LaTeX error.
 The owner's examples require literal-dollar intent to survive ordinary editing;
 any underlying escaping remains invisible in Preview.
 
+During Preview authoring, newly typed literal dollars serialize as `\$` in
+canonical Markdown. When editor-owned dollars form a complete nonempty inline
+`$...$` or display `$$...$$` pair, its delimiters serialize without those
+literal escapes. Breaking that pair, or removing its nonempty content, returns
+the edited span to ordinary text with escaped dollars. Undo/redo must preserve
+both the visible intent and exact source. Preserve internal TeX characters while
+demoting and re-promoting; do not let an unfinished formula expose MDX expressions.
+This applies to the owned Preview edit, not a whole-document cleanup of imported
+bytes or a rewrite of deliberate raw Source escapes.
+
 A closed expression with invalid TeX stays visible as raw red source locally.
 Correction restores rendering. It causes no notification, global editing lock or
 loss of other text. Entering the expression with the document selection reveals
@@ -75,7 +85,9 @@ Preserve deliberate source escapes; an unresolved intent/history/reopening case
 is a declared gap, not permission to guess and corrupt source.
 
 Provenance: owner's dollar-transition examples and corrections of nested math
-inputs, blocking errors and changed spacing.
+inputs, blocking errors and changed spacing; the owner’s30 November correction requiring
+escaped literal dollars, reversible delimiter promotion/demotion and complete
+red closed-invalid source without notifications.
 
 ## Simplicity, scalability and local validation
 
