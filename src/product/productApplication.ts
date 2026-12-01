@@ -24,6 +24,7 @@ import type {
   DesktopContextInput,
   DesktopRecentsInput,
 } from '../documents/context';
+import type { VaultImportOutcome } from '../documents/vaultImport';
 import type { ProductPreferences } from './productPreferences';
 import type { RecoverySnapshot, RecoveryCatalog } from '../documents/recovery';
 import type { DocumentSessions } from '../application/documentSessions';
@@ -108,6 +109,7 @@ export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
   readonly content?: VaultContentState;
   readonly recentPaths?: readonly string[];
+  readonly importInspectionRequired?: true;
   readonly pendingMoves?: PendingMoveInventory;
   readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
@@ -126,7 +128,14 @@ export interface ProductSnapshot {
   readonly loadedDocuments: readonly LoadedProductDocument[];
   readonly selectedSessionId: string | null;
   readonly operation:
-    'choose' | 'index' | 'open' | 'create' | 'createDirectory' | 'close' | null;
+    | 'choose'
+    | 'index'
+    | 'open'
+    | 'create'
+    | 'createDirectory'
+    | 'import'
+    | 'close'
+    | null;
   readonly error: string | null;
   readonly unresolvedCleanup: number;
   readonly closing: boolean;
@@ -225,6 +234,7 @@ export interface ProductApplication {
   ): Promise<void | { restorePath(): string | null }>;
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
+  importSources?(): Promise<VaultImportOutcome>;
   open(
     logicalPath: string,
     stillCurrent?: () => boolean,

@@ -16,8 +16,11 @@ preserved exact Undo and Redo.
 The sidebar uses the web tabs, search and section styles with collapsible
 Documents and Connections. The installed user-local build passed packaged
 Linux verification for persistent Recents in visit order, removing a selected note's shortcut across restart,
-exact Preview deletion and closing with a retained attempt. Native import,
-the full keyboard journey and Linux production acceptance remain open. See
+exact Preview deletion and closing with a retained attempt. Native source-file
+import was verified in the installed build with a related MDX and TSX pair,
+cancellation, collision and restart. Tab and Enter passed sidebar navigation
+and transferred focus to Source. Folder import, attachments, the French
+keyboard shortcut and Linux production acceptance remain open. See
 the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
 and [Linux package evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
 
@@ -159,6 +162,6 @@ its activation environment. Never restart that bus or use blind global input.
 
 Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
-Trash, native import and attachments remain open. Signed updates still need immutable
+Trash, folder import and attachments remain open. Signed updates still need immutable
 handoff and approved feed/key custody. The [Linux acceptance record](docs/security-evidence/2026-12-01-linux-acceptance/README.md)
 tracks the remaining A01–A12 evidence and the separate A13 distribution gate.

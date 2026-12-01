@@ -7,7 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import type { SourceWitness } from '../editor/sourceWitness';
+import { sameSourceWitness, type SourceWitness } from '../editor/sourceWitness';
 import type { EditorCommands } from '../editor/SourceEditor';
 import { isMdxSource } from '../sourceTypes';
 
@@ -243,14 +243,23 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       behavior: 'instant',
     });
   }
-  function reserveDocumentOpen(desiredMode: 'source' | 'preview') {
+  function reserveDocumentOpen(
+    desiredMode: 'source' | 'preview',
+    options?: { recordRecent: boolean; stillCurrent: () => boolean },
+  ) {
     const current = latest.current;
     const request = ++navigationRequest.current;
     const initiator = document.activeElement;
+    const initialWitness = current.selected
+      ? current.sourceWitness?.(current.selected)
+      : undefined;
+    const focusCurrent = () =>
+      !document.activeElement ||
+      document.activeElement === document.body ||
+      document.activeElement === initiator;
     pendingFocus.current = null;
     pendingLocation.current = null;
     return async (path: string) => {
-      const active = document.activeElement;
       if (
         latest.current.scope !== current.scope ||
         navigationRequest.current !== request ||
@@ -258,14 +267,37 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
         (latest.current.selectedId?.() ?? latest.current.selected) !==
           current.selected ||
         latest.current.mode !== current.mode ||
-        (active && active !== document.body && active !== initiator) ||
+        !focusCurrent() ||
         !latest.current.canLeave() ||
         latest.current.commands.current?.canAdoptExternal?.() === false
       )
         return;
-      await openDocument(path, desiredMode, undefined, false);
+      const stillCurrent = options
+        ? () => {
+            const position = navigationRequest.current;
+            if (
+              (position !== request && position !== request + 1) ||
+              latest.current.scope !== current.scope ||
+              !focusCurrent() ||
+              !options.stillCurrent()
+            )
+              return false;
+            if (!initialWitness) return true;
+            const live = latest.current.sourceWitness?.(
+              initialWitness.sessionId,
+            );
+            return !!live && sameSourceWitness(live, initialWitness);
+          }
+        : undefined;
+      await openDocument(
+        path,
+        desiredMode,
+        stillCurrent,
+        options?.recordRecent ?? false,
+      );
     };
   }
+
   async function showSource(
     id: string,
     offset: number,

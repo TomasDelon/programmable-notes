@@ -1040,6 +1040,117 @@ pub async fn create_vault_directory(
     .await
     .map_err(|error| error.to_string())?
 }
+#[cfg(target_os = "linux")]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VaultImportInput {
+    vault_id: String,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+pub enum VaultImportReply {
+    Cancelled,
+    Refused {
+        reason: &'static str,
+    },
+    Finished {
+        vault_id: String,
+        files: Vec<native_documents::ImportedSource>,
+    },
+}
+
+fn pick_source_files(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    title: &str,
+) -> Result<Option<Vec<std::path::PathBuf>>, String> {
+    let extensions = native_documents::source_extension_variants();
+    let extension_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    app.dialog()
+        .file()
+        .set_parent(window)
+        .set_title(title)
+        .add_filter("MDX and source modules", &extension_refs)
+        .blocking_pick_files()
+        .map(|items| {
+            items
+                .into_iter()
+                .map(|path| {
+                    path.into_path()
+                        .map_err(|_| "Only local source files are supported".into())
+                })
+                .collect()
+        })
+        .transpose()
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn import_vault_sources(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+    input: VaultImportInput,
+) -> Result<VaultImportReply, String> {
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs.clone())?;
+    let Ok(vault) = docs.capture_vault(&input.vault_id) else {
+        return Ok(VaultImportReply::Refused {
+            reason: "Choose an authorized vault before importing.",
+        });
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let _dialog = Dialog::acquire(&docs)?;
+        let paths = match pick_source_files(&app, &window, "Import files into vault") {
+            Ok(Some(paths)) => paths,
+            Ok(None) => return Ok(VaultImportReply::Cancelled),
+            Err(_) => {
+                return Ok(VaultImportReply::Refused {
+                    reason: "Choose local source files.",
+                })
+            }
+        };
+        let batch = match native_documents::PreparedImport::from_selection(&paths) {
+            Ok(batch) => batch,
+            Err(native_documents::Error::Rejected(reason)) => {
+                return Ok(VaultImportReply::Refused { reason })
+            }
+            Err(_) => {
+                return Ok(VaultImportReply::Refused {
+                    reason: "A selected file could not be read safely.",
+                })
+            }
+        };
+        Ok(publish_current_import(&docs, &vault, batch))
+    })
+    .await
+    .map_err(|_| "Import completion could not be verified".to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn publish_current_import(
+    docs: &Documents,
+    vault: &Arc<VaultSession>,
+    batch: native_documents::PreparedImport,
+) -> VaultImportReply {
+    copy_recovery::current(docs, vault, || {
+        Ok(VaultImportReply::Finished {
+            vault_id: vault.info.vault_id.clone(),
+            files: vault.vault.publish_import(batch),
+        })
+    })
+    .unwrap_or(VaultImportReply::Refused {
+        reason: "The selected vault changed during import.",
+    })
+}
+
 #[tauri::command]
 pub async fn open_documents(
     app: AppHandle,
@@ -1051,25 +1162,9 @@ pub async fn open_documents(
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let _dialog = Dialog::acquire(&docs)?;
-        let extensions = native_documents::source_extension_variants();
-        let extension_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
-        let Some(selected) = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title("Open documents and modules")
-            .add_filter("MDX and source modules", &extension_refs)
-            .blocking_pick_files()
-        else {
+        let Some(paths) = pick_source_files(&app, &window, "Open documents and modules")? else {
             return Ok(Vec::new());
         };
-        let paths = selected
-            .into_iter()
-            .map(|p| {
-                p.into_path()
-                    .map_err(|_| "Only local source files are supported".to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let result = store(&docs)?.open(&paths).map_err(|e| e.to_string());
         result
     })
@@ -2467,6 +2562,54 @@ mod tests {
         assert!(authorize("editor", true).is_err());
         assert!(authorize("foreign", false).is_err());
         assert!(authorize("editor", false).is_ok());
+    }
+
+    #[test]
+    fn import_publication_rejects_the_scope_replaced_while_a_selection_was_read() {
+        let fixture = VaultFixture::new();
+        let original = fixture.0.join("original");
+        let replacement = fixture.0.join("replacement");
+        std::fs::create_dir(&original).unwrap();
+        std::fs::create_dir(&replacement).unwrap();
+        let input = fixture.0.join("input.md");
+        std::fs::write(&input, b"source").unwrap();
+
+        let docs = Documents::default();
+        let activate = |root: &std::path::Path| {
+            docs.activate_vault(Some((
+                native_documents::Vault::select_authorized(root).unwrap(),
+                root.display().to_string(),
+            )))
+            .unwrap()
+            .unwrap()
+        };
+        let first = activate(&original);
+        let authorized = docs.capture_vault(&first.vault_id).unwrap();
+        let selected = native_documents::PreparedImport::from_selection(&[input]).unwrap();
+        activate(&replacement);
+        assert!(matches!(
+            publish_current_import(&docs, &authorized, selected),
+            VaultImportReply::Refused { .. }
+        ));
+        assert_eq!(std::fs::read_dir(original).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(replacement).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn import_payload_grants_no_renderer_path_or_source_authority() {
+        for input in [
+            serde_json::json!({"paths":["/outside.md"]}),
+            serde_json::json!({"vaultId":"vault","paths":["/outside.md"]}),
+            serde_json::json!({"vaultId":"vault","destination":"/outside"}),
+            serde_json::json!({"vaultId":"vault","source":"# text"}),
+        ] {
+            assert!(serde_json::from_value::<VaultImportInput>(input).is_err());
+        }
+        let valid =
+            serde_json::from_value::<VaultImportInput>(serde_json::json!({"vaultId":"vault"}))
+                .unwrap();
+        assert_eq!(valid.vault_id, "vault");
+        assert!(Documents::default().capture_vault(&valid.vault_id).is_err());
     }
 
     #[test]

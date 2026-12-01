@@ -28,6 +28,7 @@ it('restricts the entire configured capability union to the editor and registere
     'allow-enable-editor-close-guard',
     'allow-export-note-source',
     'allow-host-probe',
+    'allow-import-vault-sources',
     'allow-move-vault-file',
     'allow-observe-document',
     'allow-open-documents',

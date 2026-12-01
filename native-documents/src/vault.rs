@@ -511,7 +511,103 @@ pub struct Vault {
     pub(super) copy_receipt: std::sync::Mutex<Option<super::copy_journal::Delivered>>,
     pub(super) copy_attempt: std::sync::Mutex<Option<super::vault_copy::Attempt>>,
 }
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportStatus {
+    Imported,
+    Occupied,
+    Refused,
+    Uncertain,
+    Unattempted,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedSource {
+    pub relative_path: String,
+    pub status: ImportStatus,
+}
+
+pub struct PreparedImport(Vec<(String, String)>);
+
+impl PreparedImport {
+    /// Called only with paths returned by the trusted editor's OS file picker.
+    pub fn from_selection(sources: &[PathBuf]) -> Result<Self, Error> {
+        if sources.is_empty() || sources.len() > MAX_DOCUMENTS {
+            return Err(Error::Rejected("Select between one and 32 source files"));
+        }
+        let mut names = HashSet::with_capacity(sources.len());
+        let mut prepared = Vec::with_capacity(sources.len());
+        let mut total = 0;
+        for path in sources {
+            let name = path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .ok_or(Error::Rejected("Each source filename must be UTF-8"))?;
+            validate_source_path(name)?;
+            if !names.insert(name) {
+                return Err(Error::Rejected(
+                    "The selection contains duplicate filenames",
+                ));
+            }
+            let parent = path
+                .parent()
+                .filter(|parent| parent.is_absolute())
+                .ok_or(Error::Rejected("Choose local source files"))?;
+            let selection = Vault::select_authorized(parent)?;
+            let (_, source) = selection.select_source(name)?;
+            total += source.len();
+            if total > MAX_TOTAL_BYTES {
+                return Err(Error::Rejected("The selection exceeds 8 MiB"));
+            }
+            prepared.push((name.to_owned(), source));
+        }
+        Ok(Self(prepared))
+    }
+}
+
+fn publish_import_with(
+    prepared: PreparedImport,
+    mut write: impl FnMut(&str, &str) -> Result<bool, Error>,
+) -> Vec<ImportedSource> {
+    let mut stopped = false;
+    prepared
+        .0
+        .into_iter()
+        .map(|(name, source)| {
+            let status = if stopped {
+                ImportStatus::Unattempted
+            } else {
+                match write(&name, &source) {
+                    Ok(true) => ImportStatus::Imported,
+                    Err(Error::Conflict) => ImportStatus::Occupied,
+                    Ok(false) | Err(Error::PublicationUncertain(_)) => {
+                        stopped = true;
+                        ImportStatus::Uncertain
+                    }
+                    Err(_) => ImportStatus::Refused,
+                }
+            };
+            ImportedSource {
+                relative_path: name,
+                status,
+            }
+        })
+        .collect()
+}
+
 impl Vault {
+    /// Copy the prepared batch into this authorized vault without replacing occupants.
+    pub fn publish_import(&self, prepared: PreparedImport) -> Vec<ImportedSource> {
+        publish_import_with(prepared, |name, source| {
+            let mut target = self.prepare_create(name)?;
+            if target.entry_exists()? {
+                return Err(Error::Conflict);
+            }
+            target.write(source)
+        })
+    }
+
     /// Call only after OS folder authorization; never expose this path-taking API as IPC.
     pub fn select_authorized(root: &Path) -> Result<Self, Error> {
         Ok(Self {
@@ -725,6 +821,40 @@ pub(crate) fn collect(root: &Path) -> Result<Vec<(AuthorizedFile, String)>, Erro
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn uncertain_import_retains_prior_success_and_never_dispatches_the_tail() {
+        let prepared = super::PreparedImport(
+            ["confirmed.md", "unknown.md", "later.mdx"]
+                .into_iter()
+                .map(|name| (name.into(), format!("source for {name}")))
+                .collect(),
+        );
+        let mut attempted = Vec::new();
+        let outcomes = super::publish_import_with(prepared, |name, source| {
+            assert_eq!(source, format!("source for {name}"));
+            attempted.push(name.to_owned());
+            match name {
+                "confirmed.md" => Ok(true),
+                "unknown.md" => Err(crate::Error::PublicationUncertain(std::io::Error::other(
+                    "sync reply lost",
+                ))),
+                _ => panic!("a new write was attempted after uncertain publication"),
+            }
+        });
+        assert_eq!(attempted, ["confirmed.md", "unknown.md"]);
+        assert_eq!(
+            outcomes
+                .into_iter()
+                .map(|file| file.status)
+                .collect::<Vec<_>>(),
+            [
+                super::ImportStatus::Imported,
+                super::ImportStatus::Uncertain,
+                super::ImportStatus::Unattempted,
+            ]
+        );
+    }
+
     use super::Vault;
     use crate::{random_id, Error};
     use std::{fs, path::PathBuf};

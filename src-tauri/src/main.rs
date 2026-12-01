@@ -35,10 +35,10 @@ use documents::file_moves::move_vault_file;
 use documents::{
     choose_vault, close_document, confirm_discard, create_vault_directory, create_vault_source,
     desktop_context_read, desktop_context_write, desktop_recents, editor_close_state,
-    enable_editor_close_guard, export_note_source, observe_document, open_documents,
-    open_notes_folder, open_vault_sources, poll_document_watch, recovery_draft, reopen_document,
-    resolve_editor_close, save_document, save_document_as, set_documents_dirty, unwatch_document,
-    vault_inventory, watch_document,
+    enable_editor_close_guard, export_note_source, import_vault_sources, observe_document,
+    open_documents, open_notes_folder, open_vault_sources, poll_document_watch, recovery_draft,
+    reopen_document, resolve_editor_close, save_document, save_document_as, set_documents_dirty,
+    unwatch_document, vault_inventory, watch_document,
 };
 use preview_policy::{authorize, Supervisor, MAX_HTML_BYTES};
 use std::{
@@ -186,6 +186,7 @@ fn main() {
             desktop_context_read,
             desktop_context_write,
             desktop_recents,
+            import_vault_sources,
             open_vault_sources,
             create_vault_source,
             create_vault_directory,

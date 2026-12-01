@@ -606,6 +606,9 @@ export function createNativeProduct(
       vaultScope: state.vault?.vaultId ?? null,
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
+      ...(state.importInspectionRequired
+        ? { importInspectionRequired: true as const }
+        : {}),
       entries: (state.inventory?.entries ?? []).map((entry) => ({
         ...entry,
         loadedSessionId:
@@ -1809,6 +1812,9 @@ export function createNativeProduct(
       };
     },
     refreshInventory: () => perform(() => workspace.refreshInventory()),
+    ...(workspace.importSources
+      ? { importSources: () => perform(workspace.importSources!) }
+      : {}),
     open: (path, stillCurrent, recordRecent = true) => {
       structuralGeneration++;
       return perform(async () => {

@@ -40,8 +40,10 @@ import {
   FolderOpen,
   FolderPlus,
   Network,
+  RefreshCw,
   Search,
   Settings2,
+  Upload,
   X,
 } from 'lucide-react';
 import type { ProductApplication } from './productApplication';
@@ -958,7 +960,104 @@ export function ProductRoot({
     />
   );
 
+  async function inspectImport() {
+    const scope = application.snapshot().vaultScope;
+    await application.refreshInventory();
+    if (
+      latest.current.application === application &&
+      application.snapshot().vaultScope === scope
+    )
+      dismiss('vault-import');
+  }
+  function importFiles() {
+    const startImport = application.importSources;
+    if (!startImport || !snapshot.vaultScope || !canLeave()) return;
+    const vaultScope = snapshot.vaultScope;
+    const intent = ++navigationIntent.current;
+    const sameVault = () =>
+      mounted.current &&
+      latest.current.application === application &&
+      application.snapshot().vaultScope === vaultScope;
+    const importStillCurrent = () =>
+      sameVault() && navigationIntent.current === intent;
+    const openImported = interaction.reserveDocumentOpen(preferences.mode, {
+      recordRecent: true,
+      stillCurrent: importStillCurrent,
+    });
+    const refresh = () =>
+      run(async () => {
+        if (sameVault()) await inspectImport();
+      });
+    run(async () => {
+      const result = await startImport();
+      if (!sameVault() || result.status === 'cancelled') return;
+      if (result.status === 'refused') {
+        notify({
+          id: 'vault-import',
+          tone: 'error',
+          message: 'Import was refused.',
+          detail: result.reason,
+        });
+        return;
+      }
+      if (result.status === 'unconfirmed') {
+        notify({
+          id: 'vault-import',
+          tone: 'error',
+          message: 'Import completion could not be verified.',
+          detail: 'Refresh and inspect the vault before retrying.',
+          persistent: true,
+          actions: [{ label: 'Refresh files', run: refresh }],
+        });
+        return;
+      }
+      const imported = result.files.filter(
+        (file) => file.status === 'imported',
+      );
+      if (imported.length !== result.files.length) {
+        const labels = {
+          imported: 'Imported',
+          occupied: 'Name already exists',
+          refused: 'Refused',
+          uncertain: 'Unconfirmed',
+          unattempted: 'Unattempted',
+        };
+        const needsInspection = application.snapshot().importInspectionRequired;
+        notify({
+          id: 'vault-import',
+          tone: 'info',
+          message: `${imported.length} of ${result.files.length} ${result.files.length === 1 ? 'file' : 'files'} imported.`,
+          detail: result.files
+            .map((file) => `${labels[file.status]} · ${file.relativePath}`)
+            .join('\n'),
+          persistent: true,
+          ...(needsInspection
+            ? { actions: [{ label: 'Refresh files', run: refresh }] }
+            : {}),
+        });
+        return;
+      }
+      const first =
+        imported.find((file) => isMdxSource(file.relativePath)) ?? imported[0];
+      if (
+        first &&
+        importStillCurrent() &&
+        !application.snapshot().inventoryStale
+      )
+        await openImported(first.relativePath);
+      notify({
+        id: 'vault-import',
+        tone: 'success',
+        message:
+          imported.length === 1
+            ? 'One file imported.'
+            : `${imported.length} files imported.`,
+      });
+    });
+  }
   const action = (key: string) => {
+    if (key === 'import') importFiles();
+    if (key === 'inspect-import') run(inspectImport);
     if (key === 'settings') setSettingsOpen(true);
     if (
       key === 'export-source' &&
@@ -1104,6 +1203,24 @@ export function ProductRoot({
       icon: FolderOpen,
       enabled: !snapshot.loadedDocuments.length,
     },
+    ...(application.importSources
+      ? [
+          {
+            id: snapshot.importInspectionRequired
+              ? 'action:inspect-import'
+              : 'action:import',
+            name: snapshot.importInspectionRequired
+              ? 'Refresh files'
+              : 'Import notes or modules',
+            description: snapshot.importInspectionRequired
+              ? 'Inspect the vault after an unconfirmed import'
+              : 'Copy local source files into this vault',
+            icon: snapshot.importInspectionRequired ? RefreshCw : Upload,
+            enabled:
+              !!snapshot.vaultLabel && !snapshot.operation && !snapshot.closing,
+          },
+        ]
+      : []),
     {
       id: 'action:new',
       name: 'New document',
@@ -1490,6 +1607,34 @@ export function ProductRoot({
                       toggle={() => setDocumentsCollapsed((value) => !value)}
                       actions={
                         <>
+                          {application.importSources &&
+                            (snapshot.importInspectionRequired ? (
+                              <button
+                                type="button"
+                                className="pn-section-action"
+                                title="Refresh files"
+                                aria-label="Refresh files"
+                                disabled={
+                                  !!snapshot.operation || snapshot.closing
+                                }
+                                onClick={() => action('inspect-import')}
+                              >
+                                <RefreshCw size={15} strokeWidth={1.7} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="pn-section-action"
+                                title="Import file"
+                                aria-label="Import file"
+                                disabled={
+                                  !!snapshot.operation || snapshot.closing
+                                }
+                                onClick={() => action('import')}
+                              >
+                                <Upload size={15} strokeWidth={1.7} />
+                              </button>
+                            ))}
                           <button
                             type="button"
                             className="pn-section-action"

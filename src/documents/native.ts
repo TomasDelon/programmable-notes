@@ -118,6 +118,8 @@ export const nativeDocuments = {
   chooseVault: () => invoke<NativeVaultInfo | null>('choose_vault'),
   restoreLastVault: () =>
     invoke<NativeVaultInfo | null>('choose_vault', { restore: true }),
+  importVaultSources: (vaultId: string) =>
+    invoke<unknown>('import_vault_sources', { input: { vaultId } }),
   vaultInventory: (input: NativeVaultInventoryInput) =>
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),
   openVaultSources: (vaultId: string, paths: string[]) =>

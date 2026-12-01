@@ -1506,3 +1506,53 @@ it('keeps a late failed batch after native move release until that exact text is
     'retain-and-close',
   ]);
 });
+
+describe('native source import', () => {
+  it('cancels without refreshing the vault or replacing the current note', async () => {
+    const importVaultSources = vi.fn(async () => ({ status: 'cancelled' }));
+    const h = setup({ importVaultSources });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const selected = h.app.snapshot().selectedSessionId;
+    const sweeps = vi.mocked(h.ports.vaultInventory).mock.calls.length;
+    expect(await h.app.importSources!()).toEqual({ status: 'cancelled' });
+    expect(importVaultSources).toHaveBeenCalledExactlyOnceWith('vault');
+    expect(h.app.snapshot().selectedSessionId).toBe(selected);
+    expect(h.ports.vaultInventory).toHaveBeenCalledTimes(sweeps);
+  });
+
+  it('reports exact partial results and refreshes the directory without opening any file', async () => {
+    const files = [
+      { relativePath: 'lesson.mdx', status: 'imported' },
+      { relativePath: 'Widget.tsx', status: 'uncertain' },
+      { relativePath: 'Examples.ts', status: 'unattempted' },
+    ];
+    const importVaultSources = vi.fn(async () => ({
+      status: 'finished',
+      vaultId: 'vault',
+      files,
+    }));
+    const h = setup({ importVaultSources });
+    await h.app.chooseVault();
+    expect(await h.app.importSources!()).toEqual({ status: 'finished', files });
+    expect(h.app.snapshot().importInspectionRequired).toBe(true);
+    expect(h.ports.vaultInventory).toHaveBeenCalledTimes(2);
+    expect(h.ports.openVaultSources).not.toHaveBeenCalled();
+    await expect(h.app.importSources!()).rejects.toThrow(/inspect/i);
+    await h.app.refreshInventory();
+    expect(h.app.snapshot().importInspectionRequired).toBeUndefined();
+  });
+
+  it('treats a wrong-scope reply as unconfirmed and never opens its alleged copy', async () => {
+    const importVaultSources = vi.fn(async () => ({
+      status: 'finished',
+      vaultId: 'foreign',
+      files: [{ relativePath: 'other.md', status: 'imported' }],
+    }));
+    const h = setup({ importVaultSources });
+    await h.app.chooseVault();
+    expect(await h.app.importSources!()).toEqual({ status: 'unconfirmed' });
+    expect(h.app.snapshot().importInspectionRequired).toBe(true);
+    expect(h.ports.openVaultSources).not.toHaveBeenCalled();
+  });
+});

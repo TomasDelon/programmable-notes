@@ -73,4 +73,44 @@ control. Their results were retained. A prior full check exposed a close
 admission timing regression on a vault with no pending shortcuts. The exact
 candidate keeps the original synchronous admission for that case.
 
+## Linux source-file import
+
+Package SHA-256 `d70571f9544390dd240b7e5821b984ca18e8b25259e0168c2cd09f3798c7a462`.
+Executable SHA-256 `26277551914bd39d4670793244e8ff0be3e822dd05babb51780e227597f4cedc`.
+
+The Documents toolbar opened the native multi-file chooser. Cancel preserved
+the selected note and vault contents. Selecting a related MDX note and TSX
+module preserved exact BOM, CRLF and original file modes, and opened the
+copied note. Importing an occupied name preserved the existing note and the
+current selection. Normal restart reopened the imported note and both copied
+files still matched the chosen sources. The user-local launcher points to this
+executable. The same executable passed the vault, Recents, soft-line editing,
+and exact retained-Preview close witnesses above.
+
+Native import validates bounded source files before publication through
+pinned regular-file descriptors. The active vault grant is rechecked before
+publication, each file is exclusively created, and an uncertain publication
+stops the remaining batch. Tests covered invalid UTF-8, duplicate names,
+symlinks, FIFOs, size limits, an occupied name and a terminal uncertain
+publication. The editor keeps focus and selection with existing writing after
+a delayed import open. The Documents toolbar exposes refresh after an
+unconfirmed outcome, including after its notice is dismissed.
+
+Folder hierarchy import and attachments are separate work. The native
+runtime witness used a disposable vault, two original fixture files and GTK
+accessibility at the actual OS chooser. Early harness attempts exposed GTK
+directory confirmation and test fixture mode mistakes. Their receipts were
+retained.
+
+## Linux sidebar keyboard journey
+
+The import executable also passed Tab and Enter navigation from Documents
+into the focused Source editor. Keyboard search found content in an unopened
+note and transferred focus into that note. Keys switched between Documents
+and Connections, collapsed and reopened Documents and a nested folder, and
+opened the nested note. Removing its Recent shortcut by keyboard left the
+note selected. The advertised Ctrl+backslash path produced no toggle in a
+separate French-layout WebKit driver attempt. That shortcut needs its own
+physical keymap check.
+
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)

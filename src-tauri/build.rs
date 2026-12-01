@@ -38,6 +38,7 @@ fn main() {
         "desktop_context_read",
         "desktop_context_write",
         "desktop_recents",
+        "import_vault_sources",
         "open_vault_sources",
         "create_vault_source",
         "create_vault_directory",

@@ -146,7 +146,10 @@ pub use copy_types::{CopyAction, CopyContents, CopyOutcome, CopyRefusal};
 use linux::AuthorizedFile;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
-pub use vault::{InventoryPage, InventorySweep, Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES};
+pub use vault::{
+    ImportStatus, ImportedSource, InventoryPage, InventorySweep, PreparedImport, Vault,
+    INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES,
+};
 fn random_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes)

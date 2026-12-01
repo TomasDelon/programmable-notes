@@ -65,6 +65,7 @@ function fixture(
     files?: Record<string, string>;
     preserveAttempt?: NativeProductServices['preserveAttempt'];
     createVaultSource?: NativeWorkspacePorts['createVaultSource'];
+    importVaultSources?: NativeWorkspacePorts['importVaultSources'];
     createVaultDirectory?: NativeWorkspacePorts['createVaultDirectory'];
     conflictCopy?: NativeWorkspacePorts['conflictCopy'];
     conflictCopyRecovery?: NativeWorkspacePorts['conflictCopyRecovery'];
@@ -123,6 +124,7 @@ function fixture(
         })),
       readVaultSources: options.readVaultSources,
       createVaultDirectory: options.createVaultDirectory,
+      importVaultSources: options.importVaultSources,
       conflictCopy: options.conflictCopy,
       conflictCopyRecovery: options.conflictCopyRecovery,
       createVaultSource:
@@ -236,6 +238,141 @@ it('shows the first seven recent files in visit order and expands to the rest', 
   expect(shown()).toEqual(
     paths.slice(0, 7).map((path) => 'Open recent ' + path),
   );
+});
+
+it('imports related files from the Documents toolbar and opens the first note', async () => {
+  const files: Record<string, string> = { 'note.md': original };
+  const expected = '\uFEFF# Imported\r\n\r\nBody\r\n';
+  const importVaultSources = vi.fn(async () => {
+    files['Widget.tsx'] = 'export default function Widget() { return null }';
+    files['imported.mdx'] = expected;
+    return {
+      status: 'finished',
+      vaultId: 'vault',
+      files: [
+        { relativePath: 'Widget.tsx', status: 'imported' },
+        { relativePath: 'imported.mdx', status: 'imported' },
+      ],
+    };
+  });
+  const h = fixture({
+    files,
+    importVaultSources,
+    vaultInventory: async (vaultId) => ({
+      vaultId,
+      entries: Object.keys(files).map((logicalPath) => ({
+        kind: 'file',
+        logicalPath,
+        bytes: files[logicalPath]!.length,
+      })),
+    }),
+  });
+  await chooseAndOpen();
+  openNavigation();
+  const importButton = screen.getByRole('button', { name: 'Import file' });
+  importButton.focus();
+  fireEvent.click(importButton);
+  await waitFor(() =>
+    expect(importVaultSources).toHaveBeenCalledExactlyOnceWith('vault'),
+  );
+  expect(await screen.findByText('2 files imported.')).toBeVisible();
+  expect(
+    h.application.snapshot().entries.map((item) => item.logicalPath),
+  ).toContain('imported.mdx');
+  await waitFor(() =>
+    expect(
+      screen.getByRole('heading', { name: 'Document title' }),
+    ).toHaveTextContent('imported.mdx'),
+  );
+  const current = h.application.snapshot().selectedSessionId!;
+  expect(h.application.session(current).witness.source).toBe(expected);
+});
+
+it('keeps focus and selection in the original editor while an imported note is opening', async () => {
+  const files: Record<string, string> = { 'note.md': original };
+  let releaseImportOpen!: () => void;
+  const importOpen = new Promise<void>((resolve) => {
+    releaseImportOpen = resolve;
+  });
+  const reader = vi.fn<NativeWorkspacePorts['openVaultSources']>(
+    async (vaultId, paths) => {
+      if (paths.includes('imported.mdx')) await importOpen;
+      return {
+        status: 'acquired',
+        vaultId,
+        documents: paths.map((logicalPath) => ({
+          id: 'grant-' + logicalPath,
+          revision: 'disk-0',
+          logicalPath,
+          name: logicalPath,
+          displayPath: '/label/Notes/' + logicalPath,
+          source: files[logicalPath]!,
+          durabilityWarning: false,
+        })),
+      };
+    },
+  );
+  const h = fixture({
+    files,
+    openVaultSources: reader,
+    importVaultSources: async () => {
+      files['imported.mdx'] = '# Imported';
+      return {
+        status: 'finished',
+        vaultId: 'vault',
+        files: [{ relativePath: 'imported.mdx', status: 'imported' }],
+      };
+    },
+    vaultInventory: async (vaultId) => ({
+      vaultId,
+      entries: Object.keys(files).map((logicalPath) => ({
+        kind: 'file',
+        logicalPath,
+        bytes: files[logicalPath]!.length,
+      })),
+    }),
+  });
+  const editor = await chooseAndOpen();
+  const originalId = h.application.snapshot().selectedSessionId;
+  openNavigation();
+  const button = screen.getByRole('button', { name: 'Import file' });
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(reader).toHaveBeenLastCalledWith('vault', ['imported.mdx']),
+  );
+  editor.focus();
+  releaseImportOpen();
+  expect(await screen.findByText('One file imported.')).toBeVisible();
+  expect(h.application.snapshot().selectedSessionId).toBe(originalId);
+  expect(
+    h.application.snapshot().entries.map((item) => item.logicalPath),
+  ).toContain('imported.mdx');
+});
+
+it('keeps a sidebar refresh action after dismissing an unconfirmed import notice', async () => {
+  const importVaultSources = vi.fn(async () => {
+    throw Error('Transport lost');
+  });
+  const h = fixture({ importVaultSources });
+  await chooseAndOpen();
+  openNavigation();
+  fireEvent.click(screen.getByRole('button', { name: 'Import file' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Import completion could not be verified.');
+  fireEvent.click(
+    within(alert).getByRole('button', { name: 'Dismiss notification' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  const nav = within(
+    screen.getByRole('complementary', { name: 'Document navigation' }),
+  );
+  fireEvent.click(nav.getByRole('button', { name: 'Refresh files' }));
+  await waitFor(() =>
+    expect(nav.getByRole('button', { name: 'Import file' })).toBeEnabled(),
+  );
+  expect(h.application.snapshot().importInspectionRequired).toBeUndefined();
+  expect(importVaultSources).toHaveBeenCalledTimes(1);
 });
 
 it('exports through note details with the exact accepted source and keeps the editor open', async () => {

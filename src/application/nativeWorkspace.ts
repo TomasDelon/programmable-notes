@@ -35,6 +35,10 @@ import type {
   SourceWitness,
 } from '../editor/sourceWitness';
 import { isSupportedSource } from '../sourceTypes';
+import type {
+  ImportedVaultSource,
+  VaultImportOutcome,
+} from '../documents/vaultImport';
 import type { NativeObservationPorts } from '../documents/nativeObservation';
 
 export type NativeWorkspacePorts = Pick<
@@ -57,6 +61,7 @@ export type NativeWorkspacePorts = Pick<
       | 'moveRecovery'
       | 'moveVaultFile'
       | 'restoreLastVault'
+      | 'importVaultSources'
     >
   >;
 export interface NativeWorkspaceObservationScope {
@@ -66,7 +71,13 @@ export interface NativeWorkspaceObservationScope {
   isCurrent(): boolean;
 }
 type Operation =
-  'choose' | 'index' | 'open' | 'create' | 'createDirectory' | 'close';
+  | 'choose'
+  | 'index'
+  | 'open'
+  | 'create'
+  | 'createDirectory'
+  | 'import'
+  | 'close';
 export interface NativeWorkspaceAssociation {
   readonly sessionId: string;
   readonly vaultId: string;
@@ -76,6 +87,7 @@ export interface NativeWorkspaceState {
   readonly vault: NativeVaultInfo | null;
   readonly inventory: NativeVaultInventory | null;
   readonly inventoryStale: boolean;
+  readonly importInspectionRequired?: true;
   readonly selectedSessionId: string | null;
   readonly sessions: readonly NativeWorkspaceAssociation[];
   readonly operation: Operation | null;
@@ -126,6 +138,56 @@ function validPath(path: string): boolean {
       )
   );
 }
+function decodeVaultImport(raw: unknown, vaultId: string): VaultImportOutcome {
+  if (exactWireRecord(raw, ['status']) && raw.status === 'cancelled')
+    return { status: 'cancelled' };
+  if (
+    exactWireRecord(raw, ['status', 'reason']) &&
+    raw.status === 'refused' &&
+    typeof raw.reason === 'string' &&
+    raw.reason.length > 0 &&
+    raw.reason.length <= 256
+  )
+    return { status: 'refused', reason: raw.reason };
+  if (
+    !exactWireRecord(raw, ['status', 'vaultId', 'files']) ||
+    raw.status !== 'finished' ||
+    raw.vaultId !== vaultId ||
+    !Array.isArray(raw.files) ||
+    !raw.files.length ||
+    raw.files.length > 32
+  )
+    return { status: 'unconfirmed' };
+  const names = new Set<string>();
+  const files: ImportedVaultSource[] = [];
+  let interrupted = false;
+  for (const item of raw.files) {
+    if (
+      !exactWireRecord(item, ['relativePath', 'status']) ||
+      typeof item.relativePath !== 'string' ||
+      item.relativePath.includes('/') ||
+      !validPath(item.relativePath) ||
+      names.has(item.relativePath)
+    )
+      return { status: 'unconfirmed' };
+    const status = item.status;
+    if (
+      status !== 'imported' &&
+      status !== 'occupied' &&
+      status !== 'refused' &&
+      status !== 'uncertain' &&
+      status !== 'unattempted'
+    )
+      return { status: 'unconfirmed' };
+    if (interrupted !== (status === 'unattempted'))
+      return { status: 'unconfirmed' };
+    interrupted ||= status === 'uncertain';
+    names.add(item.relativePath);
+    files.push({ relativePath: item.relativePath, status });
+  }
+  return { status: 'finished', files };
+}
+
 function validDirectoryPath(path: unknown): path is string {
   return (
     typeof path === 'string' &&
@@ -324,6 +386,7 @@ export function createNativeWorkspace(
   const {
     chooseVault,
     restoreLastVault,
+    importVaultSources,
     vaultInventory,
     readVaultSources,
     openVaultSources,
@@ -355,6 +418,7 @@ export function createNativeWorkspace(
   let vault: NativeVaultInfo | null = null;
   let inventory: NativeVaultInventory | null = null;
   let inventoryStale = false;
+  let importInspectionRequired = false;
   let contentVault: NativeVaultInfo | null = null;
   let content: VaultContentScope | null = null;
   let contentGeneration = 0;
@@ -536,6 +600,9 @@ export function createNativeWorkspace(
           }
         : null,
       inventoryStale,
+      ...(vault && importInspectionRequired
+        ? { importInspectionRequired: true }
+        : {}),
       selectedSessionId: selected,
       sessions: [...associations.values()].map((entry) => ({ ...entry })),
       operation,
@@ -1266,6 +1333,7 @@ export function createNativeWorkspace(
           throw reason;
         }
         if (result === null) return;
+        importInspectionRequired = false;
         vault = null;
         updateInventory(null, false);
         recovery?.select(null);
@@ -1303,7 +1371,44 @@ export function createNativeWorkspace(
       run('index', async () => {
         const vaultId = requireVault();
         await index(vaultId);
+        importInspectionRequired = false;
       }),
+    ...(importVaultSources
+      ? {
+          importSources: (): Promise<VaultImportOutcome> =>
+            run('import', async () => {
+              const vaultId = requireVault();
+              if (importInspectionRequired)
+                throw Error(
+                  'Refresh and inspect the vault before retrying an unconfirmed import.',
+                );
+              if (!canLeaveSelection())
+                throw Error(
+                  'Finish the current editor input before importing files.',
+                );
+              let result: VaultImportOutcome;
+              try {
+                result = decodeVaultImport(
+                  await importVaultSources(vaultId),
+                  vaultId,
+                );
+              } catch {
+                result = { status: 'unconfirmed' };
+              }
+              importInspectionRequired =
+                result.status === 'unconfirmed' ||
+                (result.status === 'finished' &&
+                  result.files.some((file) => file.status === 'uncertain'));
+              if (
+                importInspectionRequired ||
+                (result.status === 'finished' &&
+                  result.files.some((file) => file.status === 'imported'))
+              )
+                await index(vaultId).catch(() => {});
+              return result;
+            }),
+        }
+      : {}),
     open: (path: string, stillCurrent?: () => boolean) =>
       run('open', async () => {
         if (!validPath(path)) throw Error('Unsupported relative source path.');
