@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-native-inline-stop"
+description = "Enables the native_inline_stop command without any pre-configured scope."
+commands.allow = ["native_inline_stop"]
+
+[[permission]]
+identifier = "deny-native-inline-stop"
+description = "Denies the native_inline_stop command without any pre-configured scope."
+commands.deny = ["native_inline_stop"]

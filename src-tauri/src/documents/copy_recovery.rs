@@ -2,7 +2,7 @@
 //! current OS-selected Vault can inspect its placement or retire its receipt.
 use super::{Documents, VaultSession};
 use native_documents::{
-    copy_journal::{self, CopyJournal},
+    copy_journal::{self, CopyJournal, JournalError},
     CopyAction, CopyOutcome,
 };
 use serde::Deserialize;
@@ -60,6 +60,22 @@ pub(super) fn current<T>(
     work()
 }
 
+// A short-lived cooperating writer (including a fork before its CLOEXEC files
+// close) can briefly retain this lock. Retry only opening a read-only journal;
+// every attempt revalidates the private directory and acquires the same lock.
+// Publication and acknowledgement remain single-dispatch operations.
+fn open_readonly(root: &Path) -> Result<Option<CopyJournal>, JournalError> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
+    loop {
+        let result = CopyJournal::open_readonly(root);
+        let transient = matches!(&result, Err(JournalError::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted));
+        if !transient || std::time::Instant::now() >= deadline {
+            return result;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 pub(super) fn dispatch(
     root: &Path,
     session: &VaultSession,
@@ -72,7 +88,7 @@ pub(super) fn dispatch(
     let result = match action {
         CopyAction::Publish => CopyJournal::open(root)
             .and_then(|mut store| store.publish(&session.vault, id, operation, path, source)),
-        CopyAction::Inspect => CopyJournal::open_readonly(root).and_then(|store| match store {
+        CopyAction::Inspect => open_readonly(root).and_then(|store| match store {
             Some(store) => store.inspect_live(&session.vault, id, operation, path, source),
             None => {
                 CopyJournal::inspect_without_journal(&session.vault, id, operation, path, source)
@@ -90,7 +106,7 @@ pub(super) fn recover(
     let vault = &session.vault;
     let vault_id = &session.info.vault_id;
     let mut store = match &request {
-        Request::List { .. } | Request::Inspect { .. } => CopyJournal::open_readonly(root),
+        Request::List { .. } | Request::Inspect { .. } => open_readonly(root),
         Request::AckLive { .. } | Request::Acknowledge { .. } => CopyJournal::open(root).map(Some),
     }
     .map_err(|_| "Copy records could not be opened safely.")?;

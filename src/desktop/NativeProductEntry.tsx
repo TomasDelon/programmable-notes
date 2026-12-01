@@ -1,3 +1,4 @@
+import { NativeInlineFixture } from './NativeInlineFixture';
 import { ProductRoot } from '../product/ProductRoot';
 import { NotificationProvider } from '../ui/Notifications';
 import type { NativeProductSession } from './nativeProductBootstrap';
@@ -14,7 +15,11 @@ export function NativeProductEntry({
       <Boundary>
         <ProductRoot
           application={session.application}
-          services={session.services}
+          services={
+            import.meta.env.VITE_NATIVE_INLINE_FIXTURE === '1'
+              ? { ...session.services, inlineRenderer: NativeInlineFixture }
+              : session.services
+          }
         />
       </Boundary>
     </NotificationProvider>

@@ -140,7 +140,8 @@ test('actual build program produces only bounded public OUT_DIR artifacts withou
 });
 
 test('runtime host has only fixed input, own-window diagnostics and trusted native lifecycle', async () => {
-  const source = await read('src/main.rs');
+  const source =
+    (await read('src/fixed_child.rs')) + '\n' + (await read('src/main.rs'));
   assert.match(
     source,
     /include_str!\(concat!\(env!\("OUT_DIR"\), "\/fixture\.html"\)\)/,
@@ -176,7 +177,7 @@ test('runtime host has only fixed input, own-window diagnostics and trusted nati
   assert.match(source, /1001/);
   assert.match(
     source,
-    /static BUILD_EVIDENCE: &\[u8\] = include_bytes!\(concat!\(env!\("OUT_DIR"\), "\/fixture-evidence\.bin"\)\);/,
+    /static BUILD_EVIDENCE: &\[u8\] =\s*include_bytes!\(concat!\(env!\("OUT_DIR"\), "\/fixture-evidence\.bin"\)\);/,
   );
   assert.match(source, /std::hint::black_box\(BUILD_EVIDENCE\)/);
   assert.match(source, /println!\("HOST_SUPERVISOR_START"\)/);
@@ -216,7 +217,7 @@ test('runtime host has only fixed input, own-window diagnostics and trusted nati
 });
 
 test('inline host cannot publish authored HTML during construction or before native guards and failure hooks', async () => {
-  const source = await read('src/main.rs');
+  const source = await read('src/fixed_child.rs');
   assert.match(source, /mod preview_browser_guards;/);
   assert.match(source, /mod preview_activation;/);
   const build = source.indexOf('.build_gtk(&plug)?');

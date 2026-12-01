@@ -10,6 +10,17 @@ writing/content journeys pass. The verified ELF 9400c607… is now installed thr
 a user-local desktop entry without sudo, and a normal launch opens the retained
 owner text unchanged. The system DEB remains older; user-local execution does not
 inherit its AppArmor or system-updater path. General native React remains disabled.
+Private copy-recovery inspection now waits briefly for a cooperating journal
+writer while preserving fresh lock/permission checks and single-dispatch writes;
+held-lock and unsafe-directory controls and repeated native tests pass.
+
+The [fixed local inline proof](security-evidence/2026-12-01-local-inline-fixed/README.md)
+now embeds a supervised constant React counter/input between real paragraphs in
+the existing Linux editor window. Physical input, keyboard/Unicode clipboard,
+prose autosave with retained component state, scroll/resize hiding and successful
+switch cleanup pass on the explicit X11 diagnostic. Its feature/config/ACL are
+separate from the production build. Unsaved authored snapshots/imports, complete
+containment and native presentation acceptance remain open; A09/A11 are not passed.
 
 Ordinary writing after a final formula and the owner's invalid/incomplete TeX
 examples pass actual local WebKitGTK keyboard controls. Resolved wikilink opening

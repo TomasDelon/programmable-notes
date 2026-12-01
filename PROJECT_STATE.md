@@ -1,75 +1,84 @@
 # Project state
 
 Updated 1 December 2026. Continue the approved Linux finish plan on
-`fix/preview-markdown-input`, draft PR #9. Preserve existing notes, Recovery,
-backups and failed evidence. No merge or release is authorized. The owner now
-explicitly prohibits sudo until further notice. Continue autonomously in English;
-use efficient reusable controls and real local tests. No VM; mobile/touch deferred.
+`fix/preview-markdown-input`, draft PR #9. Preserve notes, Recovery, backups and
+failed evidence. No merge/release, sudo or VM. Mobile/touch is deferred. The owner
+is sleeping; continue autonomous work in English using the actual local machine.
+The project is not production-ready; do not stop at an internal checkpoint.
 
-## Current milestone
+## Current work
 
-Preview dollar ownership, delimiter demotion/repair, whole-span invalid TeX red,
-plain clipboard promotion and isolated paste Undo now pass current-source gates.
-A real native recovery error after Undo/Redo was corrected by verifying strict
-unchanged-head acknowledgements and exact fresh readback; notices were not hidden.
-See the [source-bound packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
+The fixed inline React diagnostic now passes inside the actual Tauri editor
+window. Native ancestry, physical counter/field input, keyboard/Unicode clipboard,
+Tab back to the editor, prose autosave/Undo with component state, scroll/resize
+hiding and successful switch cleanup passed in the final combined run. The exact
+editor 0b481022… and helper a2566b34… identities and limitations are in the
+[fixed proof packet](docs/security-evidence/2026-12-01-local-inline-fixed/README.md).
+General native React remains disabled; A09/A11 are unfinished.
 
-Full checks pass 1,551 units/125 files, 455 tooling/zero skips, 225 matching Chromium,
-nine Pages/four D1, plus 14 separate injected-port product cases. The inspected
-DEB 2401ef9c… / ELF 9400c607… passes three complete fresh native math/history/restart
-journeys and the 300-file content search/backlink regression. Ordinary owner
-Wayland input without WebDriver/inspector passes 14 exact Source/Preview/math/paste
-file checkpoints and atomic history; its synthetic fixture is restored. Static
-and real-frame review found no remaining scoped blocker. Backend/policy inputs
-remain identical to the earlier 218 native-document/55 Tauri results; those are
-reused only for their unchanged subjects. General native React remains disabled.
+The implementation reuses the product inline renderer and existing supervisor.
+Its commands require an optional build feature and inlined diagnostic capability;
+the unchanged production capability-union test still requires only editor.json.
+The parent verifies effective resource limits and a distinct network namespace
+before releasing the native socket ID. The child checks its own controllers/NNP,
+nonroot identity and stdin barrier before GTK; it cannot read the editor's
+namespace across the observed procfs boundary. The first refusal and missing-tool
+failures are retained. Review cleared only this scoped fixed X11 checkpoint.
 
-Reporting, independent delivery review, evidence consistency and the staged
-secret scan pass. Commit/push, history/archive scan and new CI remain to finish. Both required jobs for the prior 89a63e6 passed in run 46526680284.
-Root owns all builds, dist, ports, tests and CI watchers. All current test/build
-jobs have completed; agents are idle after scoped source and visual reviews.
+Root owns builds, dist, ports, tests and status watchers. Full JavaScript check
+v5 passed (1,553 units, 458 tooling, 225 matching Chromium, nine Pages/four D1).
+A test clock was moved before app boot after a real-timer control proved late
+installation left old timers uncontrolled; every recovery assertion remains.
+Current Rust checks pass 57 default host tests plus 20 full parallel repeats,
+61 optional host/14 helper and 12 preserved guest logic tests. A transient journal
+EAGAIN found by validation now has a bounded read-only retry, with persistent-lock
+and unsafe-permission refusal controls. No publication/acknowledgement is replayed.
 
-## Installed application and owner writing
+Fresh final diagnostic and extracted production journeys pass. The normal DEB
+and ELF were rebuilt/inspected; the normal UI denies all diagnostic commands,
+preserves exact writing/Undo and closes normally. No private native display,
+driver or unit remains. Current source/evidence/scans and delivery review are
+next; do not mark the product complete. Exact logs, artifact identities, source
+manifest and live-job ownership are indexed in
+`.superpowers/sdd/local-inline-fixed-proof/progress.md`.
 
-The new verified ELF and notices are installed under a digest in user-local
-storage, with a validated desktop entry overriding the system entry. A normal
-menu launch resolves to that exact executable and stays alive across tool exits.
-The original system DEB remains older. This user-local editor installation does
-not inherit its path-attached AppArmor policy or supported system updater path;
-it grants no new runtime privilege.
+## Installed editor and owner writing
 
-The original owner window closed normally after its retained text was saved to
-a new private document, fsynced and reread. The redundant in-memory retention was
-then cleared through the normal UI. No existing note, Recovery record or backup
-was deleted and no application was killed. Clipboard text uses the textarea's
-line-ending representation, not a raw-source byte attestation. The recovered
-owner text is now open unchanged in the new app, Saved to file and without alerts.
-Do not type into it for tests. Owner text, screenshots, paths and receipts remain
-ignored/private. The installed running PID, draft path, reusable PID-scoped
-accessibility/window controls and all exact receipts are in
-`.superpowers/sdd/math-dollar-demotion/progress.md` and the referenced ignored files.
+The math/recovery milestone was delivered as `298941e`; both required CI jobs passed
+in run `46544925465`. Its verified ELF `9400c607…` and notices are installed under a
+user-local digest with a validated desktop entry. The older system DEB is unchanged;
+user-local execution does not inherit its path-attached AppArmor or updater path.
+See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
 
-Use pinned Node/npm/Rust, umask 0077, process-local core limit 1 and two Vitest and
-Playwright workers. Use checkout-local TMPDIR only for large native Rust fixtures;
-normal JS checks require ordinary temporary paths. Private native display 92 uses
-fresh DBus/XDG and runs serially. Normal-owner GUI actions use scoped accessibility
-and exact PID/window guards. Detach desktop CLI launches from the tool process
-session and write output to files; captured inherited pipes can hold monitors.
-Never restart the owner's accessibility bus or use blind global input.
+The recovered owner text is open unchanged in that installed app. Do not type in,
+close or use it for tests. The original owner window closed normally only after a
+new private retained-text copy was fsynced and reread; no existing note, Recovery
+record or backup was deleted. Clipboard text was not a raw-source BOM/CRLF claim.
+Private paths, screenshots, current PID and exact scoped controls remain ignored
+and indexed by `.superpowers/sdd/math-dollar-demotion/progress.md`.
 
-## Next approved work
+Use pinned Node/npm/Rust, umask `0077`, process-local core limit `1` and two Vitest and
+Playwright workers. Checkout-local TMPDIR is for large Rust fixtures only; normal
+JS checks need ordinary temporary paths. New fixed native tests use private X11
+and application data with the real user manager/accessibility bus, without changing
+its activation environment. Never restart that bus or use blind global input.
 
-Proceed to the smallest actual-same-Tauri-window fixed React proof described in
-[local feasibility](docs/plans/native-inline-local-feasibility.md), using existing
-supervision, fixed limits and a private local display. The agent's latest concrete
-map is in the current ignored task ledger/history: GTK overlay plus one socket at
-a trusted source NodeView placeholder, bounded generation/geometry, existing
-compiled fixed helper, admission before WebKit, stop/switch cleanup. No implementation
-exists yet. Preserve the existing guest UID guard; no authored inputs or production
-runtime enablement before the full matrix and independent review.
+## Next actions
 
-Safe concurrent replacement retains unresolved final-check/rename and late-writer
+Finish the current check, then run default/optional Tauri and fixed guest-headless
+Rust gates with one build owner. Complete source/evidence consistency, final
+scoped review, secret scans, commit/push, draft PR update and required CI for this
+checkpoint. Keep its A09/A11 limitations explicit.
+
+Then continue approved authored-runtime integration: authorized unsaved source
+snapshots/imports, bounded presentation, state, failed switch cleanup recovery and
+the complete native permission/resource/descendant matrix before any production
+activation. Existing WebRenderedRuntime/useWebPreview and the native operation
+queue are the next reuse candidates; a fixed marker is not authored acceptance.
+Native Wayland, fractional scale, complex IME and asynchronous overlay security
+remain outside the fixed proof.
+
+Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
 Trash, recents, attachments and export remain open. Signed updates still need
-immutable handoff and approved feed/key custody. A01–A12 and separate A13 remain
-unfinished; the whole product is not production-ready.
+immutable handoff and approved feed/key custody; A13 is separate from A01–A12.

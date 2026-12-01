@@ -87,7 +87,7 @@ def find(node, name, depth=0):
     if depth > 35:
         return None
     try:
-        if node.getRoleName() == 'push button' and node.name.replace('_', '') == name:
+        if node.getRoleName() in ('push button', 'button') and node.name.replace('_', '') == name:
             accept_lookup = 'button_unreadable'
             state = node.getState()
             flags = tuple(state.contains(flag) for flag in (

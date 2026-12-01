@@ -2,6 +2,12 @@
 mod documents;
 mod downloads;
 mod editor_close;
+#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+mod inline_fixture_geometry;
+#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+mod inline_fixture_session;
+#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+mod local_inline;
 #[cfg(target_os = "linux")]
 mod preview_activation;
 #[cfg(target_os = "linux")]
@@ -140,6 +146,7 @@ fn main() {
         context.config_mut().app.security.csp = None;
         context.config_mut().app.security.dev_csp = None;
     }
+
     let mut builder = tauri::Builder::default()
         .manage(Host {
             child,
@@ -177,8 +184,19 @@ fn main() {
             resolve_editor_close,
             recovery_draft,
             updates::desktop_update_check,
-            updates::desktop_update_install
+            updates::desktop_update_install,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_start,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_layout,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_stop
         ]);
+    #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+    {
+        builder = builder.manage(local_inline::Fixture::default());
+    }
+
     if !child {
         builder = builder
             .plugin(tauri_plugin_dialog::init())

@@ -407,3 +407,27 @@ for case in cases:
 print('PASS')
  `);
 });
+
+test('native button lookup accepts both AT-SPI role spellings with all visibility guards', () => {
+  run(`
+from types import SimpleNamespace
+namespace['pyatspi'] = SimpleNamespace(STATE_VISIBLE=1, STATE_SHOWING=2, STATE_ENABLED=3, STATE_SENSITIVE=4)
+node = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'find')
+exec(compile(ast.Module(body=[node], type_ignores=[]), '<native-dialog-find>', 'exec'), namespace)
+class Button:
+    name = '_Open'
+    def __init__(self, role, missing=None): self.role, self.missing = role, missing
+    def getRoleName(self): return self.role
+    def getState(self): return self
+    def contains(self, flag): return flag != self.missing
+    def __iter__(self): return iter(())
+find = namespace['find']
+for role in ('button', 'push button'):
+    button = Button(role)
+    assert find(button, 'Open') is button, role
+    for missing in (1, 2, 3, 4): assert find(Button(role, missing), 'Open') is None
+assert find(Button('menu item'), 'Open') is None
+assert find(Button('button'), 'Save') is None
+print('PASS')
+`);
+});

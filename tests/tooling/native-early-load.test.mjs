@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const host = 'scripts/native-inline-react-v1/host/src/main.rs';
+const host = 'scripts/native-inline-react-v1/host/src/fixed_child.rs';
 const backend = 'src-tauri/vendor/wry/src/webkitgtk/mod.rs';
 const callbackPattern =
   /\.with_on_page_load_handler\(move \|event, _url\| match event \{[\s\S]*?\n {8}\}\)/;

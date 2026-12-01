@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-native-inline-start"
+description = "Enables the native_inline_start command without any pre-configured scope."
+commands.allow = ["native_inline_start"]
+
+[[permission]]
+identifier = "deny-native-inline-start"
+description = "Denies the native_inline_start command without any pre-configured scope."
+commands.deny = ["native_inline_start"]

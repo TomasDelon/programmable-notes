@@ -591,6 +591,13 @@ supervision where it fits. Compare a narrowly scoped alternative only if evidenc
 shows the current host cannot satisfy the architecture. Stop unsuccessful design
 loops, record the failed hypothesis and revise the approach before another patch.
 
+The [1 December fixed local proof](../security-evidence/2026-12-01-local-inline-fixed/README.md)
+now demonstrates a native Plug under the actual editor window, physical React
+interaction, prose/state persistence, keyboard return, clipping and switch cleanup
+in the explicit X11 diagnostic. It reuses the product inline renderer and existing
+supervisor. Authored snapshots/imports, failed cleanup recovery and the full
+A09/A11 matrix are the next runtime work; general native React remains disabled.
+
 This spike is not a user-facing application release. If suitable native
 infrastructure is unavailable, record the precise blocker and proceed with safe
 independent domain/adapter work; do not mark native inline/security acceptance done.

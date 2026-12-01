@@ -2745,6 +2745,9 @@ dependencies = [
 name = "programmable-notes"
 version = "0.1.2"
 dependencies = [
+ "gdkx11",
+ "gtk",
+ "libc",
  "native-documents",
  "native-updates",
  "preview-policy",
@@ -2755,6 +2758,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
  "webkit2gtk",
+ "wry",
 ]
 
 [[package]]

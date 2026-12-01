@@ -38,6 +38,7 @@ SCOPE = "fixed-native-diagnostic-only"
 SOURCES = (
     "src-tauri/src/preview_browser_guards.rs", "src-tauri/src/preview_activation.rs",
     "scripts/native-inline-react-v1/host/src/native_snapshot.rs",
+    "scripts/native-inline-react-v1/host/src/fixed_child.rs",
     "scripts/native-inline-react-v1/host/src/main.rs", "scripts/native-inline-react-v1/host/build.rs",
     "scripts/native-inline-react-v1/host/Cargo.toml", "scripts/native-inline-react-v1/host/Cargo.lock",
     "scripts/native-inline-react-v1/compile.mjs", "scripts/native-inline-react-v1/document.mdx",

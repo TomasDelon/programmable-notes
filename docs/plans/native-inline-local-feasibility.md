@@ -42,3 +42,20 @@ receipt is ignored at `.cache/local-acceptance/inline-local-admission.json`. It
 establishes those effective settings for that one process; it does not establish
 WebKit descendant containment, inline presentation, input, cleanup after hostile
 code or production runtime acceptance. No system configuration changed.
+
+## Fixed local editor proof, 1 December
+
+The optional `local-inline-fixture` diagnostic now places the existing supervised
+constant counter/input in the real editor through its existing inline renderer
+interface. Native code captures one GtkSocket ID and retains the existing editor
+webview inside a GTK overlay. Ordered bounded geometry messages hide the child
+when clipped or stale. The baseline, native ancestry, physical interaction,
+prose/state, scroll/resize, keyboard/Unicode clipboard and successful switch cleanup
+observations are recorded in the [scoped packet](../security-evidence/2026-12-01-local-inline-fixed/README.md).
+This establishes X11 feasibility only; authored execution and A09/A11 remain open.
+
+To compile this diagnostic deliberately, set `VITE_NATIVE_INLINE_FIXTURE=1` and
+run `npm exec tauri -- build --no-bundle --features local-inline-fixture,custom-protocol --config src-tauri/tauri.inline-fixture.conf.json -- --locked`.
+The helper must remain next to that diagnostic editor. Normal packaging uses
+neither the feature, config nor frontend flag. This command compiles trusted fixed
+code; it does not authorize or perform a GUI or authored-code acceptance run.

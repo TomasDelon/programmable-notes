@@ -1,0 +1,24 @@
+{
+  "app": {
+    "security": {
+      "capabilities": [
+        "editor",
+        {
+          "identifier": "local-inline-fixture",
+          "description": "Explicit diagnostic build only: fixed same-window local counter, never authored code.",
+          "local": true,
+          "windows": ["editor"],
+          "webviews": ["editor"],
+          "permissions": [
+            "allow-native-inline-start",
+            "allow-native-inline-layout",
+            "allow-native-inline-stop"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

@@ -1722,6 +1722,85 @@ mod tests {
     }
 
     #[test]
+    fn copy_recovery_reads_wait_for_a_brief_writer_without_replaying_work() {
+        let files = VaultFixture::new();
+        let state = VaultFixture::new();
+        std::fs::write(files.0.join("note.md"), b"unchanged\r\n").unwrap();
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(files.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let held = native_documents::copy_journal::CopyJournal::open(&state.0).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(held);
+        });
+        let result = copy_recovery::recover(
+            &state.0,
+            &session,
+            copy_recovery::Request::List {
+                vault_id: info.vault_id,
+            },
+        );
+        release.join().unwrap();
+        assert_eq!(result.unwrap()["entries"], serde_json::json!([]));
+        assert_eq!(
+            std::fs::read(files.0.join("note.md")).unwrap(),
+            b"unchanged\r\n"
+        );
+        assert_eq!(
+            std::fs::read_dir(state.0.join("conflict-copies-v1"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn copy_recovery_reads_do_not_bypass_a_held_or_unsafe_journal() {
+        use std::os::unix::fs::PermissionsExt;
+        let files = VaultFixture::new();
+        let state = VaultFixture::new();
+        std::fs::write(files.0.join("note.md"), b"unchanged\r\n").unwrap();
+        let docs = Documents::default();
+        let info = docs
+            .activate_vault(Some(files.selected()))
+            .unwrap()
+            .unwrap();
+        let session = docs.capture_vault(&info.vault_id).unwrap();
+        let list = || {
+            copy_recovery::recover(
+                &state.0,
+                &session,
+                copy_recovery::Request::List {
+                    vault_id: info.vault_id.clone(),
+                },
+            )
+        };
+        let held = native_documents::copy_journal::CopyJournal::open(&state.0).unwrap();
+        let start = std::time::Instant::now();
+        assert!(list().is_err());
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        drop(held);
+        let directory = state.0.join("conflict-copies-v1");
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(list().is_err());
+        assert_eq!(
+            std::fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(list().unwrap()["entries"], serde_json::json!([]));
+        assert_eq!(
+            std::fs::read(files.0.join("note.md")).unwrap(),
+            b"unchanged\r\n"
+        );
+        assert_eq!(std::fs::read_dir(directory).unwrap().count(), 0);
+    }
+
+    #[test]
     fn restarted_copy_recovery_uses_fresh_vault_and_keeps_original_bytes() {
         use copy_recovery::{current, dispatch, recover, Request};
         let files = VaultFixture::new();

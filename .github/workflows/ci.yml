@@ -295,6 +295,8 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Test native document and close guards (headless, not GUI acceptance)
         run: timeout -k 5s 300s cargo test --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --locked
+      - name: Test fixed local inline state and admission (headless, not GUI acceptance)
+        run: timeout -k 5s 300s cargo test --manifest-path src-tauri/Cargo.toml --release --features custom-protocol,local-inline-fixture --locked
       - run: cargo fmt --manifest-path native-policy/Cargo.toml -- --check
       - run: cargo test --manifest-path native-policy/Cargo.toml --locked
       - run: cargo fmt --manifest-path native-documents/Cargo.toml -- --check

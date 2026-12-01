@@ -73,6 +73,9 @@ for (const kind of ['prose/math', 'plain prose'] as const) {
     const expected = '\ufeff# Conflict local\r\n\r\n確定🌱\r\n';
     try {
       const page = await context.newPage();
+      // Capture application timers before boot. A real debounce created before
+      // clock.install can still fire while the later virtual clock is paused.
+      await page.clock.install({ time: new Date('2026-11-25T12:00:00Z') });
       await page.goto('/');
       await page.getByLabel('Import note files').setInputFiles({
         name: 'Conflict.mdx',
@@ -95,7 +98,6 @@ for (const kind of ['prose/math', 'plain prose'] as const) {
       await page.keyboard.press('End');
       // Hold the local debounce while the ordinary heading edit creates a real
       // undo event and the synthetic composition acquires the document range.
-      await page.clock.install({ time: new Date('2026-11-25T12:00:00Z') });
       await page.clock.pauseAt(new Date('2026-11-25T13:00:00Z'));
       await page.keyboard.insertText(' local');
       await expect(

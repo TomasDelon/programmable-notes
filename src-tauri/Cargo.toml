@@ -2,6 +2,7 @@
 name = "programmable-notes"
 version = "0.1.2"
 edition = "2021"
+default-run = "programmable-notes"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.5", features = [] }
@@ -19,6 +20,7 @@ native-updates = { path = "../native-updates" }
 [features]
 custom-protocol = ["tauri/custom-protocol"]
 security-test = []
+local-inline-fixture = ["dep:gtk", "dep:gdkx11", "dep:libc", "dep:wry"]
 
 [patch.crates-io]
 wry = { path = "vendor/wry" }
@@ -26,3 +28,13 @@ rfd = { path = "vendor/rfd" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=2.0.2", features = ["v2_20"] }
+
+gtk = { version = "=0.18.2", optional = true }
+gdkx11 = { version = "=0.18.2", optional = true }
+libc = { version = "=0.2.191", optional = true }
+wry = { version = "=0.57.2", optional = true }
+
+[[bin]]
+name = "pn-local-inline-fixture"
+path = "src/bin/local_inline_fixture.rs"
+required-features = ["local-inline-fixture"]
