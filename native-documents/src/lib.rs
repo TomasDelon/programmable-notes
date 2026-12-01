@@ -147,8 +147,8 @@ use linux::AuthorizedFile;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 pub use vault::{
-    ImportStatus, ImportedSource, InventoryPage, InventorySweep, PreparedImport, Vault,
-    INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES,
+    ImportStatus, ImportedFolder, ImportedSource, InventoryPage, InventorySweep,
+    PreparedFolderImport, PreparedImport, Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES,
 };
 fn random_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];

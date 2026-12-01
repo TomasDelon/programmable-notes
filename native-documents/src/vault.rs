@@ -18,6 +18,9 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+mod folder_import;
+pub use folder_import::{ImportedFolder, PreparedFolderImport};
+
 const MAX_DEPTH: usize = 16;
 const MAX_ENTRIES: usize = 4096;
 const MAX_RELATIVE_BYTES: usize = 4096;
@@ -134,6 +137,7 @@ fn names(directory: &File, entries: &mut usize) -> Result<Vec<OsString>, Error> 
 }
 struct Walk {
     entries: usize,
+    source_only: bool,
 }
 struct SourceEntry<'a> {
     directory: &'a File,
@@ -166,6 +170,9 @@ impl Walk {
                     .iter()
                     .any(|skip| name == OsStr::new(skip))
                 {
+                    if self.source_only {
+                        return Err(Error::Rejected("Folder contains a reserved directory"));
+                    }
                     continue;
                 }
                 if depth >= MAX_DEPTH {
@@ -183,6 +190,11 @@ impl Walk {
                     .and_then(OsStr::to_str)
                     .is_some_and(crate::supported_source_extension)
                 {
+                    if self.source_only {
+                        return Err(Error::Rejected(
+                            "Folder contains a file other than Markdown, MDX, JavaScript or TypeScript",
+                        ));
+                    }
                     continue;
                 }
                 let logical_path = relative
@@ -610,15 +622,19 @@ impl Vault {
 
     /// Call only after OS folder authorization; never expose this path-taking API as IPC.
     pub fn select_authorized(root: &Path) -> Result<Self, Error> {
-        Ok(Self {
-            directory: select_root(root)?,
+        Ok(Self::from_directory(select_root(root)?, root.to_path_buf()))
+    }
+
+    fn from_directory(directory: File, display_root: PathBuf) -> Self {
+        Self {
+            directory,
             origin: Default::default(),
-            display_root: root.to_path_buf(),
+            display_root,
             copy_refused_through: Default::default(),
             copy_receipt: Default::default(),
             move_inspection: Default::default(),
             copy_attempt: Default::default(),
-        })
+        }
     }
 
     /// Publish an exact new note in this freshly authorized destination folder.
@@ -788,7 +804,11 @@ impl Vault {
         &self,
         source: &mut impl FnMut(SourceEntry<'_>) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        Walk { entries: 0 }.visit(&self.directory, Path::new(""), 0, source)
+        Walk {
+            entries: 0,
+            source_only: false,
+        }
+        .visit(&self.directory, Path::new(""), 0, source)
     }
 }
 

@@ -80,6 +80,20 @@
       "rebuildStopped": true
     }
   },
+  "stoppedPreviewService": {
+    "result": "passed",
+    "editorSha256": "5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc",
+    "helperSha256": "282b9f7ab95574d3f7ed9a5d53ab1db354ac8d55e264b32faf9c0455f5b25664",
+    "trustedUnitResult": "signal",
+    "cgroupSampleBytes": 57778176,
+    "oomKills": 0,
+    "descendantCount": 8,
+    "cleanupCheckMs": 79.15,
+    "rebuildPhysicalClick": true,
+    "nextNoteAutosaved": true,
+    "switchCollectedRebuiltService": true,
+    "normalClose": true
+  },
   "headless": {
     "policy": 13,
     "defaultHost": 57,

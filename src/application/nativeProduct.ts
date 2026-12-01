@@ -1813,7 +1813,10 @@ export function createNativeProduct(
     },
     refreshInventory: () => perform(() => workspace.refreshInventory()),
     ...(workspace.importSources
-      ? { importSources: () => perform(workspace.importSources!) }
+      ? {
+          importSources: (kind?: 'folder') =>
+            perform(() => workspace.importSources!(kind)),
+        }
       : {}),
     open: (path, stillCurrent, recordRecent = true) => {
       structuralGeneration++;

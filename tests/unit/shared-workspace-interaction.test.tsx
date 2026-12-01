@@ -138,6 +138,42 @@ it('retires an awaited opening when its application is replaced', async () => {
   expect(mounted.result.current.visitHistory.entries).not.toContain('two.md');
 });
 
+it.each(['ordinary', 'reserved'] as const)(
+  'closes navigation once for %s opening and its deferred editor focus',
+  async (kind) => {
+    const { getByTestId } = render(
+      <div data-testid="source-panel">
+        <div className="cm-content" tabIndex={0} aria-label="Source editor" />
+      </div>,
+    );
+    const onOpened = vi.fn();
+    let selected = 'one.md';
+    const input = interactionInput({
+      sourcePanel: { current: getByTestId('source-panel') as HTMLDivElement },
+      selectDocument: async (id) => {
+        selected = id;
+      },
+      selectedId: () => selected,
+      onOpened,
+    });
+    const mounted = renderHook((value) => useWorkspaceInteraction(value), {
+      initialProps: input,
+    });
+    await act(async () => {
+      const interaction = mounted.result.current;
+      if (kind === 'reserved')
+        await interaction.reserveDocumentOpen('source', {
+          recordRecent: true,
+          stillCurrent: () => true,
+        })('two.md');
+      else await interaction.openDocument('two.md');
+    });
+    mounted.rerender({ ...input, selected });
+    expect(screen.getByLabelText('Source editor')).toHaveFocus();
+    expect(onOpened).toHaveBeenCalledTimes(1);
+  },
+);
+
 it('command keyboard navigation executes the selected enabled command', () => {
   const run = vi.fn();
   const commands = [

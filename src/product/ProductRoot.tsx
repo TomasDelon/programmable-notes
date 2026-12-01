@@ -37,6 +37,7 @@ import {
   Download,
   FilePlus2,
   FileText,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Network,
@@ -969,7 +970,7 @@ export function ProductRoot({
     )
       dismiss('vault-import');
   }
-  function importFiles() {
+  function importSources(kind?: 'folder') {
     const startImport = application.importSources;
     if (!startImport || !snapshot.vaultScope || !canLeave()) return;
     const vaultScope = snapshot.vaultScope;
@@ -989,7 +990,7 @@ export function ProductRoot({
         if (sameVault()) await inspectImport();
       });
     run(async () => {
-      const result = await startImport();
+      const result = kind ? await startImport(kind) : await startImport();
       if (!sameVault() || result.status === 'cancelled') return;
       if (result.status === 'refused') {
         notify({
@@ -1056,7 +1057,8 @@ export function ProductRoot({
     });
   }
   const action = (key: string) => {
-    if (key === 'import') importFiles();
+    if (key === 'import') importSources();
+    if (key === 'import-folder') importSources('folder');
     if (key === 'inspect-import') run(inspectImport);
     if (key === 'settings') setSettingsOpen(true);
     if (
@@ -1216,6 +1218,18 @@ export function ProductRoot({
               ? 'Inspect the vault after an unconfirmed import'
               : 'Copy local source files into this vault',
             icon: snapshot.importInspectionRequired ? RefreshCw : Upload,
+            enabled:
+              !!snapshot.vaultLabel && !snapshot.operation && !snapshot.closing,
+          },
+        ]
+      : []),
+    ...(application.importSources && !snapshot.importInspectionRequired
+      ? [
+          {
+            id: 'action:import-folder',
+            name: 'Import folder',
+            description: 'Copy related notes and modules with their paths',
+            icon: FolderInput,
             enabled:
               !!snapshot.vaultLabel && !snapshot.operation && !snapshot.closing,
           },
@@ -1635,6 +1649,21 @@ export function ProductRoot({
                                 <Upload size={15} strokeWidth={1.7} />
                               </button>
                             ))}
+                          {application.importSources &&
+                            !snapshot.importInspectionRequired && (
+                              <button
+                                type="button"
+                                className="pn-section-action"
+                                title="Import folder"
+                                aria-label="Import folder"
+                                disabled={
+                                  !!snapshot.operation || snapshot.closing
+                                }
+                                onClick={() => action('import-folder')}
+                              >
+                                <FolderInput size={15} strokeWidth={1.7} />
+                              </button>
+                            )}
                           <button
                             type="button"
                             className="pn-section-action"

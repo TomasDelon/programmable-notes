@@ -1045,6 +1045,17 @@ pub async fn create_vault_directory(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultImportInput {
     vault_id: String,
+    #[serde(default)]
+    kind: VaultImportKind,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum VaultImportKind {
+    #[default]
+    Files,
+    Folder,
 }
 
 #[cfg(target_os = "linux")]
@@ -1063,6 +1074,13 @@ pub enum VaultImportReply {
         vault_id: String,
         files: Vec<native_documents::ImportedSource>,
     },
+    #[serde(rename = "folderImported")]
+    FolderImported {
+        vault_id: String,
+        folder: String,
+        paths: Vec<String>,
+    },
+    Unconfirmed,
 }
 
 fn pick_source_files(
@@ -1108,6 +1126,9 @@ pub async fn import_vault_sources(
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let _dialog = Dialog::acquire(&docs)?;
+        if matches!(input.kind, VaultImportKind::Folder) {
+            return Ok(import_source_folder(&app, &window, &docs, &vault));
+        }
         let paths = match pick_source_files(&app, &window, "Import files into vault") {
             Ok(Some(paths)) => paths,
             Ok(None) => return Ok(VaultImportReply::Cancelled),
@@ -1132,6 +1153,54 @@ pub async fn import_vault_sources(
     })
     .await
     .map_err(|_| "Import completion could not be verified".to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn import_source_folder(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    docs: &Documents,
+    vault: &Arc<VaultSession>,
+) -> VaultImportReply {
+    use native_documents::Error;
+    let path = match pick_folder_from_home(app, window, "Import source folder into vault") {
+        Ok(Some(path)) => path,
+        Ok(None) => return VaultImportReply::Cancelled,
+        Err(_) => {
+            return VaultImportReply::Refused {
+                reason: "Choose a local source folder.",
+            }
+        }
+    };
+    let prepared = match native_documents::PreparedFolderImport::from_selection(&path) {
+        Ok(prepared) => prepared,
+        Err(Error::Rejected(reason)) => return VaultImportReply::Refused { reason },
+        Err(_) => {
+            return VaultImportReply::Refused {
+                reason: "The selected folder could not be read safely.",
+            }
+        }
+    };
+    copy_recovery::current(docs, vault, || {
+        Ok(match vault.vault.publish_folder_import(prepared) {
+            Ok(result) => VaultImportReply::FolderImported {
+                vault_id: vault.info.vault_id.clone(),
+                folder: result.folder,
+                paths: result.paths,
+            },
+            Err(Error::Conflict) => VaultImportReply::Refused {
+                reason: "A file or folder with that name already exists in this vault.",
+            },
+            Err(Error::PublicationUncertain(_)) => VaultImportReply::Unconfirmed,
+            Err(Error::Rejected(reason)) => VaultImportReply::Refused { reason },
+            Err(_) => VaultImportReply::Refused {
+                reason: "The source folder could not be imported safely.",
+            },
+        })
+    })
+    .unwrap_or(VaultImportReply::Refused {
+        reason: "The selected vault changed during import.",
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -2602,6 +2671,8 @@ mod tests {
             serde_json::json!({"vaultId":"vault","paths":["/outside.md"]}),
             serde_json::json!({"vaultId":"vault","destination":"/outside"}),
             serde_json::json!({"vaultId":"vault","source":"# text"}),
+            serde_json::json!({"vaultId":"vault","kind":"folder","path":"/outside"}),
+            serde_json::json!({"vaultId":"vault","kind":"/outside"}),
         ] {
             assert!(serde_json::from_value::<VaultImportInput>(input).is_err());
         }
@@ -2609,7 +2680,13 @@ mod tests {
             serde_json::from_value::<VaultImportInput>(serde_json::json!({"vaultId":"vault"}))
                 .unwrap();
         assert_eq!(valid.vault_id, "vault");
+        assert!(matches!(valid.kind, VaultImportKind::Files));
         assert!(Documents::default().capture_vault(&valid.vault_id).is_err());
+        let valid = serde_json::from_value::<VaultImportInput>(
+            serde_json::json!({"vaultId":"vault","kind":"folder"}),
+        )
+        .unwrap();
+        assert!(matches!(valid.kind, VaultImportKind::Folder));
     }
 
     #[test]

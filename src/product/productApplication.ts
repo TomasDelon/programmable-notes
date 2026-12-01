@@ -234,7 +234,7 @@ export interface ProductApplication {
   ): Promise<void | { restorePath(): string | null }>;
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
-  importSources?(): Promise<VaultImportOutcome>;
+  importSources?(kind?: 'folder'): Promise<VaultImportOutcome>;
   open(
     logicalPath: string,
     stillCurrent?: () => boolean,

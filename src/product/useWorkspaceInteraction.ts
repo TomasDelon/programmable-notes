@@ -113,13 +113,14 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     initiator: Element | null,
     mode: 'source' | 'preview',
     stillCurrent?: () => boolean,
+    request = ++navigationRequest.current,
   ) {
     pendingLocation.current = null;
     pendingFocus.current = {
       id,
       from: latest.current.selected,
       scope: latest.current.scope,
-      request: ++navigationRequest.current,
+      request,
       initiator,
       stillCurrent,
       mode,
@@ -222,9 +223,8 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
       active === initiator ||
       latest.current.documentScroll.current?.contains(active)
     ) {
-      latest.current.onOpened?.();
-      // A row that is becoming inert cannot remain the keyboard destination.
-      // The same mount/scope/focus guard used by creation owns this transfer.
+      // When focus needs to move, its mount effect also closes navigation.
+      // Closing here too can dismiss the panel again after it has been reopened.
       if (
         !active ||
         active === document.body ||
@@ -236,7 +236,9 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
           active ?? initiator,
           isMdxSource(path) ? (desiredMode ?? latest.current.mode) : 'source',
           stillCurrent,
+          request,
         );
+      else latest.current.onOpened?.();
     }
     latest.current.documentScroll.current?.scrollTo?.({
       top: 0,

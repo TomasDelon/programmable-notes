@@ -29,7 +29,7 @@ recent history and native import, remains a separate requirement.
 The focused Chromium pending-copy journey also passed after giving the
 copy and move recovery panels distinct React keys.
 
-The user-local application launcher points to this exact verified executable.
+The user-local application launcher previously pointed to this executable.
 Older path-only context records acquire a native directory identity on the
 next explicit folder selection. Existing incompatible identities require a
 fresh selection. The new receipt remains private and the editor's context
@@ -83,8 +83,8 @@ the selected note and vault contents. Selecting a related MDX note and TSX
 module preserved exact BOM, CRLF and original file modes, and opened the
 copied note. Importing an occupied name preserved the existing note and the
 current selection. Normal restart reopened the imported note and both copied
-files still matched the chosen sources. The user-local launcher points to this
-executable. The same executable passed the vault, Recents, soft-line editing,
+files still matched the chosen sources. This executable was installed through
+the user-local launcher. It passed the vault, Recents, soft-line editing,
 and exact retained-Preview close witnesses above.
 
 Native import validates bounded source files before publication through
@@ -96,8 +96,7 @@ publication. The editor keeps focus and selection with existing writing after
 a delayed import open. The Documents toolbar exposes refresh after an
 unconfirmed outcome, including after its notice is dismissed.
 
-Folder hierarchy import and attachments are separate work. The native
-runtime witness used a disposable vault, two original fixture files and GTK
+The native runtime witness used a disposable vault, two original fixture files and GTK
 accessibility at the actual OS chooser. Early harness attempts exposed GTK
 directory confirmation and test fixture mode mistakes. Their receipts were
 retained.
@@ -113,5 +112,49 @@ note selected. The synthetic driver key left Ctrl+backslash unverified. A follow
 trusted X11 keycodes on the French layout. AltGr alone entered and saved
 the literal backslash. Ctrl with AltGr and the backslash key opened
 navigation while preserving the document bytes.
+
+## Linux source-folder import
+
+Package SHA-256 `9ba7ad39c166026eeb1d2a120d8f43ee24ea60030da4f571464192f4c233a82c`.
+Executable SHA-256 `329cb26bbb286775152a2d1b69e56e38d74ad1cb75540fb3c6eda829b82fea0e`.
+
+A Chromium reference journey imported a source folder and confirmed the selected
+Markdown note, nested TypeScript path and exact source bytes. The Linux
+Documents toolbar opened the GTK folder picker. Cancellation and a selection
+containing an unsupported file left the vault and current note unchanged.
+Importing an MDX note and its nested TSX module preserved the chosen top-level
+name, relative paths, and exact BOM and CRLF bytes. The app opened the copied
+note. Importing the same folder through the command palette left both files
+and the selected note intact. Normal restart reopened the imported note.
+
+The native command prepares a bounded tree of source files in private
+vault storage and publishes the folder with one no-overwrite rename. It verifies
+the expected paths, inode identities, bytes and regular-file link counts
+before and after publication. A substituted file after rename or a failed sync
+leaves the result unconfirmed and requires inventory inspection before retry.
+Interrupted staging entries stay private and are bounded. Tests covered a late
+occupant, a substituted stage, same-byte hard links, postpublication replacement,
+invalid UTF-8, excessive depth, and malformed native
+replies. Empty folders and binary attachments remain outside source-folder import.
+A first harness run confirmed cancellation, refusal and publication, then timed
+out trying to hit the toolbar immediately after opening the imported note.
+The passing run exercised the command palette for that step.
+
+## Focus and current Linux package
+
+The full suite exposed a sidebar reopening race after rapidly opening notes.
+An opening closed navigation both on selection and again when the next editor
+received focus. A deterministic test observed two closes. The focus transfer now
+uses the original open request and closes the sidebar once. A second test
+confirmed that guarded auto-open after import also focuses the editor.
+
+The user-local launcher points to executable SHA-256
+`2d4dfef1d5431e5bebbfce6ae4a85304f6c814b69122452bf692f72082c9c44d`.
+The matching Debian package SHA-256 is
+`0dc340f4d418fff538c7f61fe98088238838f9fb13f29c447eb08fac66a31d67`.
+The rebuilt Linux app passed folder import with automatic editor focus, ordinary
+file import, vault and selected-note reopening, refusal of a replacement vault,
+Preview deletion with continued autosave and exact undo/redo, retained-draft
+close, persistent Recents and French keyboard navigation.
 
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)

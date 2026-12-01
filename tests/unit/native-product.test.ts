@@ -1508,6 +1508,48 @@ it('keeps a late failed batch after native move release until that exact text is
 });
 
 describe('native source import', () => {
+  it('accepts a confirmed folder tree only for a folder import in the active vault', async () => {
+    const paths = ['Course/lesson.mdx', 'Course/examples/Widget.tsx'];
+    const importVaultSources = vi.fn(async () => ({
+      status: 'folderImported',
+      vaultId: 'vault',
+      folder: 'Course',
+      paths,
+    }));
+    const h = setup({ importVaultSources });
+    await h.app.chooseVault();
+    expect(await h.app.importSources!('folder')).toEqual({
+      status: 'finished',
+      files: paths.map((relativePath) => ({
+        relativePath,
+        status: 'imported',
+      })),
+    });
+    expect(importVaultSources).toHaveBeenCalledExactlyOnceWith(
+      'vault',
+      'folder',
+    );
+    expect(h.ports.openVaultSources).not.toHaveBeenCalled();
+
+    expect(await h.app.importSources!()).toEqual({ status: 'unconfirmed' });
+    expect(h.app.snapshot().importInspectionRequired).toBe(true);
+  });
+
+  it('refuses to open a folder import receipt with a file in its own ancestry', async () => {
+    const importVaultSources = vi.fn(async () => ({
+      status: 'folderImported',
+      vaultId: 'vault',
+      folder: 'Course',
+      paths: ['Course/lesson.mdx/nested.tsx', 'Course/lesson.mdx'],
+    }));
+    const h = setup({ importVaultSources });
+    await h.app.chooseVault();
+    expect(await h.app.importSources!('folder')).toEqual({
+      status: 'unconfirmed',
+    });
+    expect(h.ports.openVaultSources).not.toHaveBeenCalled();
+  });
+
   it('cancels without refreshing the vault or replacing the current note', async () => {
     const importVaultSources = vi.fn(async () => ({ status: 'cancelled' }));
     const h = setup({ importVaultSources });

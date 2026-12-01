@@ -138,7 +138,11 @@ function validPath(path: string): boolean {
       )
   );
 }
-function decodeVaultImport(raw: unknown, vaultId: string): VaultImportOutcome {
+function decodeVaultImport(
+  raw: unknown,
+  vaultId: string,
+  kind?: 'folder',
+): VaultImportOutcome {
   if (exactWireRecord(raw, ['status']) && raw.status === 'cancelled')
     return { status: 'cancelled' };
   if (
@@ -149,6 +153,44 @@ function decodeVaultImport(raw: unknown, vaultId: string): VaultImportOutcome {
     raw.reason.length <= 256
   )
     return { status: 'refused', reason: raw.reason };
+  if (kind === 'folder') {
+    if (
+      !exactWireRecord(raw, ['status', 'vaultId', 'folder', 'paths']) ||
+      raw.status !== 'folderImported' ||
+      raw.vaultId !== vaultId ||
+      !validDirectoryPath(raw.folder) ||
+      raw.folder.includes('/') ||
+      !Array.isArray(raw.paths) ||
+      !raw.paths.length ||
+      raw.paths.length > 32
+    )
+      return { status: 'unconfirmed' };
+    const prefix = `${raw.folder}/`;
+    const paths = new Set<string>();
+    for (const path of raw.paths) {
+      if (
+        typeof path !== 'string' ||
+        !path.startsWith(prefix) ||
+        !validPath(path) ||
+        paths.has(path)
+      )
+        return { status: 'unconfirmed' };
+      paths.add(path);
+    }
+    for (const path of paths) {
+      for (let slash = path.lastIndexOf('/'); slash > 0;) {
+        if (paths.has(path.slice(0, slash))) return { status: 'unconfirmed' };
+        slash = path.lastIndexOf('/', slash - 1);
+      }
+    }
+    return {
+      status: 'finished',
+      files: [...paths].map((relativePath) => ({
+        relativePath,
+        status: 'imported',
+      })),
+    };
+  }
   if (
     !exactWireRecord(raw, ['status', 'vaultId', 'files']) ||
     raw.status !== 'finished' ||
@@ -1375,7 +1417,7 @@ export function createNativeWorkspace(
       }),
     ...(importVaultSources
       ? {
-          importSources: (): Promise<VaultImportOutcome> =>
+          importSources: (kind?: 'folder'): Promise<VaultImportOutcome> =>
             run('import', async () => {
               const vaultId = requireVault();
               if (importInspectionRequired)
@@ -1384,13 +1426,16 @@ export function createNativeWorkspace(
                 );
               if (!canLeaveSelection())
                 throw Error(
-                  'Finish the current editor input before importing files.',
+                  'Finish the current editor input before importing.',
                 );
               let result: VaultImportOutcome;
               try {
                 result = decodeVaultImport(
-                  await importVaultSources(vaultId),
+                  kind
+                    ? await importVaultSources(vaultId, kind)
+                    : await importVaultSources(vaultId),
                   vaultId,
+                  kind,
                 );
               } catch {
                 result = { status: 'unconfirmed' };
