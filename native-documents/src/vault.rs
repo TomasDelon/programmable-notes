@@ -34,6 +34,13 @@ fn valid_relative_components(path: &str, max_components: usize) -> bool {
         && path.split('/').count() <= max_components
 }
 
+pub(crate) fn validate_folder_path(path: &str) -> Result<(), Error> {
+    if !valid_relative_components(path, MAX_DEPTH) {
+        return Err(Error::Rejected("Unsupported vault directory path"));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_source_path(path: &str) -> Result<(), Error> {
     if !valid_relative_components(path, MAX_DEPTH + 1)
         || !Path::new(path)
@@ -541,14 +548,11 @@ impl Vault {
     /// The logical path is a label, not a child grant or a live ancestry guarantee.
     /// On uncertain publication, reconcile rather than automatically retrying.
     pub fn create_directory(&self, path: &str) -> Result<CreatedDirectory, Error> {
-        if !valid_relative_components(path, MAX_DEPTH) {
-            return Err(Error::Rejected("Unsupported vault directory path"));
-        }
         let mut created = CreatedDirectory {
             logical_path: path.to_owned(),
             durability_warning: false,
         };
-        let (directory, name) = self.resolve_validated_parent(path)?;
+        let (directory, name) = self.resolve_folder_parent(path)?;
         let name = CString::new(name.as_bytes())
             .map_err(|_| Error::Rejected("Invalid folder entry name"))?;
         let metadata = directory.metadata()?;
@@ -607,6 +611,19 @@ impl Vault {
     pub(crate) fn prepare_create(&self, path: &str) -> Result<AuthorizedFile, Error> {
         let (directory, name) = self.resolve_parent(path)?;
         AuthorizedFile::missing_anchored(directory, name, self.display_root.join(path))
+    }
+
+    pub(crate) fn resolve_folder_parent<'a>(
+        &self,
+        path: &'a str,
+    ) -> Result<(File, &'a str), Error> {
+        validate_folder_path(path)?;
+        let (parent, name) = self.resolve_validated_parent(path)?;
+        Ok((
+            parent,
+            name.to_str()
+                .ok_or(Error::Rejected("Invalid folder name"))?,
+        ))
     }
 
     pub(super) fn resolve_parent<'a>(&self, path: &'a str) -> Result<(File, &'a OsStr), Error> {

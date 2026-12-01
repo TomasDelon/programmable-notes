@@ -24,6 +24,7 @@ import { ProductRoot } from '../../src/product/ProductRoot';
 import type { NativeProductServices } from '../../src/product/productApplication';
 import type { NativeObservationPorts } from '../../src/documents/nativeObservation';
 import { NotificationProvider } from '../../src/ui/Notifications';
+import { indexFileReferences } from '../../src/links/referenceIndex';
 
 const original = '\uFEFF# Original\r\n\r\nBody.\r\n';
 const rangeDescriptors = ['getClientRects', 'getBoundingClientRect'].map(
@@ -239,6 +240,57 @@ it('waits for pending writing before capturing the move dialog disk baseline', a
       'renamed.md',
     ),
   );
+});
+
+it('retires checked move references when the same note changes', async () => {
+  const h = fixture();
+  const move = vi.fn(async () => 'confirmed' as const);
+  h.application.moveDocument = move;
+  const current = {
+    scope: 'vault',
+    generation: 1,
+    catalog: ['note.md', 'other.mdx'],
+    sources: [
+      { logicalPath: 'note.md', source: original },
+      { logicalPath: 'other.mdx', source: '[Note](note.md)' },
+    ],
+  };
+  h.application.reviewMoveReferences = async () => ({
+    current,
+    index: indexFileReferences(current),
+  });
+  const source = await chooseAndOpen();
+  fireEvent.click(screen.getByRole('button', { name: 'Open right panel' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Move or rename document' }),
+  );
+  fireEvent.change(
+    screen.getByRole('textbox', { name: 'Destination filename' }),
+    {
+      target: { value: 'renamed.md' },
+    },
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Review links and imports' }),
+  );
+  expect(await screen.findByLabelText('Proposed reference')).toHaveTextContent(
+    './renamed.md',
+  );
+  fireEvent.click(screen.getByRole('checkbox'));
+
+  const editor = EditorView.findFromDOM(source)!;
+  act(() =>
+    editor.dispatch({
+      changes: { from: editor.state.doc.length, insert: 'New content.' },
+      userEvent: 'input.type',
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Move or rename document' }),
+    ).toBeNull(),
+  );
+  expect(move).not.toHaveBeenCalled();
 });
 
 it.each(['ctrlKey', 'metaKey'] as const)(

@@ -2,6 +2,13 @@
 //! private directory with durable ancestors. Arming writes journal metadata only.
 mod coordination;
 mod file_move;
+mod folder_claim;
+pub use folder_claim::{
+    inspect_vault_folder_claim, pending_vault_folder_moves, place_vault_folder, FolderMoveOutcome,
+    PendingFolderMove, Placement as FolderPlacement,
+};
+#[cfg(test)]
+mod folder_claim_tests;
 mod inspection;
 pub(crate) use coordination::{read_permit, DurablePermits};
 pub use file_move::{

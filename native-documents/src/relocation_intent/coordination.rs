@@ -1,6 +1,6 @@
 //! Every editor process initializes the same private namespace before admitting grants.
 //! Only fixed names participate in locking. A corrupt payload does not erase its claims.
-use super::{record, IntentError, MoveIntent, MAX_OPERATIONS};
+use super::{folder_claim, record, IntentError, MoveIntent, MAX_OPERATIONS};
 use crate::{
     context,
     preparation::{at, file_identity, names, private_directory},
@@ -166,6 +166,7 @@ impl Claim {
 pub(crate) struct DurablePermits {
     pub(super) directory: File,
     pub(super) claims: Vec<Claim>,
+    pub(super) folders: Vec<folder_claim::FolderClaim>,
 }
 impl Drop for DurablePermits {
     fn drop(&mut self) {
@@ -173,12 +174,31 @@ impl Drop for DurablePermits {
     }
 }
 impl DurablePermits {
+    pub(super) fn at_capacity(&self) -> bool {
+        self.claims.len() + self.folders.len() >= MAX_OPERATIONS
+    }
+
+    pub(super) fn folder_move_available(&self, operation: &str) -> bool {
+        self.folders.is_empty()
+            && self
+                .claims
+                .iter()
+                .all(|claim| claim.phase != "held" && claim.id != operation)
+            && !self.at_capacity()
+    }
+    pub(super) fn folder(&self, id: &str) -> Option<&folder_claim::FolderClaim> {
+        self.folders.iter().find(|claim| claim.id() == id)
+    }
+    pub(super) fn check_folder(&self, parent: &File, name: &CStr) -> Result<(), Error> {
+        folder_claim::check(&self.folders, parent, name)
+    }
     pub(crate) fn check(
         &self,
         parent: &File,
         (dev, ino, name): (u64, u64, &CStr),
         object: Option<&Metadata>,
     ) -> Result<(), Error> {
+        self.check_folder(parent, name)?;
         if !self.claims.iter().any(|c| c.phase == "held") {
             return Ok(());
         }
@@ -270,14 +290,28 @@ fn lock(exclusive: bool) -> Result<Option<DurablePermits>, Error> {
     }
     private_directory(&directory.metadata()?).map_err(|_| UNAVAILABLE)?;
     let mut claims = vec![];
+    let mut folders = vec![];
+    let mut ids = std::collections::HashSet::new();
     for name in names(&directory, MAX_OPERATIONS).map_err(|_| UNAVAILABLE)? {
-        let claim = Claim::parse(&name)?;
-        if claims.iter().any(|v: &Claim| v.id == claim.id) {
-            return Err(UNAVAILABLE);
+        if name.ends_with(folder_claim::SUFFIX) {
+            let claim = folder_claim::FolderClaim::load(&directory, &name)?;
+            if !ids.insert(claim.id().to_owned()) {
+                return Err(UNAVAILABLE);
+            }
+            folders.push(claim);
+        } else {
+            let claim = Claim::parse(&name)?;
+            if !ids.insert(claim.id.clone()) {
+                return Err(UNAVAILABLE);
+            }
+            claims.push(claim);
         }
-        claims.push(claim);
     }
-    Ok(Some(DurablePermits { directory, claims }))
+    Ok(Some(DurablePermits {
+        directory,
+        claims,
+        folders,
+    }))
 }
 pub(crate) fn read_permit() -> Result<Option<DurablePermits>, Error> {
     lock(false)

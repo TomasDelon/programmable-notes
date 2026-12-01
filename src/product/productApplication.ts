@@ -4,6 +4,10 @@ import type {
 } from '../documents/conflictCopyRecovery';
 import type { MoveWitness, MoveStatus } from '../documents/vaultMove';
 import type {
+  FileReferenceIndex,
+  ReferenceIndexInput,
+} from '../links/referenceIndex';
+import type {
   InspectedMove,
   PendingMoveInventory,
 } from '../documents/moveRecovery';
@@ -126,6 +130,10 @@ export interface ProductSnapshot {
   readonly closeRequestId: string | null;
   readonly closeUncertain: boolean;
 }
+export interface MoveReferenceReview {
+  readonly current: ReferenceIndexInput;
+  readonly index: FileReferenceIndex;
+}
 export interface ProductApplication {
   /** Editor-owned, bounded read-only projections; never an authored-code port. */
   scanContent?(
@@ -149,6 +157,10 @@ export interface ProductApplication {
     expected: MoveWitness,
     destination: string,
   ): Promise<MoveStatus>;
+  reviewMoveReferences?(
+    expected: MoveWitness,
+    signal: AbortSignal,
+  ): Promise<MoveReferenceReview | null>;
   inspectDocumentMove?(sessionId: string): Promise<MoveStatus>;
   retainAndCloseMove?(sessionId: string): Promise<void>;
   refreshPendingMoves?(): Promise<void>;

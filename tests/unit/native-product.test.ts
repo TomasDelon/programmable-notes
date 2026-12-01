@@ -8,6 +8,7 @@ import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
 import type { NativeProductServices } from '../../src/product/productApplication';
 import { recoveryDigest } from '../../src/documents/recovery';
+import { proposeReferencePatches } from '../../src/links/referencePlanner';
 
 function setup(observation: Partial<InventoryFixturePorts> = {}) {
   let sequence = 0;
@@ -838,6 +839,64 @@ describe('native move coordination', () => {
     sourcePath: r.sourcePath,
     destinationPath: r.destinationPath,
     grantId: r.grantId,
+  });
+  it('reviews references in the authorized vault without dispatching a move', async () => {
+    const closedSource = '[Plain](plain.md)';
+    const readVaultSources = vi.fn<
+      NonNullable<InventoryFixturePorts['readVaultSources']>
+    >(async (request) => ({
+      vaultId: request.vaultId,
+      consumed: 1,
+      entries: [
+        {
+          path: 'component.mdx',
+          status: 'read',
+          source: closedSource,
+          revision: await recoveryDigest(closedSource),
+        },
+      ],
+    }));
+    const moveVaultFile =
+      vi.fn<NonNullable<InventoryFixturePorts['moveVaultFile']>>();
+    const h = setup({
+      chooseVault: async () => ({ vaultId, displayPath: '/display/vault' }),
+      readVaultSources,
+      moveVaultFile,
+    });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const expected = witness(h, h.app.snapshot().selectedSessionId!);
+    const signal = new AbortController().signal;
+    expect(
+      await h.app.reviewMoveReferences!(
+        { ...expected, editorRevision: 7 },
+        signal,
+      ),
+    ).toBeNull();
+    expect(readVaultSources).not.toHaveBeenCalled();
+    const review = (await h.app.reviewMoveReferences!(expected, signal))!;
+    expect(readVaultSources).toHaveBeenCalledExactlyOnceWith({
+      vaultId,
+      paths: ['component.mdx'],
+    });
+    expect(
+      proposeReferencePatches(review.index, review.current, [
+        { from: 'plain.md', to: 'folder/renamed.md' },
+      ]),
+    ).toMatchObject({
+      proposals: expect.arrayContaining([
+        expect.objectContaining({
+          patches: expect.arrayContaining([
+            expect.objectContaining({
+              expected: 'plain.md',
+              replacement: './folder/renamed.md',
+            }),
+          ]),
+        }),
+      ]),
+    });
+    expect(h.disk.get('plain.md')).toBe(expected.source);
+    expect(moveVaultFile).not.toHaveBeenCalled();
   });
   it('preserves accepted source before dispatch and allows selecting, editing and saving B while A waits', async () => {
     let release!: () => void;

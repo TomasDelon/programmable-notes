@@ -8,6 +8,23 @@ machine after the desktop reported the test service's OOM.
 
 ## Current work
 
+Folder rename is in development under DATA-02/A06. Native tests exercise a real
+case-only rename, collisions, exact bytes and permissions, late external writes,
+pre-opened descendant grants, and inspection under fresh vault authority after
+process exit. The app has no folder move command yet. Independent review found
+that a substituted tree can leave both recorded names before inspection and
+escape the current guard. Durable acknowledgement and atomic session rebinding
+are also required before exposing folder moves. The active handoff is in
+`.superpowers/sdd/folder-relocation/progress.md`.
+
+The file move dialog can review captured links and imports using accepted open
+source and verified reads of unopened files. Changing the destination or current
+note retires the review. The preview is read-only and the move still requires
+explicit acknowledgement. The exact extracted Debian image passed review,
+move, continued autosave, undo/redo and normal restart on local WebKitGTK.
+Automatic reference rewrites need safe replacement and a durable per-file
+journal. See the [reference review evidence](docs/security-evidence/2026-12-01-native-reference-review/README.md).
+
 The optional authored-inline Linux build uses the existing editor and one
 resource-limited service per document. A real single counter passed physical
 input, prose autosave, exact Undo and explicit Stop. The later digest-verified
@@ -28,30 +45,33 @@ Rebuild. All disposable services and test windows are closed. Details and artifa
 in `.superpowers/sdd/local-inline-authoring/progress.md`.
 
 Native focus, partial resize and selected permission refusals also passed.
-Use low-memory validation for the remaining local editing and file workflows. Full native containment,
-normal installed runtime acceptance and independent review remain ahead of
-production activation. Older evidence for the fixed local proof is at
+Commit `54e909c` and CI run `46597268161` passed both required checks. The
+[authored-inline evidence](docs/security-evidence/2026-12-01-local-inline-authoring/README.md)
+records the tested scope. Full native containment, normal installed runtime
+acceptance and independent review remain ahead of production activation.
+Older evidence for the fixed local proof is at
 [the fixed proof packet](docs/security-evidence/2026-12-01-local-inline-fixed/README.md).
 Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The math/recovery milestone was delivered as `298941e`; both required CI jobs passed
-in run `46544925465`. Its verified ELF `9400c607…` and notices are installed under a
-user-local digest with a validated desktop entry. The older system DEB is unchanged;
-user-local execution does not inherit its path-attached AppArmor or updater path.
+The desktop entry now points to the verified user-local ELF `9c782280…` and its
+notices. The normal system package upgrade and system AppArmor path acceptance
+remain pending. The previous user-local ELF `9400c607…` delivered math and recovery
+in `298941e`, with both required checks passing in run `46544925465`.
 See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
 
-The recovered owner text is open unchanged in that installed app. Do not type in,
+The recovered owner text is open unchanged in the previous process. Do not type in,
 close or use it for tests. The original owner window closed normally only after a
 new private retained-text copy was fsynced and reread; no existing note, Recovery
 record or backup was deleted. Clipboard text was not a raw-source BOM/CRLF claim.
 Private paths, screenshots, current PID and exact scoped controls remain ignored
 and indexed by `.superpowers/sdd/math-dollar-demotion/progress.md`.
 
-Use pinned Node/npm/Rust, umask `0077`, process-local core limit `1` and two Vitest and
-Playwright workers. Checkout-local TMPDIR is for large Rust fixtures only; normal
-JS checks need ordinary temporary paths. New fixed native tests use private X11
+Use pinned Node/npm/Rust, umask `0077`, process-local core limit `1`, one Cargo
+build job, and one Vitest and Playwright worker. Use the short private disk-backed
+temporary path recorded in `.cache/local-acceptance/inline-authoring-disk-tmpdir.txt`.
+New fixed native tests use private X11
 and application data with the real user manager/accessibility bus, without changing
 its activation environment. Never restart that bus or use blind global input.
 

@@ -1166,6 +1166,38 @@ export function createNativeProduct(
     acknowledgePendingCopy: workspace.acknowledgePendingCopy,
     ...(workspace.moveDocument && workspace.inspectDocumentMove
       ? {
+          ...(workspace.supportsVaultContent
+            ? ({
+                async reviewMoveReferences(expected, signal) {
+                  admitted();
+                  const currentNote = () => {
+                    if (
+                      signal.aborted ||
+                      closing ||
+                      closeActive ||
+                      updateFlight ||
+                      updateAdmission
+                    )
+                      return false;
+                    const live = workspace.contentLive(expected.logicalPath);
+                    return !!live && sameSourceWitness(live, expected);
+                  };
+                  if (!currentNote()) return null;
+                  const identity = contentIdentity();
+                  const [{ indexFileReferences }, current] = await Promise.all([
+                    import('../links/referenceIndex'),
+                    content.captureReferenceInput(signal),
+                  ]);
+                  if (
+                    !current ||
+                    !currentNote() ||
+                    contentIdentity() !== identity
+                  )
+                    return null;
+                  return { current, index: indexFileReferences(current) };
+                },
+              } satisfies Pick<ProductApplication, 'reviewMoveReferences'>)
+            : {}),
           async moveDocument(expected: MoveWitness, destinationPath: string) {
             admitted();
             if (observationFailure || resolving.has(expected.sessionId))

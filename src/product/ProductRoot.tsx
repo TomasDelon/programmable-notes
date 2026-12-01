@@ -63,7 +63,7 @@ import {
   prepareExternalSourceHistory,
   type EditorHistory,
 } from '../editor/sourceHistory';
-import type { SourceBatch } from '../editor/sourceWitness';
+import { sameSourceWitness, type SourceBatch } from '../editor/sourceWitness';
 import {
   DocumentRuntime,
   type DocumentRuntimeProps,
@@ -145,6 +145,25 @@ export function ProductRoot({
     scope: string | null | undefined;
     expected: MoveWitness;
   } | null>(null);
+  const activeMove =
+    moveOwner &&
+    moveOwner.application === application &&
+    moveOwner.scope === snapshot.vaultScope &&
+    moveOwner.expected.sessionId === id &&
+    moveReady &&
+    !snapshot.closing &&
+    !snapshot.closeUncertain &&
+    !snapshot.operation &&
+    !updateExcludesInput(snapshot.updates?.phase) &&
+    document &&
+    !document.unapplied &&
+    !document.retainedFailures.length &&
+    moveOwner.expected.logicalPath === document.logicalPath &&
+    moveOwner.expected.diskRevision === document.autosave.diskRevision &&
+    sameSourceWitness(moveOwner.expected, document.witness)
+      ? moveOwner
+      : null;
+  if (moveOwner && !activeMove) setMoveOwner(null);
   const [sidebarView, setSidebarView] = useState<'documents' | 'connections'>(
     'documents',
   );
@@ -1557,44 +1576,47 @@ export function ProductRoot({
           )}
         </div>
       </aside>
-      {moveOwner &&
-        moveOwner.application === application &&
-        moveOwner.scope === snapshot.vaultScope &&
-        moveOwner.expected.sessionId === id && (
-          <MoveDocumentDialog
-            expected={moveOwner.expected}
-            onClose={() => setMoveOwner(null)}
-            onMove={(destination) => {
-              const owner = moveOwner;
-              setMoveOwner(null);
-              const app = latest.current.application;
-              if (
-                app !== owner.application ||
-                app.snapshot().vaultScope !== owner.scope ||
-                app.snapshot().selectedSessionId !== owner.expected.sessionId
-              )
-                return;
-              run(async () => {
-                const result = await app.moveDocument?.(
-                  owner.expected,
-                  destination,
-                );
-                if (result === 'refused')
-                  notify({
-                    id: 'product-move',
-                    message:
-                      'The file was not moved. Check the destination filename and folder.',
-                  });
-                if (result === 'uncertain')
-                  notify({
-                    id: 'product-move',
-                    message:
-                      'The move is unconfirmed. Inspect the pending move before continuing this note.',
-                  });
-              });
-            }}
-          />
-        )}
+      {activeMove && (
+        <MoveDocumentDialog
+          expected={activeMove.expected}
+          onReview={
+            application.reviewMoveReferences
+              ? (signal) =>
+                  application.reviewMoveReferences!(activeMove.expected, signal)
+              : undefined
+          }
+          onClose={() => setMoveOwner(null)}
+          onMove={(destination) => {
+            const owner = activeMove;
+            setMoveOwner(null);
+            const app = latest.current.application;
+            if (
+              app !== owner.application ||
+              app.snapshot().vaultScope !== owner.scope ||
+              app.snapshot().selectedSessionId !== owner.expected.sessionId
+            )
+              return;
+            run(async () => {
+              const result = await app.moveDocument?.(
+                owner.expected,
+                destination,
+              );
+              if (result === 'refused')
+                notify({
+                  id: 'product-move',
+                  message:
+                    'The file was not moved. Check the destination filename and folder.',
+                });
+              if (result === 'uncertain')
+                notify({
+                  id: 'product-move',
+                  message:
+                    'The move is unconfirmed. Inspect the pending move before continuing this note.',
+                });
+            });
+          }}
+        />
+      )}
       {commandOpen && (
         <DocumentCommandPalette
           query={commandQuery}

@@ -143,6 +143,21 @@ pub(crate) fn regular(file: &File, parent: &DirectoryId) -> std::io::Result<Dire
     })
 }
 
+pub(crate) fn mount_id(dir: &File, mask: u32) -> std::io::Result<u64> {
+    let mut stat = std::mem::MaybeUninit::uninit();
+    let rc = unsafe { libc::statx(dir.as_raw_fd(), c".".as_ptr(), 0, mask, stat.as_mut_ptr()) };
+    if rc == 0 {
+        let current = unsafe { stat.assume_init() };
+        if current.stx_mask & mask != 0 {
+            return Ok(current.stx_mnt_id);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Stable directory identity is unavailable",
+    ))
+}
+
 pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
     let (kind, handle) = export(dir, false)?;
     let fd = dir.as_raw_fd();
@@ -154,29 +169,7 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
     {
         Volume::Uuid(uuid[1..=usize::from(uuid[0])].into())
     } else {
-        let mut stat = std::mem::MaybeUninit::uninit();
-        let rc = unsafe {
-            libc::statx(
-                fd,
-                c".".as_ptr(),
-                0,
-                libc::STATX_MNT_ID_UNIQUE,
-                stat.as_mut_ptr(),
-            )
-        };
-        if rc < 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Stable directory identity is unavailable",
-            ));
-        }
-        let stat = unsafe { stat.assume_init() };
-        if stat.stx_mask & libc::STATX_MNT_ID_UNIQUE == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "Stable directory identity is unavailable",
-            ));
-        }
+        let mount = mount_id(dir, libc::STATX_MNT_ID_UNIQUE)?;
         let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
         let boot = boot.trim();
         if boot.len() != 36 || !boot.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
@@ -187,7 +180,7 @@ pub(crate) fn observe(dir: &File) -> std::io::Result<DirectoryId> {
         }
         Volume::Mounted {
             boot: boot.into(),
-            mount: stat.stx_mnt_id,
+            mount,
         }
     };
     Ok(DirectoryId {

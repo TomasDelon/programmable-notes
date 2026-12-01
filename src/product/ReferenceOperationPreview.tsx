@@ -98,10 +98,12 @@ export function ReferenceOperationPreview({
   index,
   current,
   mappings,
+  context = 'standalone',
 }: {
   index: FileReferenceIndex;
   current: ReferenceIndexInput;
   mappings: readonly ReferenceMapping[];
+  context?: 'standalone' | 'move-dialog';
 }) {
   // Revalidate against current supplied snapshots on every render. No cached
   // preview, derived witness or apply callback may stand in for disk checks.
@@ -121,8 +123,9 @@ export function ReferenceOperationPreview({
     <section className="reference-operation-preview" aria-label="Move preview">
       <h2>Move preview</h2>
       <p>
-        This preview does not change files. It uses supplied snapshots; current
-        files have not been checked.
+        {context === 'move-dialog'
+          ? 'Review these captured references for edits you may need to make after moving.'
+          : 'This preview does not change files. It uses supplied snapshots; current files have not been checked.'}
       </p>
       {plan.status === 'blocked' ? (
         <>
@@ -235,9 +238,10 @@ export function ReferenceOperationPreview({
                   </li>
                 ))}
               </ul>
-              {plan.status === 'requires-confirmation' && (
-                <ReferenceAcknowledgement plan={plan} />
-              )}
+              {context === 'standalone' &&
+                plan.status === 'requires-confirmation' && (
+                  <ReferenceAcknowledgement plan={plan} />
+                )}
             </>
           )}
         </>

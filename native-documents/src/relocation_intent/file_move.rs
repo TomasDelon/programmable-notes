@@ -3,7 +3,6 @@
 use super::{
     coordination::{self, Claim, DurablePermits},
     record, EndpointObservation, Inspection, IntentError, MoveIntent, RelocationIntents,
-    MAX_OPERATIONS,
 };
 use crate::{
     directory_subject,
@@ -407,7 +406,10 @@ impl Store {
             }
             Err(_) => return FileMoveOutcome::Uncertain,
         };
-        if lock.find(operation).is_some() || !self.consume_move_id(grant, operation) {
+        if lock.find(operation).is_some()
+            || lock.folder(operation).is_some()
+            || !self.consume_move_id(grant, operation)
+        {
             return FileMoveOutcome::Uncertain;
         }
         let refuse = |store: &mut Self| {
@@ -424,7 +426,7 @@ impl Store {
             .grants
             .get(grant)
             .is_none_or(|g| g.logical_path != source || g.revision != revision)
-            || lock.claims.len() >= MAX_OPERATIONS
+            || lock.at_capacity()
         {
             return refuse(self);
         }
@@ -436,6 +438,9 @@ impl Store {
         let upgrade = |intent: &mut MoveIntent| -> Result<(), IntentError> {
             let source = vault.prepare_create(&intent.source.logical_path)?;
             let target = vault.prepare_create(&intent.destination.logical_path)?;
+            for file in [&source, &target] {
+                lock.check_folder(file.parent_descriptor(), file.endpoint()?.2)?;
+            }
             for (id, fd) in [
                 (&mut intent.root, vault.root_descriptor()),
                 (&mut intent.source.parent, source.parent_descriptor()),

@@ -63,8 +63,19 @@ Source checks and the actual production-image300-file journey pass, including
 exact backlink caret/undo and same-size stale-source refusal. Delivery and the
 system-installed upgrade remain separate. [Scope and evidence](security-evidence/2026-11-30-vault-content/README.md).
 
-Folder operations, reference rewrites, Trash, attachments and export remain open. The reference preview is preparatory and is
-not connected to publishing linked changes. General native React stays disabled.
+The native file move dialog can review links and imports before dispatch. The
+review combines accepted open source with verified, bounded observations of
+unopened files. It shows exact proposed edits and reports incomplete coverage.
+Editing the destination or changing the selected note's revision retires the
+review and confirmation. The existing move still needs acknowledgement that
+references may break. The [local WebKitGTK journey](security-evidence/2026-12-01-native-reference-review/README.md)
+verified both directions before moving an actual note, then verified history,
+autosave and restart. The tested executable is available from the user-local
+desktop entry. Automatic rewrites require a verified publication protocol and
+per-file journal.
+
+Folder operations, reference rewrites, Trash, attachments and export remain open.
+General native React stays disabled.
 The owner explicitly superseded VM-based functional testing with direct local
 Linux testing on disposable files/controlled components and deferred mobile/touch.
 [Local runtime feasibility](plans/native-inline-local-feasibility.md) separates

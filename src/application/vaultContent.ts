@@ -14,6 +14,10 @@ import {
   type LinkCatalog,
 } from '../links/resolve';
 import { parseSourceWikilinks } from '../links/workspaceLinks';
+import type {
+  ReferenceIndexInput,
+  ReferenceSnapshot,
+} from '../links/referenceIndex';
 import { isMdxSource } from '../sourceTypes';
 
 export interface VaultContentScope {
@@ -110,6 +114,111 @@ export class VaultContent {
     return this.demand && !this.inScope(this.demand.scope)
       ? empty
       : this.snapshot;
+  }
+
+  /** Prepare bounded source snapshots for a read-only reference operation. */
+  async captureReferenceInput(
+    signal?: AbortSignal,
+  ): Promise<ReferenceIndexInput | null> {
+    const currentScope = this.ports.scope();
+    if (!currentScope || currentScope.inventoryStale) return null;
+    const scope = { ...currentScope };
+    const active = () => !signal?.aborted && this.inScope(scope);
+    const { referenceLimits, referencePath } =
+      await import('../links/referenceIndex');
+    if (
+      !active() ||
+      scope.paths.length > referenceLimits.catalog ||
+      !scope.paths.every(referencePath) ||
+      new Set(scope.paths).size !== scope.paths.length
+    )
+      return null;
+
+    const catalog = [...scope.paths];
+    const live = catalog.map((path) => {
+      const current = this.ports.live(path);
+      return current
+        ? {
+            sessionId: current.sessionId,
+            editorRevision: current.editorRevision,
+          }
+        : null;
+    });
+    const sources: ReferenceSnapshot[] = [];
+    let remaining = referenceLimits.total;
+    const collect = (snapshot: ReferenceSnapshot) => {
+      const size = snapshot.source.length;
+      if (size > referenceLimits.source || size > remaining) return false;
+      sources.push(snapshot);
+      remaining -= size;
+      return true;
+    };
+
+    capture: for (let cursor = 0; cursor < catalog.length && remaining > 0;) {
+      const logicalPath = catalog[cursor]!;
+      const basis = live[cursor];
+      if (basis) {
+        const witness = this.ports.live(logicalPath);
+        if (!witness || !this.sameLive(basis, witness)) return null;
+        if (
+          !collect({
+            logicalPath,
+            source: witness.source,
+            witness: { ...witness },
+          })
+        )
+          break;
+        cursor++;
+        continue;
+      }
+
+      let end = cursor + 1;
+      while (
+        end < catalog.length &&
+        end - cursor < CONTENT_BATCH_PATHS &&
+        !live[end]
+      )
+        end++;
+      const request = {
+        vaultId: scope.vaultId,
+        paths: catalog.slice(cursor, end),
+      };
+      const raw = await this.ports.read(request);
+      if (!active()) return null;
+      const entries = decodeVaultContent(request, raw);
+      if (!(await vaultSourceDigestsMatch(entries)) || !active()) return null;
+      for (const entry of entries) {
+        if (
+          entry.status === 'read' &&
+          !collect({ logicalPath: entry.path, source: entry.source })
+        )
+          break capture;
+      }
+      cursor += entries.length;
+    }
+
+    if (
+      !active() ||
+      !catalog.every((path, i) => {
+        const current = this.ports.live(path);
+        const captured = live[i];
+        return captured
+          ? current !== null && this.sameLive(captured, current)
+          : current === null;
+      }) ||
+      !sources.every(({ logicalPath, witness }) => {
+        if (!witness) return true;
+        const current = this.ports.live(logicalPath);
+        return current !== null && sameSourceWitness(witness, current);
+      })
+    )
+      return null;
+    return {
+      scope: scope.vaultId,
+      generation: scope.generation,
+      catalog,
+      sources,
+    };
   }
 
   invalidate() {

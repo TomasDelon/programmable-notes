@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { MoveDocumentDialog } from '../../src/product/MoveDocumentDialog';
 import { PendingFileMoves } from '../../src/product/PendingFileMoves';
 import type { ProductApplication } from '../../src/product/productApplication';
+import { indexFileReferences } from '../../src/links/referenceIndex';
 
 it('requires explicit acknowledgement of unresolved references before moving', () => {
   const move = vi.fn();
@@ -30,6 +31,57 @@ it('requires explicit acknowledgement of unresolved references before moving', (
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(button);
   expect(move).toHaveBeenCalledWith('Folder/New.md');
+});
+
+it('reviews the current destination and retires a late review when the path changes', async () => {
+  const current = {
+    scope: 'vault',
+    generation: 1,
+    catalog: ['A.md', 'Index.md'],
+    sources: [
+      { logicalPath: 'A.md', source: '# A' },
+      { logicalPath: 'Index.md', source: '[A](A.md)' },
+    ],
+  };
+  const review = { current, index: indexFileReferences(current) };
+  let finish!: (value: typeof review) => void;
+  const onReview = vi
+    .fn<(signal: AbortSignal) => Promise<typeof review>>()
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValue(review);
+  const onMove = vi.fn();
+  render(
+    <MoveDocumentDialog
+      expected={{
+        sessionId: 'a',
+        editorRevision: 7,
+        source: '# A',
+        logicalPath: 'A.md',
+        diskRevision: 'disk',
+      }}
+      onClose={vi.fn()}
+      onMove={onMove}
+      onReview={onReview}
+    />,
+  );
+  const filename = screen.getByRole('textbox', {
+    name: 'Destination filename',
+  });
+  fireEvent.change(filename, { target: { value: 'old/target.md' } });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Review links and imports' }),
+  );
+  expect(onReview).toHaveBeenCalledTimes(1);
+  fireEvent.change(filename, { target: { value: 'new/target.md' } });
+  expect(onReview.mock.calls[0]?.[0].aborted).toBe(true);
+  finish(review);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Review links and imports' }),
+  );
+  const reference = await screen.findByLabelText('Proposed reference');
+  expect(reference).toHaveTextContent('./new/target.md');
+  expect(screen.queryByText('A.md → old/target.md')).toBeNull();
+  expect(onMove).not.toHaveBeenCalled();
 });
 
 it('never acknowledges ambiguous placement and retries only the exact reviewed receipt after failure', async () => {

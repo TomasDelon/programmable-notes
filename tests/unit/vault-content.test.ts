@@ -7,6 +7,8 @@ import { parseSourceWikilinks } from '../../src/links/workspaceLinks';
 import { VaultContent } from '../../src/application/vaultContent';
 import type { VaultContentRequest } from '../../src/documents/vaultContent';
 import type { SourceWitness } from '../../src/editor/sourceWitness';
+import { indexFileReferences } from '../../src/links/referenceIndex';
+import { proposeReferencePatches } from '../../src/links/referencePlanner';
 
 const revision = (source: string) =>
   createHash('sha256').update(source).digest('hex');
@@ -209,6 +211,149 @@ describe('bounded vault content coverage', () => {
     ])
       expect(() => decodeVaultContent(r, invalid)).toThrow();
   });
+});
+
+describe('reference move snapshots', () => {
+  it('does not read live text beyond the reference budget', async () => {
+    const accepted = Array.from({ length: 8 }, (_, i) => `Notes/${i}.md`);
+    const omitted = 'Omitted.md';
+    const { index, live } = fixture([target, ...accepted, omitted], async (r) =>
+      reply(r, () => ''),
+    );
+    const source = 'x'.repeat(500_000);
+    for (const path of accepted)
+      live.set(path, { sessionId: path, editorRevision: 0, source });
+    const omittedText = vi.fn(() => 'Unavailable to this capture');
+    live.set(omitted, {
+      sessionId: omitted,
+      editorRevision: 0,
+      get source() {
+        return omittedText();
+      },
+    });
+
+    const input = (await index.captureReferenceInput())!;
+    expect(input.catalog.at(-1)).toBe(omitted);
+    expect(input.sources.map((row) => row.logicalPath)).toEqual([
+      target,
+      ...accepted,
+    ]);
+    expect(omittedText).not.toHaveBeenCalled();
+  });
+
+  it('preserves the catalog and marks withheld source as incomplete coverage', async () => {
+    const hidden = 'Hidden.md';
+    const { index } = fixture([target, hidden], async (r) => {
+      const packet = reply(r, () => '# Title');
+      return {
+        ...packet,
+        entries: [packet.entries[0], { path: hidden, status: 'unavailable' }],
+      };
+    });
+    const input = (await index.captureReferenceInput())!;
+    expect(input.catalog).toEqual([target, hidden]);
+    expect(indexFileReferences(input)).toMatchObject({
+      status: 'indexed',
+      complete: false,
+      sources: expect.arrayContaining([
+        expect.objectContaining({ logicalPath: hidden, coverage: 'omitted' }),
+      ]),
+    });
+  });
+
+  it('rejects well-formed closed source with a mismatched digest', async () => {
+    const { index } = fixture([target], async (r) => {
+      const packet = reply(r, () => '# Original');
+      packet.entries[0]!.revision = revision('# Different');
+      return packet;
+    });
+    expect(await index.captureReferenceInput()).toBeNull();
+  });
+
+  it('uses the exact live MDX and verified unopened sources for both link directions', async () => {
+    const note = 'notes/lesson.mdx';
+    const module = 'notes/diagram.tsx';
+    const inbound = 'Index.md';
+    const source =
+      '\uFEFFimport Diagram from "./diagram"\r\n\r\n<Diagram />\r\n';
+    const reader = vi.fn(async (r: VaultContentRequest) =>
+      reply(r, (path) =>
+        path === inbound
+          ? '[Lesson](notes/lesson.mdx)\r\n'
+          : 'export default () => null;',
+      ),
+    );
+    const { index, live } = fixture([note, module, inbound], reader);
+    const witness = { sessionId: 'live', editorRevision: 3, source };
+    live.set(note, witness);
+
+    const captured = await index.captureReferenceInput();
+    expect(captured?.sources).toContainEqual({
+      logicalPath: note,
+      source,
+      witness,
+    });
+    expect(reader.mock.calls.flatMap(([r]) => r.paths)).toEqual([
+      module,
+      inbound,
+    ]);
+    const plan = proposeReferencePatches(
+      indexFileReferences(captured!),
+      captured!,
+      [{ from: note, to: 'archive/deep/lesson.mdx' }],
+    );
+    expect(plan).toMatchObject({
+      proposals: expect.arrayContaining([
+        expect.objectContaining({
+          patches: expect.arrayContaining([
+            expect.objectContaining({
+              expected: './diagram',
+              replacement: '../../notes/diagram.tsx',
+            }),
+          ]),
+        }),
+        expect.objectContaining({
+          patches: expect.arrayContaining([
+            expect.objectContaining({
+              expected: 'notes/lesson.mdx',
+              replacement: './archive/deep/lesson.mdx',
+            }),
+          ]),
+        }),
+      ]),
+    });
+  });
+
+  it.each(['accepted source', 'inventory generation'])(
+    'retires a capture when %s changes while a closed note is read',
+    async (change) => {
+      let finish!: (value: unknown) => void;
+      let request!: VaultContentRequest;
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const { index, live, scope } = fixture([target, 'Other.md'], (r) => {
+        request = r;
+        return new Promise((resolve) => {
+          finish = resolve;
+          entered();
+        });
+      });
+      live.set(target, { sessionId: 'live', editorRevision: 1, source: 'old' });
+      const task = index.captureReferenceInput();
+      await started;
+      if (change === 'accepted source')
+        live.set(target, {
+          sessionId: 'live',
+          editorRevision: 2,
+          source: 'new',
+        });
+      else scope.generation++;
+      finish(reply(request, () => '[Target](Target.md)'));
+      expect(await task).toBeNull();
+    },
+  );
 });
 
 it('retains the legacy empty projection but reports an exhausted syntax walk for discovery', async () => {
