@@ -290,7 +290,7 @@ test('ordinary keyboard Markdown authoring remains usable after deployment', asy
     after
       .toString()
       .startsWith(
-        '\uFEFF# Hosted writing\r\n\r\nStart here.&#32;Keep&#32;writing.\r\n',
+        '\uFEFF# Hosted writing\r\n\r\nStart here. Keep writing.\r\n',
       ),
   ).toBe(true);
   expect(

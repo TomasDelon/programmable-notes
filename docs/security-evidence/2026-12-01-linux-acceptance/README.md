@@ -76,7 +76,7 @@ later boot and terminal retirement remain unverified. The read-only comparison
 leaves the claims in place. Earlier library versions refuse the extra field
 in newly written receipts, while their ordinary write protections still apply.
 
-## Current user-local package
+## User-local attachment package
 
 The optimized editor `e0553a41…` passed the real Linux chooser, file autosave
 with exact Undo and Redo, image Preview, PDF download and attachment restart
@@ -90,6 +90,10 @@ open. [Linux editor package evidence](../2026-12-01-editor-reliability/README.md
 The same package retained exact Undo and Redo when Mathematics was toggled
 and restored the preference and note after restart. Its update check reported
 the unconfigured signed channel.
+
+The installed `9846c360…` package repeated saved-text deletion and exact
+history, kept literal spaces in Source, and painted the same shorter cursor
+in prose and math. [Editor reliability evidence](../2026-12-01-editor-reliability/README.md)
 
 ## Idle restart and navigation
 

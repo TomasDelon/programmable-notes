@@ -136,6 +136,7 @@ export function parseRenderedSource(
   const texts = new Map<ProseMirrorNode, TextRange[]>();
   const tasks = new Map<ProseMirrorNode, RenderedSourceRange>();
   const definitions = new Map<string, AstNode>();
+  const topLevel = new Set(tree?.children);
   for (const node of tree?.children ?? [])
     if (node.type === 'definition' && node.identifier)
       definitions.set(node.identifier.toLowerCase(), node);
@@ -236,6 +237,18 @@ export function parseRenderedSource(
       children.push(br);
       return children;
     }
+    // A single final space has no Markdown structure. Keep the saved source
+    // character editable even though the Markdown AST trims it from its text.
+    if (
+      topLevel.has(ast) &&
+      /[^ \t] $/.test(raw) &&
+      last &&
+      ranges.get(last)?.to !== range.to
+    )
+      return mergeText([
+        ...children,
+        ...text(' ', [], { from: range.to - 1, to: range.to }),
+      ]);
     const trailing = / {2,}$/.exec(raw);
     if (!trailing) return children;
     let from = range.to - trailing[0].length;
@@ -869,13 +882,34 @@ const encodeMarkdownWhitespace = (value: string) =>
 const encodeMarkdownSoftBreaks = (value: string) =>
   value.replace(/\r\n|\r|\n/g, '&#10;');
 
-const escapeTrailingSpaces = (value: string, atEnd = true) =>
+function encodeFinalSoftBreaks(value: string, trimTrivia: boolean) {
+  let end = value.length;
+  let breaks = 0;
+  for (;;) {
+    if (trimTrivia) {
+      while (value[end - 1] === ' ' || value[end - 1] === '\t') end--;
+    }
+    if (value[end - 1] === '\n') {
+      end -= value[end - 2] === '\r' ? 2 : 1;
+    } else if (value[end - 1] === '\r') end--;
+    else break;
+    breaks++;
+  }
+  return breaks ? value.slice(0, end) + '&#10;'.repeat(breaks) : value;
+}
+
+const escapeTrailingSpaces = (
+  value: string,
+  atEnd = true,
+  keep?: (start: number, end: number) => boolean,
+) =>
   value.replace(/[ \t]+/g, (part, offset: number) => {
     const end = offset + part.length;
     if (
-      value[end] !== '\r' &&
-      value[end] !== '\n' &&
-      !(atEnd && end === value.length)
+      (value[end] !== '\r' &&
+        value[end] !== '\n' &&
+        !(atEnd && end === value.length)) ||
+      keep?.(offset, end)
     )
       return part;
     return encodeMarkdownWhitespace(part);
@@ -910,10 +944,35 @@ function textOffsets(
   }
   if (normalized(raw) === expected) return offsetsFor(raw);
   if (code) return null;
+  return markdownTextOffsets(raw, expected, false);
+}
+
+function markdownTextOffsets(
+  raw: string,
+  expected: string,
+  trimSoftBreaks: boolean,
+): number[] | null {
   let decoded = '';
   const offsets = [0];
   const reference = /&(?:#(?:\d{1,7}|x[\da-f]{1,6})|[\da-z]{1,31});/iy;
+  const softBreak = /[ \t]*(?:\r\n|\r|\n)[ \t]*/y;
   for (let index = 0; index < raw.length;) {
+    // Markdown can omit raw spaces around a physical soft break. Map the
+    // omitted bytes to the break so edits elsewhere preserve its spelling.
+    // Try only the start of each space run to avoid rescanning long runs.
+    if (
+      trimSoftBreaks &&
+      /[ \t\r\n]/.test(raw[index]!) &&
+      !/[ \t]/.test(raw[index - 1] ?? '')
+    ) {
+      softBreak.lastIndex = index;
+      if (softBreak.test(raw)) {
+        decoded += '\n';
+        index = softBreak.lastIndex;
+        offsets.push(index);
+        continue;
+      }
+    }
     reference.lastIndex = index;
     const token = raw[index] === '&' && reference.exec(raw)?.[0];
     const value = token && decodeString(token);
@@ -1116,7 +1175,20 @@ function sparseBlock(
         ({ span, oldValue, newValue } = edit);
         raw = mapping.source.slice(span.from, span.to);
       }
-      const offsets = textOffsets(raw, oldValue, span.code, span.rawLiteral);
+      const exactOffsets = textOffsets(
+        raw,
+        oldValue,
+        span.code,
+        span.rawLiteral,
+      );
+      const offsets =
+        exactOffsets ??
+        (!span.code &&
+        !span.rawLiteral &&
+        !block.requiresSparseWikilinkEdit &&
+        /[\r\n]/.test(raw)
+          ? markdownTextOffsets(raw, oldValue, true)
+          : null);
       if (!offsets) return false;
       let { start, end, nextEnd } =
         edit ?? changedTextRange(oldValue, newValue);
@@ -1169,6 +1241,7 @@ function sparseBlock(
             : escapedInline(inserted)
       ).replace(/\n/g, newlineOf(raw, newlineOf(mapping.source)));
       const beforeEdit = raw.slice(0, offsets[start]!);
+      let unchangedPrefix = beforeEdit;
       let afterEdit = raw.slice(offsets[end]!);
       // If deleting a whole soft line exposes a leading or adjacent line
       // break, Markdown would drop that line or split the paragraph.
@@ -1181,8 +1254,10 @@ function sparseBlock(
           (!beforeEdit && span.from === block.from))
       )
         afterEdit = afterEdit.replace(
-          /^(?:\r\n|\r|\n)+/,
-          encodeMarkdownSoftBreaks,
+          exactOffsets
+            ? /^(?:\r\n|\r|\n)+/
+            : /^(?:[ \t]*(?:\r\n|\r|\n))+[ \t]*/,
+          (breaks) => encodeMarkdownSoftBreaks(breaks.replace(/[ \t]/g, '')),
         );
       let replacement = beforeEdit + value + afterEdit;
       // A typed semicolon can complete an entity across the insertion boundary.
@@ -1206,27 +1281,83 @@ function sparseBlock(
         // Paragraphs in list/quote containers still need prefix escaping.
         const atStart =
           /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d+[.)])[ \t]+)*[ \t]*$/.test(prefix);
+        const startsEmphasis = before.marks.some(({ type }) =>
+          ['em', 'strong', 'strike'].includes(type.name),
+        );
+        // A space encoded at the caret no longer needs protection once text
+        // follows it on the same line. Only change the run adjoining this edit.
+        if (
+          /^[ \t]*(?:[\r\n]|$)/.test(oldValue.slice(start)) &&
+          /^[ \t]*\S/.test(newValue.slice(start))
+        ) {
+          let spaces = start;
+          while (
+            spaces > 0 &&
+            oldValue[spaces - 1] === ' ' &&
+            raw.slice(offsets[spaces - 1], offsets[spaces]) === '&#32;'
+          )
+            spaces--;
+          if (
+            spaces < start &&
+            (spaces > 0
+              ? !/[\r\n]/.test(oldValue[spaces - 1]!)
+              : !atStart &&
+                !startsEmphasis &&
+                block.node.type !== schema.nodes.heading &&
+                block.node.type !== schema.nodes.table)
+          ) {
+            unchangedPrefix = raw.slice(0, offsets[spaces]!);
+            replacement =
+              unchangedPrefix + ' '.repeat(start - spaces) + value + afterEdit;
+          }
+        }
         // A deletion can expose a space that Markdown would strip at a
         // line start or interpret as part of an opening emphasis delimiter.
         if (
           !/^[ \t]/.test(oldValue) &&
           /^[ \t]/.test(replacement) &&
-          (atStart ||
-            before.marks.some(({ type }) =>
-              ['em', 'strong', 'strike'].includes(type.name),
-            ))
+          (atStart || startsEmphasis)
         )
           replacement = replacement.replace(
             /^[ \t]+/,
             encodeMarkdownWhitespace,
           );
         const sentinel = atStart ? '' : 'x';
-        replacement = escapeTrailingSpaces(
-          escapedPrefixes(sentinel + replacement).slice(sentinel.length),
-          span.to === block.to ||
+        const literalFinalSpace =
+          block.node.type === schema.nodes.paragraph &&
+          span.to === block.to &&
+          !before.marks.length &&
+          /[^ \t] $/.test(replacement);
+        const atEnd =
+          !literalFinalSpace &&
+          (span.to === block.to ||
             /[\r\n]/.test(mapping.source[span.to] ?? '') ||
-            end === oldValue.length,
-        );
+            end === oldValue.length);
+        if (exactOffsets) {
+          replacement = escapeTrailingSpaces(
+            escapedPrefixes(sentinel + replacement).slice(sentinel.length),
+            atEnd,
+          );
+        } else {
+          const prefixEnd = replacement.startsWith(unchangedPrefix)
+            ? unchangedPrefix.length
+            : 0;
+          const suffixStart = replacement.endsWith(afterEdit)
+            ? replacement.length - afterEdit.length
+            : replacement.length;
+          // A run before an untouched physical break is source trivia, not
+          // newly authored space. Encoding it would make it visible on reparse.
+          replacement = escapeTrailingSpaces(
+            replacement,
+            atEnd,
+            (from, to) =>
+              to < prefixEnd ||
+              (from >= suffixStart && to < replacement.length),
+          );
+          replacement = escapedPrefixes(sentinel + replacement).slice(
+            sentinel.length,
+          );
+        }
         // A soft break exposed at the end of a paragraph disappears on
         // Markdown reparse. Keep the actual LF as authored text so the
         // caret can stay on that line and accept the next edit.
@@ -1235,10 +1366,7 @@ function sparseBlock(
           !oldValue.endsWith('\n') &&
           newValue.endsWith('\n')
         )
-          replacement = replacement.replace(
-            /(?:\r\n|\r|\n)+$/,
-            encodeMarkdownSoftBreaks,
-          );
+          replacement = encodeFinalSoftBreaks(replacement, !exactOffsets);
       }
       patches.push({ from: span.from, to: span.to, value: replacement });
       return true;

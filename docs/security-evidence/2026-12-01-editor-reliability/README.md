@@ -161,7 +161,7 @@ close, persistent Recents and French keyboard navigation.
 
 Package SHA-256 `6e18913d7f0dcd82f137ce20e506f16d1011c3404dd5e849b4db4f28402c1347`.
 Executable SHA-256 `e0553a414cb60bc65c1f5fffdc80ac2cffcf4ddba43393a50049d5d62cb16ad0`.
-The user-local launcher points to this executable.
+This executable was installed through the user-local launcher.
 
 The previous package's Note details had no attachment action. In the new
 package, **Add image or PDF** opened the GTK picker. Cancel and a malformed
@@ -208,5 +208,48 @@ The first attempt could see the formula but its click was intercepted. The
 passing run waited for the Source-to-Preview focus transfer and a successful
 hit test in the actual rendered paragraph. The user-local launcher started
 and closed the exact executable with automation disabled.
+
+## Linux saved paragraphs and literal spaces
+
+Package SHA-256 `f02411712fe0b0979ffb2da932e6af9e4097d0ba0260ff0fb6b0d777d032ee89`.
+Executable SHA-256 `19d1885972788601e9045a3fe0b9754cdc3fc5f9e942b5912fbcfe2300f788fb`.
+
+The previous executable performed ordinary deletions around a saved `&#10;`
+reference. A second fixture included a literal space before an earlier
+physical CRLF and reproduced the recovery warning. The source mapping had
+lost track of the invisible whitespace, attempted to rewrite the paragraph,
+and could not reparse the final exposed break faithfully.
+
+The updated source mapping recognizes the same trimmed soft breaks as the
+Markdown parser and preserves untouched source bytes. The exact Linux package
+deleted the saved character in the failing fixture, saved the file, and
+accepted exact Undo, Redo and further typing. Separate native cases covered
+forward Delete, Backspace, selection deletion, line joining, and complete
+paragraph deletion. Typing a long line in Preview stored literal spaces
+between words and at the paragraph end. Switching to Source showed those same
+spaces. Already stored interior entities and unrelated lines retain their bytes.
+The native witnesses used disposable vaults and did not edit personal notes.
+
+## Compact Preview insertion caret
+
+The shared web and Linux editor draws a font-relative insertion caret at the
+browser's collapsed selection. The browser continues to own that selection
+and text input. Composition and forced colors use the browser caret.
+
+The Linux baseline above painted 21 pixels in prose and immediately after an
+inline opening dollar, and 30 beside the rendered inline fraction and inside
+display math. The new package painted a single 14-pixel by 1-pixel caret at
+all four positions. The measurements compare the visible and hidden phases of
+the blink on the private X11 display with native WebKitGTK. Keyboard selection
+remained available and typed text saved to the file. The Chromium test checked
+the size and location against the browser selection and verified typing,
+range selection and focus loss.
+
+Package SHA-256 `8401ad89ce9ec2ffd7439b97955c365ce838518afa07a4e1927006dae77054e1`.
+Executable SHA-256 `9846c360be2890a6341f9b1cfb7eeae4d4438a841fc2f2d2741a05a7e16bce73`.
+The user-local desktop entry started and closed that executable with automation
+disabled and a disposable profile. The same package repeated the seven
+saved-paragraph deletion cases, literal spaces on disk and in Source, and
+the exact saved-text Undo, Redo and further typing journey.
 
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)

@@ -13,6 +13,13 @@ after a normal restart. A replacement directory at the original path was
 refused. Preview now accepts deletion of previously saved text on the first,
 middle and final soft lines and continues saving. The final-character journey
 preserved exact Undo and Redo.
+The installed editor also handles saved paragraphs that combine a physical soft
+break with invisible source whitespace and an explicit `&#10;` break. The
+previous package reproduced the recovery warning after deleting the final
+letter in that case. The corrected package preserved the surrounding bytes,
+accepted further typing, and verified Undo and Redo. Normal spaces typed in
+ordinary prose remain literal in Source, including a single space at the end of
+a top-level paragraph.
 The sidebar uses the web tabs, search and section styles with collapsible
 Documents and Connections. The installed user-local build passed packaged
 Linux verification for persistent Recents in visit order, removing a selected note's shortcut across restart,
@@ -149,9 +156,13 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `e0553a41…` and its
+The desktop entry points to the verified user-local ELF `9846c360…` and its
 notices. The exact Debian image and previous launcher are retained privately.
 An existing window must close before the desktop entry can start the new ELF.
+Native WebKitGTK painted a one-pixel-wide, 14-pixel-high insertion caret in
+prose, beside an inline formula, at its dollar delimiter and within display
+math. Physical input still saved and extended selection cleared the caret.
+See the [editor reliability evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
 The earlier `0ea12315…` window's pending edit was kept through the existing
 durable recovery action before its normal close. That earlier
 executable passed source export, math, conflict copy/adoption/recovery and the

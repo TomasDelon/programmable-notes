@@ -183,9 +183,7 @@ test('typing a first dollar in ordinary prose stays document text and enables ma
   await view.getByRole('heading', { name: 'Typing' }).click();
   await expect(view.locator('.katex')).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  expect(await exportSource(page)).toEqual(
-    Buffer.from(original.trimEnd() + '$x$ '),
-  );
+  expect(await exportSource(page)).toEqual(Buffer.from(original + '$x$'));
 });
 
 test('source deletion and undo restore the original mixed line endings', async ({

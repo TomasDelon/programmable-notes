@@ -71,6 +71,28 @@ async function exportedSource(page: Page) {
   return readFileSync((await (await download).path())!, 'utf8');
 }
 
+test('deletes saved text after an encoded soft break and keeps ordinary Source spaces', async ({
+  page,
+}) => {
+  const original = '\uFEFFtomas \r\ndfomsqdfq&#10;q\r\n';
+  await importNote(page, original, 'Saved note.md');
+  const view = editor(page);
+  await view.locator('p').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByRole('button', { name: 'Review draft' })).toHaveCount(
+    0,
+  );
+  await expect(view).toHaveText('tomas\ndfomsqdfq\n');
+  await page.keyboard.type('qsdf more ');
+  await expect(page.getByRole('button', { name: 'Review draft' })).toHaveCount(
+    0,
+  );
+  expect(await exportedSource(page)).toBe(
+    '\uFEFFtomas \r\ndfomsqdfq&#10;qsdf more \r\n',
+  );
+});
+
 async function saved(page: Page) {
   await expect(page.locator('.web-shell')).toHaveAttribute(
     'data-save-status',
@@ -686,7 +708,7 @@ for (const width of [1440, 820, 390]) {
     ).toHaveCount(0);
     expect((await view.boundingBox())!.y).toBe(before!.y);
     expect(await exportedSource(page)).toBe(
-      source.replace('Write here.', 'Write here.&#32;Continue&#32;writing.'),
+      source.replace('Write here.', 'Write here. Continue writing.'),
     );
     await expect(
       frame.getByRole('button', { name: 'Counter: 1' }),

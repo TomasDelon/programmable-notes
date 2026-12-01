@@ -48,6 +48,7 @@ import {
 } from 'prosemirror-schema-list';
 import { addRowAfter, goToNextCell, tableEditing } from 'prosemirror-tables';
 import { renderMathematics, validLatex } from '../../plugins/core/math';
+import { insertionCaret } from './insertionCaret';
 import { assetBlob } from '../../assets/catalog';
 import type { LinkResolution } from '../../links';
 import {
@@ -1371,6 +1372,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
         doc: projection.doc,
         selection: visibleStart(projection.doc),
         plugins: [
+          insertionCaret(),
           new Plugin({
             props: {
               decorations(state) {
@@ -2655,7 +2657,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
           </button>
         </Modal>
       )}
-      <div ref={mount} />
+      <div className="rendered-editor-input" ref={mount} />
     </div>
   );
 }

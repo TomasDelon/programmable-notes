@@ -2701,7 +2701,7 @@ for (const extension of ['md', 'mdx']) {
     await page.keyboard.type('next');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(editor).toContainText('next');
-    const exact = source.replace(/\$x\$\r\n$/, () => '$x$&#32;next\r\n');
+    const exact = source.replace(/\$x\$\r\n$/, () => '$x$ next\r\n');
     await expect
       .poll(async () => (await fixture(page)).files[path])
       .toBe(exact);

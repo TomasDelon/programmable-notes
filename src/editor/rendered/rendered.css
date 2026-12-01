@@ -14,6 +14,47 @@
   overflow-wrap: anywhere;
   caret-color: var(--text-strong);
 }
+.rendered-editor-input {
+  position: relative;
+}
+.rendered-insertion-caret {
+  display: none;
+  position: absolute;
+  width: 1px;
+  height: 0.9em;
+  background-color: var(--text-strong);
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+@supports selector(:has(*)) {
+  .rendered-insertion-caret:not([hidden]) {
+    display: block;
+  }
+  .rendered-editor-input:has(> .rendered-insertion-caret:not([hidden]))
+    > .ProseMirror:focus {
+    caret-color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .rendered-insertion-caret:not([hidden]) {
+    display: none;
+  }
+  .rendered-editor-input:has(> .rendered-insertion-caret:not([hidden]))
+    > .ProseMirror:focus {
+    caret-color: var(--text-strong);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rendered-insertion-caret {
+    animation: rendered-caret-blink 1.1s step-end infinite;
+  }
+}
+@keyframes rendered-caret-blink {
+  60% {
+    opacity: 0;
+  }
+}
 .rendered-editor .ProseMirror > :first-child {
   margin-top: 0;
 }

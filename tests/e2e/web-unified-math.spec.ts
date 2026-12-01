@@ -54,6 +54,73 @@ async function metrics(text: Locator) {
   });
 }
 
+test('Preview uses a compact caret in prose, at an inline dollar and inside display math', async ({
+  page,
+}) => {
+  const editor = await open(
+    page,
+    'Ordinary writing\n\nBefore $\\frac{a}{b}$ after\n\n$$\n\\frac{x}{y}\n$$\n',
+  );
+  const caret = page.locator('.rendered-insertion-caret');
+  const prose = editor.locator('p').first();
+  const inline = editor.locator(
+    '.rendered-math-host:not(.rendered-math-host-block)',
+  );
+  const block = editor.locator('.rendered-math-host-block');
+  await expect(caret).toHaveAttribute('aria-hidden', 'true');
+
+  async function place(text: Locator, offset: number) {
+    await text.evaluate((element, offset) => {
+      (element.closest('.ProseMirror') as HTMLElement).focus();
+      window.getSelection()!.collapse(element.firstChild!, offset);
+    }, offset);
+    await expect(caret).toBeVisible();
+    await expect
+      .poll(() =>
+        caret.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const range = window
+            .getSelection()!
+            .getRangeAt(0)
+            .getBoundingClientRect();
+          return Math.max(
+            Math.abs(box.left - range.left),
+            Math.abs(box.top + box.height / 2 - range.top - range.height / 2),
+          );
+        }),
+      )
+      .toBeLessThan(2);
+    return caret.evaluate((element) => element.getBoundingClientRect().height);
+  }
+
+  const ordinary = await place(prose, 7);
+  const beside = await place(
+    editor.locator('p').filter({ hasText: 'Before' }),
+    7,
+  );
+  await inline.locator('.rendered-math-render .katex-html').click();
+  const dollar = await place(inline.locator('.rendered-math-source'), 1);
+  await block.locator('.rendered-math-render .katex-html').click();
+  const formula = await place(block.locator('.rendered-math-source'), 6);
+
+  await expect(editor).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+  const fontSize = await editor.evaluate((element) =>
+    parseFloat(getComputedStyle(element).fontSize),
+  );
+  expect(ordinary).toBeLessThan(fontSize);
+  expect([beside, dollar, formula]).toEqual([ordinary, ordinary, ordinary]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(caret).toBeHidden();
+  await page.keyboard.press('ArrowLeft');
+  await expect(caret).toBeVisible();
+  await place(prose, 7);
+  await page.keyboard.insertText('!');
+  await expect(prose).toHaveText('Ordinar!y writing');
+  await expect(caret).toBeVisible();
+  await page.getByRole('button', { name: 'Show document modes' }).focus();
+  await expect(caret).toBeHidden();
+});
+
 test('unfinished dollars are ordinary document text with unchanged focus geometry', async ({
   page,
 }, info) => {

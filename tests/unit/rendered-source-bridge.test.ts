@@ -129,6 +129,63 @@ describe('rendered Markdown source bridge', () => {
     expect(resumed.mapping.source).toBe('\uFEFFFirst\r\nSecond&#10;new\r\n');
   });
 
+  it.each([
+    'tomas\ndfomsqdfq&#10;qsdf',
+    'tomas \ndfomsqdfq&#10;qsdf',
+    'tomas\r\n dfomsqdfq&#10;qsdf',
+  ])(
+    'can delete any part of a saved paragraph with an encoded soft break in %j',
+    (raw) => {
+      const projection = parseRenderedSource(raw);
+      const visible = 'tomas\ndfomsqdfq\nqsdf';
+      const from = findText(projection.doc, visible);
+      const failures: string[] = [];
+      for (let start = 0; start < visible.length; start++) {
+        for (let end = start + 1; end <= visible.length; end++) {
+          const state = EditorState.create({ doc: projection.doc });
+          try {
+            apply(projection, state.tr.delete(from + start, from + end));
+          } catch (reason) {
+            failures.push(`${start}–${end}: ${String(reason)}`);
+          }
+        }
+      }
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it.each(['tomas \ndfomsqdfq&#10;qsdf', 'tomas\r\n dfomsqdfq&#10;qsdf'])(
+    'can delete saved text beside an encoded soft break with invisible line whitespace in %j',
+    (source) => {
+      const projection = parseRenderedSource(source);
+      const edited = replace(projection, 'qsdf', 'qsd');
+      expect(edited.mapping.source).toBe(source.replace('qsdf', 'qsd'));
+      expect(edited.doc.textContent).toBe('tomas\ndfomsqdfq\nqsd');
+    },
+  );
+
+  it('can delete the last character after an encoded soft break when an earlier line has invisible whitespace', () => {
+    const projection = parseRenderedSource('tomas \r\ndfomsqdfq&#10;q');
+    const state = EditorState.create({ doc: projection.doc });
+    const end = findText(state.doc, 'dfomsqdfq\nq') + 'dfomsqdfq\nq'.length;
+    const edited = apply(projection, state.tr.delete(end - 1, end));
+    expect(edited.mapping.source).toBe('tomas \r\ndfomsqdfq&#10;');
+  });
+
+  it('stores ordinary spaces as literal Markdown after typing in Preview', () => {
+    let projection = parseRenderedSource(
+      '\uFEFFtomas\r\n\r\n&copy; untouched\n',
+    );
+    let cursor = findText(projection.doc, 'tomas') + 'tomas'.length;
+    for (const character of ' dfomsqdfq qsdf ') {
+      const state = EditorState.create({ doc: projection.doc });
+      projection = apply(projection, state.tr.insertText(character, cursor++));
+    }
+    expect(projection.mapping.source).toBe(
+      '\uFEFFtomas dfomsqdfq qsdf \r\n\r\n&copy; untouched\n',
+    );
+  });
+
   it.each(['', '> ', '- '])(
     'retains a leading space exposed by deletion after the %j prefix',
     (prefix) => {
@@ -407,9 +464,41 @@ describe('rendered Markdown source bridge', () => {
   it('keeps sibling list markers and mixed physical breaks after a trailing space is followed by text', () => {
     let projection = parseRenderedSource('+ one\r\n+ untouched\n');
     projection = replace(projection, 'one', 'one ');
+    expect(projection.mapping.source).toBe('+ one&#32;\r\n+ untouched\n');
     projection = replace(projection, 'one ', 'one next');
-    expect(projection.mapping.source).toBe('+ one&#32;next\r\n+ untouched\n');
+    expect(projection.mapping.source).toBe('+ one next\r\n+ untouched\n');
   });
+
+  it('only normalizes the encoded spaces adjoining the edit', () => {
+    const raw = 'Older&#32;word &amp; newly&#32;&#32;\r\n';
+    const projection = parseRenderedSource(raw);
+    const result = replace(projection, 'newly  ', 'newly  added');
+    expect(result.mapping.source).toBe('Older&#32;word &amp; newly  added\r\n');
+  });
+
+  it('preserves an already interior entity when deleting the next letter', () => {
+    const projection = parseRenderedSource('alpha&#32;word');
+    expect(replace(projection, 'word', 'ord').mapping.source).toBe(
+      'alpha&#32;ord',
+    );
+  });
+
+  it('finishes a stored trailing space without altering hidden whitespace in earlier lines', () => {
+    const projection = parseRenderedSource('tomas \r\nnext&#10;text&#32;');
+    expect(replace(projection, 'text ', 'text more').mapping.source).toBe(
+      'tomas \r\nnext&#10;text more',
+    );
+  });
+
+  it.each(['&#32;\n', '# &#32;\n', '> &#32;\n', '| &#32; |\n| --- |\n'])(
+    'keeps indentation-sensitive leading whitespace in %j',
+    (source) => {
+      const projection = parseRenderedSource(source);
+      expect(replace(projection, ' ', ' word').mapping.source).toBe(
+        source.replace('&#32;', '&#32;word'),
+      );
+    },
+  );
 
   it.each(['#', '##', '1.', '+', '-'])(
     'keeps %s literal before physical soft line breaks',
