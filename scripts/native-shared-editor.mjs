@@ -54,7 +54,7 @@ const original =
   '\r\n';
 const appended = 'Appended.';
 const saved = original + appended;
-const visualSaved = saved.replace('Appended.', 'Appended.&#32;Visual.');
+const visualSaved = saved.replace('Appended.', 'Appended. Visual.');
 const invalid = '$unfinished <Broken';
 await writeFile(file, original, { mode: 0o640, flag: 'wx' });
 // Creation modes are filtered by the launcher's private umask. Establish the

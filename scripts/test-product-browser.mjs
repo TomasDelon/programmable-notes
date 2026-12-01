@@ -73,9 +73,7 @@ try {
   await visual.locator('p').last().click();
   await page.keyboard.press('End');
   await page.keyboard.type(' Visual.');
-  // Existing lossless serializer encodes a just-typed end-of-line space.
-  // Only newly authored bytes differ; rendered text must remain literal.
-  const visualEdit = sourceEdit.replace('Source.', 'Source.&#32;Visual.');
+  const visualEdit = sourceEdit.replace('Source.', 'Source. Visual.');
   await expect(visual).toContainText('Body. Source. Visual.');
   await expect(visual).not.toContainText('&#32;');
   await disk(visualEdit);
@@ -458,8 +456,7 @@ try {
     passed: results.length,
     results,
     simulatedStorage: 'memory-with-revision-cas',
-    knownSerialization:
-      'new trailing space retained as numeric entity after subsequent typing; literal rendered whitespace verified',
+    previewWhitespace: 'new prose spaces are literal in saved Markdown',
     nativeFilesystem: 'not-tested',
     nativeRuntime: 'not-tested',
     nativeClose: 'synthetic port acknowledgements; no actual OS close or IPC',
