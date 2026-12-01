@@ -56,6 +56,7 @@ export type NativeWorkspacePorts = Pick<
       | 'conflictCopyRecovery'
       | 'moveRecovery'
       | 'moveVaultFile'
+      | 'restoreLastVault'
     >
   >;
 export interface NativeWorkspaceObservationScope {
@@ -322,6 +323,7 @@ export function createNativeWorkspace(
   // Capture injected ports once; later caller mutation cannot retarget an operation.
   const {
     chooseVault,
+    restoreLastVault,
     vaultInventory,
     readVaultSources,
     openVaultSources,
@@ -1242,7 +1244,7 @@ export function createNativeWorkspace(
       return session;
     },
     select,
-    choose: () =>
+    choose: (restore = false, onActivated?: (displayPath: string) => void) =>
       run('choose', async () => {
         if (associations.size || cleanupCount())
           throw Error(
@@ -1250,7 +1252,9 @@ export function createNativeWorkspace(
           );
         let result: NativeVaultInfo | null;
         try {
-          result = await chooseVault();
+          result = restore
+            ? ((await restoreLastVault?.()) ?? null)
+            : await chooseVault();
         } catch (reason) {
           vault = null;
           recovery?.select(null);
@@ -1278,12 +1282,17 @@ export function createNativeWorkspace(
         recovery?.select(vaultId);
         void moveRecovery?.select(vaultId);
         notify();
+        onActivated?.(displayPath);
         await index(vaultId);
         const scope = vault,
           generation = inventoryGeneration;
         return {
           vaultId,
           displayPath,
+          startupPath:
+            restore && validPath(result.restorePath ?? '')
+              ? result.restorePath
+              : undefined,
           current: () => vault === scope && inventoryGeneration === generation,
         };
       }),

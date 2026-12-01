@@ -1,4 +1,4 @@
-//! Fixed private auxiliary preferences and display hints, never document authority.
+//! Fixed private preferences and identity-bound continuity of a selected vault.
 //! Cooperating writers serialize under a nonblocking lock. Valid context uses ordinary
 //! atomic last-writer replacement, NOT filesystem CAS. Noncooperating same-UID valid
 //! substitution after the final check is outside this auxiliary-store guarantee.
@@ -96,6 +96,8 @@ pub struct ContextState {
     pub display: DisplayPreferences,
     #[serde(deserialize_with = "required_nullable")]
     pub last_vault_hint: Option<VaultHint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vault_authority: Option<VaultAuthority>,
 }
 impl Default for ContextState {
     fn default() -> Self {
@@ -103,17 +105,33 @@ impl Default for ContextState {
             schema: 1,
             display: DisplayPreferences::default(),
             last_vault_hint: None,
+            vault_authority: None,
         }
     }
 }
 impl ContextState {
     fn valid(&self) -> bool {
-        self.schema == 1 && self.last_vault_hint.as_ref().is_none_or(VaultHint::valid)
+        self.schema == 1
+            && self.last_vault_hint.as_ref().is_none_or(VaultHint::valid)
+            && (self.vault_authority.is_none() || self.last_vault_hint.is_some())
     }
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultAuthority(crate::directory_subject::DirectoryId);
+
 pub enum ContextChange {
     Preferences(DisplayPreferences),
     Remember(VaultHint),
+    RememberAuthorized(VaultHint, VaultAuthority),
+}
+impl ContextChange {
+    pub fn remember_authorized(hint: VaultHint, vault: &crate::Vault) -> Option<Self> {
+        if !hint.valid() || Path::new(&hint.display_path) != vault.display_root() {
+            return None;
+        }
+        let subject = crate::directory_subject::observe_move(vault.root_descriptor()).ok()?;
+        Some(Self::RememberAuthorized(hint, VaultAuthority(subject)))
+    }
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -128,6 +146,12 @@ pub struct ContextRead {
     pub context: ContextState,
     pub warning: Option<&'static str>,
     pub writable: bool,
+}
+impl ContextRead {
+    pub fn public_read(mut self) -> Self {
+        self.context.vault_authority = None;
+        self
+    }
 }
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -330,6 +354,17 @@ pub fn read(root: &Path) -> ContextRead {
         },
     }
 }
+
+/// Reopen by a no-follow path walk and compare the pinned directory's kernel
+/// identity. The persisted identity is a comparison witness, never an open handle.
+pub fn restore_vault(root: &Path) -> Option<(crate::Vault, VaultHint)> {
+    let state = read(root).context;
+    let hint = state.last_vault_hint?;
+    let expected = state.vault_authority?;
+    let vault = crate::Vault::select_authorized(Path::new(&hint.display_path)).ok()?;
+    let current = crate::directory_subject::observe_move(vault.root_descriptor()).ok()?;
+    expected.0.same_subject(&current).then_some((vault, hint))
+}
 fn lock(directory: &File) -> Result<File, ()> {
     let pinned = match at(directory, OsStr::new(".context.lock"), libc::O_PATH, 0) {
         Ok(file) => file,
@@ -396,7 +431,8 @@ fn write_with(
     change: ContextChange,
     mut checkpoint: impl FnMut(Stage) -> Result<(), ()>,
 ) -> ContextWrite {
-    if matches!(&change, ContextChange::Remember(hint) if !hint.valid()) {
+    if matches!(&change, ContextChange::Remember(hint) | ContextChange::RememberAuthorized(hint, _) if !hint.valid())
+    {
         return ContextWrite::refused();
     }
     let directory = match directory(root, false) {
@@ -421,7 +457,14 @@ fn write_with(
     let mut state = previous.state;
     match change {
         ContextChange::Preferences(display) => state.display = display,
-        ContextChange::Remember(hint) => state.last_vault_hint = Some(hint),
+        ContextChange::Remember(hint) => {
+            state.last_vault_hint = Some(hint);
+            state.vault_authority = None;
+        }
+        ContextChange::RememberAuthorized(hint, authority) => {
+            state.last_vault_hint = Some(hint);
+            state.vault_authority = Some(authority);
+        }
     }
     let Ok(bytes) = serde_json::to_vec(&state) else {
         return ContextWrite::refused();
@@ -525,7 +568,7 @@ fn write_with(
     }
     ContextWrite::saved()
 }
-/// Fixed private context only; never a source writer, grant store or rollback API.
+/// Fixed private context only; never a source writer or rollback API.
 pub fn write(root: &Path, change: ContextChange) -> ContextWrite {
     write_with(root, change, |_| Ok(()))
 }

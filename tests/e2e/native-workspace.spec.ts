@@ -282,6 +282,12 @@ async function nativeEntry(page: Page, context: NativeContext | null = null) {
             return;
           }
           if (command === 'choose_vault') {
+            if (args.restore === true) {
+              keys(args, ['restore']);
+              // These fixtures only contain the old display hint. The native
+              // binary owns the directory identity required for automatic resume.
+              return null;
+            }
             keys(args, []);
             authorized = true;
             return { vaultId, displayPath: '/synthetic/Notes' };
@@ -2259,7 +2265,10 @@ test('restored display and note hint require fresh OS authorization and preserve
     ),
   ).toHaveLength(1);
   expect(
-    startup.commands.some(({ command }) => command === 'choose_vault'),
+    startup.commands.some(
+      ({ command, args }) =>
+        command === 'choose_vault' && args.restore !== true,
+    ),
   ).toBe(false);
   expect(startup.opens).toEqual([]);
   expect(startup.saves).toEqual([]);
@@ -2417,7 +2426,8 @@ test('shared Settings and confirmed note selection produce only display and pass
   expect((await fixture(restarted)).opens).toEqual([]);
   expect(
     (await fixture(restarted)).commands.some(
-      ({ command }) => command === 'choose_vault',
+      ({ command, args }) =>
+        command === 'choose_vault' && args.restore !== true,
     ),
   ).toBe(false);
   await restarted

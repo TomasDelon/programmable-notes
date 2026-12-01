@@ -143,6 +143,12 @@ actual file, so another editor can observe the new contents. Explicit Save is no
 the primary persistence workflow, and a browser database is not authoritative.
 No cloud note backend, account or content upload is required for this phase.
 
+On Linux, reopen the last explicitly authorized vault when the native filesystem
+can confirm that it is the same directory. Restore its last note when that
+relative path is still available. A missing, moved or replaced vault requires a
+new folder selection. The sidebar follows the web editor's layout for documents,
+recents, search and connections while operating on local files.
+
 Each accepted source transaction schedules persistence promptly. Serialize writes
 and retain the latest pending source; coalescing superseded in-flight work must
 not lose the newest edit. Measure the normal edit-to-disk latency rather than

@@ -33,11 +33,18 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-function fixture() {
+function fixture(
+  restoreLastVault?: () => Promise<{
+    vaultId: string;
+    displayPath: string;
+    restorePath?: string;
+  } | null>,
+) {
   let nativeState = state();
   const copies = new Map<string, SnapshotInput>();
   let generation = 0;
   const ports = {
+    ...(restoreLastVault ? { restoreLastVault } : {}),
     dirty: vi.fn(async () => {}),
     snapshot: vi.fn(async (input: SnapshotInput) => {
       const id = `snapshot-${++generation}`;
@@ -122,6 +129,33 @@ function fixture() {
     },
   };
 }
+it('restores a native-validated vault and its selected note before mounting', async () => {
+  const restore = vi.fn(async () => ({
+    vaultId: 'vault',
+    displayPath: '/synthetic/Notes',
+    restorePath: 'note.md',
+  }));
+  const h = fixture(restore);
+  const started = await h.owner.start();
+  expect(restore).toHaveBeenCalledOnce();
+  expect(h.ports.chooseVault).not.toHaveBeenCalled();
+  expect(h.ports.openVaultSources).toHaveBeenCalledWith('vault', ['note.md']);
+  const selected = started.application.snapshot().selectedSessionId!;
+  expect(started.application.session(selected).witness.source).toBe(
+    '# Note\r\n',
+  );
+});
+
+it('keeps the picker manual when the native vault cannot be restored', async () => {
+  const restore = vi.fn(async () => null);
+  const h = fixture(restore);
+  const started = await h.owner.start();
+  expect(restore).toHaveBeenCalledOnce();
+  expect(started.application.snapshot().vaultLabel).toBeNull();
+  expect(h.ports.chooseVault).not.toHaveBeenCalled();
+  expect(h.ports.openVaultSources).not.toHaveBeenCalled();
+});
+
 const stops: (() => void)[] = [];
 const rangeDescriptors = ['getClientRects', 'getBoundingClientRect'].map(
   (key) =>

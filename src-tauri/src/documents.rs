@@ -38,6 +38,8 @@ pub struct Documents {
 pub struct VaultInfo {
     vault_id: String,
     display_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restore_path: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -529,6 +531,7 @@ impl Documents {
             vault_id: native_documents::new_vault_session_token()
                 .map_err(|error| error.to_string())?,
             display_path,
+            restore_path: None,
         };
         let mut current = self.vault.lock().map_err(|_| "Vault session unavailable")?;
         if let Some(previous) = current.as_ref() {
@@ -687,7 +690,10 @@ fn context_change(
             if !hint.valid() {
                 return Err("Workspace hint refused".into());
             }
-            Ok(ContextChange::Remember(hint))
+            Ok(
+                ContextChange::remember_authorized(hint.clone(), &vault.vault)
+                    .unwrap_or(ContextChange::Remember(hint)),
+            )
         }
     }
 }
@@ -707,7 +713,7 @@ pub async fn desktop_context_read(
     tauri::async_runtime::spawn_blocking(move || {
         // Keep the native exclusion until physical I/O completes, including RPC loss.
         let _operation = operation;
-        native_documents::context::read(&root)
+        native_documents::context::read(&root).public_read()
     })
     .await
     .map_err(|_| "Workspace context read completion unavailable".into())
@@ -762,12 +768,14 @@ fn pick_folder_from_home(
         .transpose()
 }
 
-/// OS authorization only: no renderer-supplied root path.
+/// A new root requires OS authorization. Startup may resume only an exact
+/// previously authorized root from the private context. Neither takes a path.
 #[tauri::command]
 pub async fn choose_vault(
     app: AppHandle,
     window: WebviewWindow,
     host: tauri::State<'_, Host>,
+    restore: Option<bool>,
 ) -> Result<Option<VaultInfo>, String> {
     let docs = editor(&app, &window, &host)?;
     let operation = operation(&app, docs.clone())?;
@@ -776,6 +784,28 @@ pub async fn choose_vault(
         #[cfg(target_os = "linux")]
         {
             let _dialog = Dialog::acquire(&docs)?;
+            if restore == Some(true) {
+                if docs
+                    .vault
+                    .lock()
+                    .map_err(|_| "Vault session unavailable")?
+                    .is_some()
+                {
+                    return Ok(None);
+                }
+                let root = app
+                    .path()
+                    .app_config_dir()
+                    .map_err(|_| "Workspace context unavailable")?;
+                let Some((vault, hint)) = native_documents::context::restore_vault(&root) else {
+                    return Ok(None);
+                };
+                let mut info = docs.activate_vault(Some((vault, hint.display_path)))?;
+                if let Some(info) = info.as_mut() {
+                    info.restore_path = hint.relative_path;
+                }
+                return Ok(info);
+            }
             let Some(path) = pick_folder_from_home(&app, &window, "Choose local vault")? else {
                 return docs.activate_vault(None);
             };
@@ -785,7 +815,7 @@ pub async fn choose_vault(
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (app, window, docs);
+            let _ = (app, window, docs, restore);
             Err("Native vaults currently require Linux".into())
         }
     })
@@ -2386,10 +2416,11 @@ mod tests {
         for path in ["../escape.mdx", "/absolute.mdx", ".git/file.mdx", "bad.txt"] {
             assert!(context_change(&docs, remember(&info.vault_id, Some(path))).is_err());
         }
-        let native_documents::context::ContextChange::Remember(hint) =
-            context_change(&docs, remember(&info.vault_id, Some("note.mdx"))).unwrap()
-        else {
-            panic!("remember expected")
+        let hint = match context_change(&docs, remember(&info.vault_id, Some("note.mdx"))).unwrap()
+        {
+            native_documents::context::ContextChange::Remember(hint)
+            | native_documents::context::ContextChange::RememberAuthorized(hint, _) => hint,
+            _ => panic!("remember expected"),
         };
         assert_eq!(hint.display_path, info.display_path);
         assert_eq!(hint.relative_path.as_deref(), Some("note.mdx"));

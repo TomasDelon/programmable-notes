@@ -139,6 +139,16 @@ export function createNativeProductBootstrap(
             closeGuard,
             context,
           });
+          if (captured.restoreLastVault) {
+            try {
+              const choice = await application.chooseVault(true);
+              const path = choice?.restorePath();
+              if (path) await application.open(path);
+            } catch {
+              // An unavailable vault or note leaves the ordinary workspace usable.
+            }
+          }
+          if (failed) throw Error(STARTUP_ERROR);
           const preferences: ProductServices | undefined = context
             ? Object.freeze({
                 initialPreferences: preferencesFromDisplay(

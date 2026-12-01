@@ -235,3 +235,50 @@ fn nullable_keys_are_required_and_insecure_directory_is_not_repaired() {
     assert_eq!(fs::metadata(f.root()).unwrap().mode() & 0o7777, 0o755);
     assert!(!f.root().join(CONTEXT_FILE).exists());
 }
+
+#[test]
+fn restores_only_the_same_previously_authorized_vault() {
+    let f = Fixture::new();
+    let path = f.0.join("vault");
+    fs::create_dir(&path).unwrap();
+    let vault = native_documents::Vault::select_authorized(&path).unwrap();
+    let hint = VaultHint {
+        display_path: path.to_str().unwrap().into(),
+        relative_path: Some("example.md".into()),
+    };
+    assert_eq!(
+        context::write(&f.root(), ContextChange::Remember(hint.clone())).status,
+        context::WriteStatus::Saved
+    );
+    assert!(context::restore_vault(&f.root()).is_none());
+
+    let change = ContextChange::remember_authorized(hint, &vault).unwrap();
+    assert_eq!(
+        context::write(&f.root(), change).status,
+        context::WriteStatus::Saved
+    );
+    assert!(status(context::read(&f.root()).public_read())["context"]
+        .get("vaultAuthority")
+        .is_none());
+
+    assert_eq!(
+        context::write(
+            &f.root(),
+            ContextChange::Preferences(DisplayPreferences::default()),
+        )
+        .status,
+        context::WriteStatus::Saved
+    );
+    fs::write(path.join("example.md"), b"original").unwrap();
+    assert!(context::restore_vault(&f.root()).is_some());
+
+    let moved = f.0.join("moved");
+    fs::rename(&path, &moved).unwrap();
+    assert!(context::restore_vault(&f.root()).is_none());
+    symlink(&moved, &path).unwrap();
+    assert!(context::restore_vault(&f.root()).is_none());
+    fs::rename(&path, f.0.join("held-symlink")).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("example.md"), b"replacement").unwrap();
+    assert!(context::restore_vault(&f.root()).is_none());
+}

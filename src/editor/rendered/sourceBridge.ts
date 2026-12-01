@@ -864,6 +864,11 @@ const escapedInline = (value: string) =>
   value.replace(/[\\`*_[\]{}<>$|&~]/g, '\\$&');
 // CommonMark discards spaces at a line end. Encode these authored characters
 // rather than weakening reparse equality or inserting invisible placeholders.
+const encodeMarkdownWhitespace = (value: string) =>
+  value.replace(/[ \t]/g, (char) => (char === ' ' ? '&#32;' : '&#9;'));
+const encodeMarkdownSoftBreaks = (value: string) =>
+  value.replace(/\r\n|\r|\n/g, '&#10;');
+
 const escapeTrailingSpaces = (value: string, atEnd = true) =>
   value.replace(/[ \t]+/g, (part, offset: number) => {
     const end = offset + part.length;
@@ -873,7 +878,7 @@ const escapeTrailingSpaces = (value: string, atEnd = true) =>
       !(atEnd && end === value.length)
     )
       return part;
-    return [...part].map((char) => (char === ' ' ? '&#32;' : '&#9;')).join('');
+    return encodeMarkdownWhitespace(part);
   });
 
 export function escapeRenderedText(value: string, atEnd = true): string {
@@ -1163,8 +1168,23 @@ function sparseBlock(
             ? literalMathEscaped(inserted)
             : escapedInline(inserted)
       ).replace(/\n/g, newlineOf(raw, newlineOf(mapping.source)));
-      let replacement =
-        raw.slice(0, offsets[start]!) + value + raw.slice(offsets[end]!);
+      const beforeEdit = raw.slice(0, offsets[start]!);
+      let afterEdit = raw.slice(offsets[end]!);
+      // If deleting a whole soft line exposes a leading or adjacent line
+      // break, Markdown would drop that line or split the paragraph.
+      if (
+        !span.code &&
+        !span.rawLiteral &&
+        start < end &&
+        !value &&
+        (/[\r\n]$/.test(beforeEdit) ||
+          (!beforeEdit && span.from === block.from))
+      )
+        afterEdit = afterEdit.replace(
+          /^(?:\r\n|\r|\n)+/,
+          encodeMarkdownSoftBreaks,
+        );
+      let replacement = beforeEdit + value + afterEdit;
       // A typed semicolon can complete an entity across the insertion boundary.
       // Preserve that authored literal text rather than decoding it as a space.
       // This normalization is confined to the changed source-owned text span.
@@ -1186,6 +1206,20 @@ function sparseBlock(
         // Paragraphs in list/quote containers still need prefix escaping.
         const atStart =
           /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d+[.)])[ \t]+)*[ \t]*$/.test(prefix);
+        // A deletion can expose a space that Markdown would strip at a
+        // line start or interpret as part of an opening emphasis delimiter.
+        if (
+          !/^[ \t]/.test(oldValue) &&
+          /^[ \t]/.test(replacement) &&
+          (atStart ||
+            before.marks.some(({ type }) =>
+              ['em', 'strong', 'strike'].includes(type.name),
+            ))
+        )
+          replacement = replacement.replace(
+            /^[ \t]+/,
+            encodeMarkdownWhitespace,
+          );
         const sentinel = atStart ? '' : 'x';
         replacement = escapeTrailingSpaces(
           escapedPrefixes(sentinel + replacement).slice(sentinel.length),
@@ -1193,6 +1227,18 @@ function sparseBlock(
             /[\r\n]/.test(mapping.source[span.to] ?? '') ||
             end === oldValue.length,
         );
+        // A soft break exposed at the end of a paragraph disappears on
+        // Markdown reparse. Keep the actual LF as authored text so the
+        // caret can stay on that line and accept the next edit.
+        if (
+          span.to === block.to &&
+          !oldValue.endsWith('\n') &&
+          newValue.endsWith('\n')
+        )
+          replacement = replacement.replace(
+            /(?:\r\n|\r|\n)+$/,
+            encodeMarkdownSoftBreaks,
+          );
       }
       patches.push({ from: span.from, to: span.to, value: replacement });
       return true;

@@ -274,7 +274,11 @@ it('does not restore after newer navigation search focus while the completed inv
   await act(async () => {
     for (let i = 0; i < 40; i++) await Promise.resolve();
   });
-  expect(h.write).not.toHaveBeenCalled();
+  expect(h.write).toHaveBeenLastCalledWith({
+    action: 'remember',
+    vaultId: 'vault',
+    relativePath: 'note.md',
+  });
   expect(h.open).not.toHaveBeenCalled();
   expect(session.application.snapshot().selectedSessionId).toBeNull();
 });

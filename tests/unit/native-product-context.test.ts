@@ -181,7 +181,11 @@ it('offers a one-shot path only after fresh OS authorization and complete curren
   expect(choice?.restorePath()).toBe('note.md');
   expect(choice?.restorePath()).toBeNull();
   await tick();
-  expect(h.contextWrite).not.toHaveBeenCalled();
+  expect(h.contextWrite).toHaveBeenLastCalledWith({
+    action: 'remember',
+    vaultId: 'vault',
+    relativePath: 'note.md',
+  });
 });
 it('does not restore an old hint after a later model selection or different authorized vault', async () => {
   const h = fixture();
@@ -315,13 +319,37 @@ it('never acknowledges a reentrant coalesced preference call before its actual n
   unsubscribe();
 });
 
+it('records a new vault even if its first inventory scan fails', async () => {
+  const h = fixture();
+  h.choose.mockResolvedValueOnce({
+    vaultId: 'new-vault',
+    displayPath: '/synthetic/New',
+  });
+  h.inventory.mockRejectedValueOnce(
+    Error('Inventory temporarily unavailable.'),
+  );
+  await expect(h.app.chooseVault()).rejects.toThrow();
+  await tick();
+  expect(h.app.snapshot().vaultLabel).toBe('/synthetic/New');
+  expect(h.contextWrite).toHaveBeenLastCalledWith({
+    action: 'remember',
+    vaultId: 'new-vault',
+    relativePath: null,
+  });
+  expect(h.open).not.toHaveBeenCalled();
+});
+
 it('retains a same-vault missing path hint until a confirmed new selection replaces it', async () => {
   const h = fixture();
   h.inventory.mockResolvedValueOnce({ vaultId: 'vault', entries: [] });
   const missing = await h.app.chooseVault();
   expect(missing?.restorePath()).toBeNull();
   await tick();
-  expect(h.contextWrite).not.toHaveBeenCalled();
+  expect(h.contextWrite).toHaveBeenLastCalledWith({
+    action: 'remember',
+    vaultId: 'vault',
+    relativePath: 'note.md',
+  });
   expect(h.open).not.toHaveBeenCalled();
   const reauthorized = await h.app.chooseVault();
   expect(reauthorized?.restorePath()).toBe('note.md');

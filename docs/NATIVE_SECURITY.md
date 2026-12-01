@@ -46,12 +46,17 @@ native React stays disabled. See [ADR043](decisions/ADR-043-inline-native-browse
 
 ## Private workspace context — scoped registered IPC and GUI observations
 
-The fixed editor-only context commands store only display preferences and passive
-vault/path hints under the application's private configuration directory. Command
+The fixed editor-only context commands store display preferences and vault
+continuity under the application's private configuration directory. Command
 arguments cannot choose its location. Remembering a path requires the current
-OS-authorized vault; native code derives the vault display label. Loaded hints
-cannot authorize a vault, grant or source read. Restore requires a new OS choice
-and complete current inventory before ordinary scoped opening.
+OS-authorized vault. Native code derives the vault display label and captures a
+kernel directory identity. Startup walks that recorded path without following
+symlinks, compares the identity of the pinned directory, and issues a new
+opaque session grant on a match. The frontend receives the display hint and
+the new scoped grant, while the persisted identity stays native. Older path-only
+records, missing directories and identity mismatches require a new OS choice.
+The last document path comes from the same validated startup record and opens
+through ordinary scoped inventory and grant operations.
 
 The closed schema is limited to 16 KiB. Missing reads create nothing. Observed
 corrupt, unsupported, oversized, insecure or redirected state is retained rather

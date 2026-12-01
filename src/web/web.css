@@ -4310,3 +4310,22 @@ body {
   color: var(--muted);
   margin-top: 4px;
 }
+
+.native-sidebar-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 0 2px 12px;
+}
+
+.pn-section-rule .native-sidebar-actions {
+  flex: 0 0 auto;
+  width: auto;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pn-section-rule:hover .native-sidebar-actions,
+.pn-section-rule:has(:focus-visible) .native-sidebar-actions {
+  flex-basis: auto;
+}

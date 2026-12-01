@@ -1613,19 +1613,27 @@ export function createNativeProduct(
       if (!metadata) throw Error('Document session is not loaded.');
       return metadata;
     },
-    chooseVault: async () => {
+    chooseVault: async (restore = false) => {
       const generation = ++structuralGeneration;
+      const hint = contextHint;
+      const previousPath = (displayPath: string) =>
+        hint?.displayPath === displayPath ? hint.relativePath : null;
       const choice: {
         value?: NonNullable<Awaited<ReturnType<typeof workspace.choose>>>;
       } = {};
       await perform(async () => {
-        choice.value = await workspace.choose();
+        choice.value = await workspace.choose(
+          restore,
+          restore
+            ? undefined
+            : (displayPath) => rememberContext(previousPath(displayPath)),
+        );
       }, true);
       if (!choice.value) return;
       const selected = choice.value;
-      const hint = contextHint;
-      if (!hint || hint.displayPath !== selected.displayPath)
-        rememberContext(null);
+      const path = restore
+        ? selected.startupPath
+        : previousPath(selected.displayPath);
       let consumed = false;
       return {
         restorePath() {
@@ -1637,17 +1645,13 @@ export function createNativeProduct(
             !selected.current() ||
             state.inventoryStale ||
             state.selectedSessionId !== null ||
-            !hint ||
-            hint.displayPath !== selected.displayPath ||
-            !hint.relativePath ||
+            !path ||
             !state.inventory?.entries.some(
-              (entry) =>
-                entry.kind === 'file' &&
-                entry.logicalPath === hint.relativePath,
+              (entry) => entry.kind === 'file' && entry.logicalPath === path,
             )
           )
             return null;
-          return hint.relativePath;
+          return path;
         },
       };
     },

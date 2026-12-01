@@ -128,13 +128,16 @@ it('selects native before /engine, suspends before acknowledgement and boots the
   const held = new Promise((resolve) => {
     acknowledge = resolve;
   });
-  platform.invoke.mockImplementation(async (command: string) => {
-    if (command === 'enable_editor_close_guard') return held;
-    if (command === 'editor_close_state') return idle();
-    if (command === 'set_documents_dirty') return;
-    if (command === 'desktop_context_read') return missingContext();
-    throw Error(`Unexpected native command: ${command}`);
-  });
+  platform.invoke.mockImplementation(
+    async (command: string, args?: { restore?: boolean }) => {
+      if (command === 'enable_editor_close_guard') return held;
+      if (command === 'editor_close_state') return idle();
+      if (command === 'set_documents_dirty') return;
+      if (command === 'desktop_context_read') return missingContext();
+      if (command === 'choose_vault' && args?.restore === true) return null;
+      throw Error(`Unexpected native command: ${command}`);
+    },
+  );
   await boot();
   await waitFor(() =>
     expect(commands()).toEqual(['enable_editor_close_guard']),
@@ -170,9 +173,15 @@ it('selects native before /engine, suspends before acknowledgement and boots the
         'editor_close_state',
         'set_documents_dirty',
         'desktop_context_read',
+        'choose_vault',
       ].includes(command),
     ),
   ).toBe(true);
+  expect(
+    platform.invoke.mock.calls.filter(
+      ([command]) => command === 'choose_vault',
+    ),
+  ).toEqual([['choose_vault', { restore: true }]]);
   expect(platform.offline).not.toHaveBeenCalled();
 });
 

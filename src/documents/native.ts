@@ -38,6 +38,7 @@ export interface NativeVaultInfo {
   vaultId: string;
   /** Display label only; the root may have moved since OS authorization. */
   displayPath: string;
+  restorePath?: string;
 }
 export interface NativeVaultInventory {
   vaultId: string;
@@ -113,6 +114,8 @@ export const nativeDocuments = {
   createVaultDirectory: (input: NativeDirectoryInput) =>
     invoke<NativeDirectoryOutcome>('create_vault_directory', { input }),
   chooseVault: () => invoke<NativeVaultInfo | null>('choose_vault'),
+  restoreLastVault: () =>
+    invoke<NativeVaultInfo | null>('choose_vault', { restore: true }),
   vaultInventory: (input: NativeVaultInventoryInput) =>
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),
   openVaultSources: (vaultId: string, paths: string[]) =>

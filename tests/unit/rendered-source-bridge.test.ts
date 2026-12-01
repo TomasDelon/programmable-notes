@@ -66,6 +66,106 @@ function replace(
 
 describe('rendered Markdown source bridge', () => {
   it.each([
+    'First\n\nSecond\n\nt\n',
+    'First\nSecond\nt\n',
+    'First  \nSecond  \nt\n',
+    '\uFEFFFirst\r\n\r\nSecond\r\n\r\nt\r\n',
+  ])(
+    'supports one-character deletions in previously saved plain text %j',
+    (source) => {
+      const projection = parseRenderedSource(source);
+      const failures: string[] = [];
+      projection.doc.descendants((node, pos) => {
+        if (!node.isText) return;
+        for (let i = 0; i < node.text!.length; i++) {
+          const state = EditorState.create({ doc: projection.doc });
+          try {
+            apply(projection, state.tr.delete(pos + i, pos + i + 1));
+          } catch (error) {
+            failures.push(JSON.stringify([node.text, i, String(error)]));
+          }
+        }
+      });
+      expect(failures).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['\n', 1, 6, 'leading'],
+    ['\r\n', 1, 6, 'leading'],
+    ['\n', 7, 11, 'middle'],
+    ['\r\n', 7, 11, 'middle'],
+  ] as const)(
+    'preserves an emptied saved soft line with %j at %i–%i (%s)',
+    (eol, from, to, location) => {
+      const suffix = eol + 'Unrelated &amp; prose.' + eol;
+      const source = ['Alpha', 'Beta', 'Gamma', ''].join(eol) + suffix;
+      const projection = parseRenderedSource(source);
+      const state = EditorState.create({ doc: projection.doc });
+      const edited = apply(projection, state.tr.delete(from, to));
+      const firstBlock =
+        location === 'leading'
+          ? ['&#10;Beta', 'Gamma', ''].join(eol)
+          : ['Alpha', '&#10;Gamma', ''].join(eol);
+      expect(edited.mapping.source).toBe(firstBlock + suffix);
+
+      const next = EditorState.create({ doc: edited.doc });
+      const continued = apply(edited, next.tr.insertText('New', from));
+      expect(continued.mapping.source).toBe(
+        firstBlock.replace('&#10;', 'New&#10;') + suffix,
+      );
+    },
+  );
+
+  it('keeps the last soft line editable after deleting its only character', () => {
+    const source = '\uFEFFFirst\r\nSecond\r\nt\r\n';
+    const projection = parseRenderedSource(source);
+    const from = findText(projection.doc, 'Second\nt') + 'Second\n'.length;
+    const state = EditorState.create({ doc: projection.doc });
+    const emptied = apply(projection, state.tr.delete(from, from + 1));
+    expect(emptied.mapping.source).toBe('\uFEFFFirst\r\nSecond&#10;\r\n');
+    const next = EditorState.create({ doc: emptied.doc });
+    const resumed = apply(emptied, next.tr.insertText('new', from));
+    expect(resumed.mapping.source).toBe('\uFEFFFirst\r\nSecond&#10;new\r\n');
+  });
+
+  it.each(['', '> ', '- '])(
+    'retains a leading space exposed by deletion after the %j prefix',
+    (prefix) => {
+      const source = '\uFEFF# Writing\r\n\r\n' + prefix + 'two words\r\n';
+      const projection = parseRenderedSource(source);
+      const from = findText(projection.doc, 'two words');
+      const state = EditorState.create({ doc: projection.doc });
+      const edited = apply(projection, state.tr.delete(from, from + 3));
+      expect(edited.mapping.source).toBe(
+        source.replace('two words', '&#32;words'),
+      );
+    },
+  );
+
+  it.each(['**', '*', '__', '_', '~~'])(
+    'retains formatting when deletion exposes a leading space inside %s',
+    (delimiter) => {
+      const source =
+        '\uFEFF# Writing\r\n\r\nLead ' +
+        delimiter +
+        'two words' +
+        delimiter +
+        ' end.\r\n\r\nUnrelated &amp; text.\n';
+      const projection = parseRenderedSource(source);
+      const from = findText(projection.doc, 'two words');
+      const state = EditorState.create({ doc: projection.doc });
+      const edited = apply(projection, state.tr.delete(from, from + 3));
+      expect(edited.mapping.source).toBe(
+        source.replace('two words', '&#32;words'),
+      );
+      expect(replace(edited, 'words', 'wording').mapping.source).toBe(
+        source.replace('two words', '&#32;wording'),
+      );
+    },
+  );
+
+  it.each([
     'and tea',
     '&amp; tea',
     '&#38; and &#x26;',

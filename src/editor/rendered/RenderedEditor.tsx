@@ -3,6 +3,7 @@ import { previewSourcePolicy } from '../../plugins/core/react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNotifications } from '../../ui/useNotifications';
 import { Modal } from '../../ui/Modal';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   Slice,
@@ -86,6 +87,7 @@ export interface RenderedCommands {
   /** Owning SourceEditor checks both views before detaching either. */
   canDetachIfClean?: () => boolean;
   detachIfClean?: () => boolean;
+  keepRecoveryForClose?: () => Promise<boolean>;
   insertText: (text: string) => boolean;
   focus: () => void;
   format: (action: string) => void;
@@ -210,8 +212,8 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
   }, [hasPendingDraft]);
   useLayoutEffect(() => () => latest.current.onPendingChange?.(false), []);
 
-  async function releaseRecovery(discard: boolean) {
-    if (recoveryAction.current) return;
+  async function releaseRecovery(discard: boolean, forClose = false) {
+    if (recoveryAction.current) return false;
     const generation = recoveryGeneration.current;
     recoveryAction.current = true;
     setRecoveryBusy(true);
@@ -219,14 +221,22 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
       const action = discard
         ? latest.current.onDiscardAttempt
         : latest.current.onKeepAttempt;
+      if (forClose && !action) return false;
       if (action) await action();
-      if (recoveryGeneration.current !== generation) return;
+      if (recoveryGeneration.current !== generation) return false;
       recoveryGeneration.current++;
       retainedDraft.current = null;
-      setUnappliedText(null);
-      setError('');
-      setRecoveryOpen(false);
-      setRecoveryCopy('memory');
+      const clear = () => {
+        setUnappliedText(null);
+        setError('');
+        setRecoveryOpen(false);
+        setRecoveryCopy('memory');
+      };
+      // Let the owning SourceEditor acknowledge its pending-state change
+      // before the close request checks and detaches both surfaces.
+      if (forClose) flushSync(clear);
+      else clear();
+      return true;
     } catch (reason) {
       if (recoveryGeneration.current === generation) {
         if (!discard) setRecoveryCopy('failed');
@@ -236,6 +246,7 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
             : 'The recovery copy could not be verified.',
         );
       }
+      return false;
     } finally {
       recoveryAction.current = false;
       setRecoveryBusy(false);
@@ -2375,6 +2386,11 @@ export function RenderedEditor({ commandsRef, ...props }: Props) {
     };
     commandsRef.current = {
       canDetachIfClean,
+      keepRecoveryForClose: async () => {
+        if (disposed || !projectionIsCurrent()) return false;
+        if (retainedDraft.current === null) return true;
+        return releaseRecovery(false, true);
+      },
       detachIfClean: () => {
         if (disposed) return true;
         if (!canDetachIfClean()) return false;

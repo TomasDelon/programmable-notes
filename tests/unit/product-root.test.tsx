@@ -68,6 +68,7 @@ function fixture(
     createVaultDirectory?: NativeWorkspacePorts['createVaultDirectory'];
     conflictCopy?: NativeWorkspacePorts['conflictCopy'];
     conflictCopyRecovery?: NativeWorkspacePorts['conflictCopyRecovery'];
+    closeGuard?: NativeProductServices['closeGuard'];
     openVaultSources?: NativeWorkspacePorts['openVaultSources'];
     readVaultSources?: NativeWorkspacePorts['readVaultSources'];
     vaultInventory?: InventoryFixtureReader;
@@ -147,6 +148,7 @@ function fixture(
   );
   const application = createNativeProduct(workspace, {
     exportSource: options.exportSource,
+    closeGuard: options.closeGuard,
     recovery: options.recovery,
     setCloseState: async () => {},
     preserveAttempt:
@@ -174,6 +176,34 @@ async function chooseAndOpen(path = 'note.md') {
   await waitFor(() => expect(source).toHaveFocus());
   return source;
 }
+it('uses the workspace sections for native recent notes and collapsible documents', async () => {
+  fixture();
+  await chooseAndOpen();
+  openNavigation();
+  const navigation = screen.getByRole('complementary', {
+    name: 'Document navigation',
+  });
+  const sidebar = within(navigation);
+  const recent = sidebar.getByRole('region', { name: 'Recent documents' });
+  expect(
+    within(recent).getByRole('button', { name: 'Open recent note.md' }),
+  ).toBeVisible();
+  fireEvent.click(
+    within(recent).getByRole('button', {
+      name: 'Remove note.md from recent documents',
+    }),
+  );
+  expect(
+    within(recent).queryByRole('button', { name: 'Open recent note.md' }),
+  ).toBeNull();
+  const documents = sidebar.getByRole('button', { name: 'Toggle Documents' });
+  fireEvent.click(documents);
+  expect(documents).toHaveAttribute('aria-expanded', 'false');
+  expect(sidebar.queryByRole('button', { name: 'Open other.mdx' })).toBeNull();
+  fireEvent.click(documents);
+  expect(sidebar.getByRole('button', { name: 'Open other.mdx' })).toBeVisible();
+});
+
 it('exports through note details with the exact accepted source and keeps the editor open', async () => {
   let resolve!: (outcome: string) => void;
   const exportSource = vi.fn(
@@ -1130,6 +1160,76 @@ it('waits for a durable recovery receipt before claiming a refused Preview attem
   );
   expect(mounted.application.documents.state(id).unapplied).toBe(true);
 });
+
+it.each([true, false])(
+  'settles a retained Preview edit before OS close when recovery is durable: %s',
+  async (durable) => {
+    type Guard = NonNullable<NativeProductServices['closeGuard']>;
+    let notify!: Parameters<Guard['observe']>[0];
+    const resolve = vi.fn<Guard['resolve']>(async (request, action) => ({
+      status: action === 'commit' ? 'committing' : 'cancelled',
+      request,
+      reason: null,
+      state:
+        action === 'commit'
+          ? { phase: 'committing', request }
+          : { phase: 'idle', request: null },
+    }));
+    const source = '# Before\n\n{/* hidden */}\n\nAfter.\n';
+    let settleRecovery!: (receipt: { durable: boolean }) => void;
+    const preserveAttempt = vi
+      .fn<NativeProductServices['preserveAttempt']>()
+      .mockResolvedValueOnce({ durable })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settleRecovery = resolve;
+          }),
+      );
+    const mounted = fixture({
+      files: { 'retained.mdx': source },
+      preserveAttempt,
+      closeGuard: {
+        resolve,
+        observe(listener) {
+          notify = listener;
+          return () => {};
+        },
+      },
+    });
+    await chooseAndOpen('retained.mdx');
+    await mode('Preview');
+    const editor = screen.getByRole('textbox', { name: 'Editable document' });
+    fireEvent.keyDown(editor, { key: 'a', ctrlKey: true, code: 'KeyA' });
+    fireEvent(
+      editor,
+      new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: 'Unapplied replacement.',
+      }),
+    );
+    await screen.findByRole('button', { name: 'Review draft' });
+    const id = mounted.application.snapshot().selectedSessionId!;
+    act(() => notify({ phase: 'requested', request: 'request-1' }));
+    await waitFor(() => expect(preserveAttempt).toHaveBeenCalledTimes(2));
+    expect(resolve).not.toHaveBeenCalled();
+    await act(async () => settleRecovery({ durable }));
+    await waitFor(() =>
+      expect(resolve).toHaveBeenCalledWith(
+        'request-1',
+        durable ? 'commit' : 'cancel',
+      ),
+    );
+    expect(mounted.application.session(id).witness.source).toBe(source);
+    expect(mounted.save).not.toHaveBeenCalled();
+    if (!durable)
+      expect(
+        screen.getByRole('button', { name: 'Review draft' }),
+      ).toBeVisible();
+  },
+);
 
 const retainedVersion = {
   file: 'retained-version',

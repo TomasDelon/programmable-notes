@@ -218,7 +218,9 @@ export interface ProductApplication {
   >;
   session(sessionId: string): SourceSession;
   loadedDocument(sessionId: string): LoadedProductDocument;
-  chooseVault(): Promise<void | { restorePath(): string | null }>;
+  chooseVault(
+    restore?: boolean,
+  ): Promise<void | { restorePath(): string | null }>;
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
   open(logicalPath: string, stillCurrent?: () => boolean): Promise<void>;

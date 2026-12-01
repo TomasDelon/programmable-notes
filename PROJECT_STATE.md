@@ -8,6 +8,30 @@ machine after the desktop reported the test service's OOM.
 
 ## Current work
 
+The Linux candidate restores the same explicitly selected vault and last note
+after a normal restart. A replacement directory at the original path was
+refused. Preview now accepts deletion of previously saved text on the first,
+middle and final soft lines and continues saving. The final-character journey
+preserved exact Undo and Redo.
+The sidebar uses the web tabs, search and section styles with current-session
+recents, collapsible Documents and Connections. The Linux journey passed all
+three paths on the installed user-local executable. Full web feature parity and
+Linux production acceptance remain open. See the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
+and [Linux package evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
+
+An OS close request now keeps an exact Preview recovery draft before clean
+editor detachment. A failed recovery retains the pending text and prevents the
+close permit. Linux Alt+F4 with a draft pending closed normally, preserving the
+exact BOM and CRLF in Recovery and leaving the original note unchanged. The
+correction passed 234 focused tests, lint, types and package inspection.
+
+Preview deletion now preserves a newly exposed leading space at prose and
+emphasis boundaries. The previous installed build reproduced the recovery
+notice when deleting the first word of bold and italic text. The corrected
+package passed actual Linux Backspace, continued typing and exact autosave in
+bold, italic, ordinary prose, a quote and a list. Focused tests, lint, types and
+package inspection passed. This correction was tested and installed locally.
+
 The Linux details panel and command palette can export the accepted note as a
 new Markdown or MDX file. The native picker chooses the destination folder;
 existing files are preserved. The exact extracted Debian package passed
@@ -103,10 +127,13 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `0ea12315…` and its
+The desktop entry points to the verified user-local ELF `c3baa3f7…` and its
 notices. The exact Debian image and previous launcher are retained privately.
-The same executable passed source export, math, conflict copy/adoption/recovery
-and the Settings disabled-channel check in separate disposable vaults. The
+An existing window must close before the desktop entry can start the new ELF.
+The earlier `0ea12315…` window's pending edit was kept through the existing
+durable recovery action before its normal close. That earlier
+executable passed source export, math, conflict copy/adoption/recovery and the
+Settings disabled-channel check in separate disposable vaults. The
 normal system package upgrade and system AppArmor path acceptance remain
 pending. The earlier ELF `9400c607…` delivered math and recovery in `298941e`
 with both required checks passing. See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).

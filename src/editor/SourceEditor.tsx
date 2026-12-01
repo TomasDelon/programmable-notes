@@ -73,6 +73,7 @@ export type EditorCommands = {
   canAdoptExternal?: () => boolean;
   /** Native close prerequisite; absence or false means close must remain blocked. */
   detachIfClean?: () => boolean;
+  keepPreviewRecoveryForClose?: () => Promise<boolean>;
   undo: () => void;
   redo: () => void;
   revealSource: (
@@ -781,6 +782,8 @@ export function SourceEditor({
       !hasPendingDom();
     if (commandsRef)
       commandsRef.current = {
+        keepPreviewRecoveryForClose: async () =>
+          (await renderedCommands.current?.keepRecoveryForClose?.()) ?? true,
         canAdoptExternal: () =>
           ownReady() &&
           (!renderedMounted.current ||

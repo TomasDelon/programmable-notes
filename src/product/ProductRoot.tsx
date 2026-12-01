@@ -27,16 +27,22 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type ReactNode,
   type SetStateAction,
 } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Download,
   FilePlus2,
   FileText,
   FolderOpen,
   FolderPlus,
+  Network,
+  Search,
   Settings2,
+  X,
 } from 'lucide-react';
 import type { ProductApplication } from './productApplication';
 import { useProductApplication } from './useProductApplication';
@@ -102,6 +108,50 @@ function updateExcludesInput(phase: string | undefined) {
   );
 }
 
+function SidebarSection({
+  title,
+  collapsed,
+  toggle,
+  actions,
+}: {
+  title: string;
+  collapsed: boolean;
+  toggle(): void;
+  actions?: ReactNode;
+}) {
+  return (
+    <div
+      className="pn-section-rule pn-documents-rule"
+      role="group"
+      aria-label={title + ' section'}
+    >
+      <span className="pn-section-leader" aria-hidden="true" />
+      <button
+        type="button"
+        className="pn-section-title-button"
+        aria-label={'Toggle ' + title}
+        aria-expanded={!collapsed}
+        onClick={toggle}
+      >
+        <span className="pn-section-icon-slot" aria-hidden="true">
+          {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        </span>
+        <span>{title}</span>
+      </button>
+      <span className="pn-section-tail" aria-hidden="true" />
+      {actions && (
+        <div
+          className="pn-section-actions native-sidebar-actions"
+          role="group"
+          aria-label="Document actions"
+        >
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Product interaction owns no canonical source, native grants or storage fallback. */
 export function ProductRoot({
   application,
@@ -127,6 +177,29 @@ export function ProductRoot({
     readRecovery,
   );
   const metadata = id ? application.loadedDocument(id) : null;
+  const recentPath = metadata?.logicalPath;
+  const recentScope = snapshot.vaultScope;
+  const [recents, setRecents] = useState<{
+    scope: typeof recentScope;
+    last: typeof recentPath;
+    paths: string[];
+  }>({ scope: recentScope, last: undefined, paths: [] });
+  const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  const [documentsCollapsed, setDocumentsCollapsed] = useState(false);
+  if (recents.scope !== recentScope || recents.last !== recentPath) {
+    const paths = recents.scope === recentScope ? recents.paths : [];
+    setRecents({
+      scope: recentScope,
+      last: recentPath,
+      paths:
+        recentScope && recentPath
+          ? [recentPath, ...paths.filter((path) => path !== recentPath)].slice(
+              0,
+              8,
+            )
+          : paths,
+    });
+  }
   const moveReady =
     document?.phase === 'open' &&
     document.autosave.status === 'saved' &&
@@ -465,9 +538,12 @@ export function ProductRoot({
     // Admit after React's synchronous effect replay/cleanup has settled. This is
     // lifecycle sequencing, not a substitute for the editor's own clean barrier.
     void Promise.resolve()
-      .then(() =>
-        application.prepareClose(() => {
-          if (!stillOwnsEditor()) return false;
+      .then(async () => {
+        const recoveryReady =
+          stillOwnsEditor() &&
+          ((await commands.current?.keepPreviewRecoveryForClose?.()) ?? true);
+        return application.prepareClose(() => {
+          if (!recoveryReady || !stillOwnsEditor()) return false;
           if (selected === null) return commands.current === null;
           const installedOwner = updateDetached.current;
           if (
@@ -486,8 +562,8 @@ export function ProductRoot({
           if (!detach || !detach()) return false;
           detached = true;
           return true;
-        }),
-      )
+        });
+      })
       .then((outcome) => {
         // The model alone decides cancellation/durability. Only a proved return to
         // editing may remount exact owning sessions after actual clean detachment.
@@ -706,6 +782,15 @@ export function ProductRoot({
     return merged;
   }, [snapshot.entries, snapshot.loadedDocuments]);
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
+  const recentEntries =
+    recents.scope === recentScope
+      ? recents.paths.flatMap((path) => {
+          const entry = entries.find(
+            (item) => item.kind === 'file' && item.logicalPath === path,
+          );
+          return entry ? [entry] : [];
+        })
+      : [];
   const supportsContent =
     !!application.scanContent &&
     !!application.currentContentHit &&
@@ -1137,210 +1222,351 @@ export function ProductRoot({
               ? 'Connections'
               : 'Documents'}
           </h2>
-          {supportsContent && snapshot.vaultLabel && (
-            <button
-              className="web-button"
-              type="button"
-              onClick={() => {
-                contentIntent.current++;
-                setSidebarView(
-                  sidebarView === 'documents' ? 'connections' : 'documents',
-                );
-              }}
-            >
-              {sidebarView === 'documents'
-                ? 'Show connections'
-                : 'Show documents'}
-            </button>
-          )}
         </header>
-        {sidebarView === 'connections' && supportsContent ? (
-          selectedIsNote ? (
-            <>
-              <VaultConnections
-                outgoing={wikilinks}
-                outgoingLimited={
-                  linkAnalysis.limited || !!snapshot.inventoryStale
-                }
-                content={content}
-                onIncoming={openContentHit}
-                onOutgoing={(link) => {
-                  if (
-                    link.status === 'resolved' &&
-                    link.targetId &&
-                    application.snapshot().selectedSessionId === id &&
-                    !application.snapshot().inventoryStale &&
-                    id &&
-                    document &&
-                    application.session(id).isCurrent(document.witness)
-                  )
-                    openEntry(
-                      application
-                        .snapshot()
-                        .loadedDocuments.find(
-                          (item) => item.logicalPath === link.targetId,
-                        )?.sessionId ?? link.targetId,
-                    );
-                }}
-              />
-              {coverage}
-            </>
-          ) : (
-            <p>Select a Markdown or MDX note to see its connections.</p>
-          )
-        ) : (
-          <>
-            <div className="left-panel-search">
-              <input
-                aria-label="Search documents"
-                placeholder="Search documents"
-                value={query}
-                onChange={(event) => {
-                  contentIntent.current++;
-                  setQuery(event.target.value);
-                }}
-              />
-            </div>
-            <div className="web-inline-actions">
+        {supportsContent && snapshot.vaultLabel && (
+          <nav className="left-panel-tabs" aria-label="Workspace sections">
+            {(['documents', 'connections'] as const).map((section) => (
               <button
+                key={section}
                 type="button"
-                className="web-button"
-                disabled={
-                  !!snapshot.operation ||
-                  !!snapshot.loadedDocuments.length ||
-                  snapshot.closing
+                className={sidebarView === section ? 'current' : ''}
+                aria-current={sidebarView === section ? 'page' : undefined}
+                aria-label={
+                  section === 'documents'
+                    ? 'Show documents'
+                    : 'Show connections'
                 }
-                onClick={() => action('choose')}
-              >
-                <FolderOpen size={15} /> Choose local vault
-              </button>
-              {snapshot.vaultLabel && (
-                <button
-                  type="button"
-                  className="web-button"
-                  disabled={!!snapshot.operation || snapshot.closing}
-                  onClick={() => action('new')}
-                >
-                  <FilePlus2 size={15} /> New document
-                </button>
-              )}
-              {snapshot.vaultLabel && application.createDirectory && (
-                <button
-                  type="button"
-                  className="web-button"
-                  disabled={
-                    !!snapshot.operation ||
-                    snapshot.closing ||
-                    !!snapshot.unresolvedCleanup
-                  }
-                  onClick={() => action('new-folder')}
-                >
-                  <FolderPlus size={15} /> New folder
-                </button>
-              )}
-            </div>
-            {snapshot.pendingCopies && (
-              <PendingConflictCopies
-                key={snapshot.pendingCopies.generation}
-                inventory={snapshot.pendingCopies}
-                application={application}
-                closing={snapshot.closing}
-              />
-            )}
-            {snapshot.pendingMoves && (
-              <PendingFileMoves
-                key={snapshot.pendingMoves.generation}
-                application={application}
-                inventory={snapshot.pendingMoves}
-                closing={
-                  snapshot.closing ||
-                  snapshot.closeUncertain ||
-                  updateExcludesInput(snapshot.updates?.phase)
-                }
-              />
-            )}
-            {snapshot.recovery && (
-              <button
-                type="button"
-                className="web-button"
-                disabled={!!snapshot.operation || snapshot.closing}
+                title={section === 'documents' ? 'Documents' : 'Connections'}
                 onClick={() => {
-                  if (canLeave()) setRecoveryOpen(true);
+                  contentIntent.current++;
+                  setSidebarView(section);
+                  setQuery('');
                 }}
               >
-                Recover a copy
+                {section === 'documents' ? (
+                  <BookOpen size={17} />
+                ) : (
+                  <Network size={17} />
+                )}
               </button>
-            )}
-            {snapshot.vaultLabel && (
-              <p className="web-detail-path">{snapshot.vaultLabel}</p>
-            )}
-            {snapshot.inventoryStale && (
-              <p
-                className="web-detail-path"
-                role="status"
-                aria-label="Navigation freshness"
+            ))}
+          </nav>
+        )}
+        {sidebarView === 'documents' && (
+          <label className="left-panel-search">
+            <Search size={15} strokeWidth={1.7} aria-hidden="true" />
+            <input
+              aria-label="Search documents"
+              placeholder="Search notes and content…"
+              value={query}
+              disabled={!snapshot.vaultLabel}
+              onChange={(event) => {
+                contentIntent.current++;
+                setQuery(event.target.value);
+              }}
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear sidebar search"
+                onClick={() => {
+                  contentIntent.current++;
+                  setQuery('');
+                }}
               >
-                Files may be out of date. Refresh to retry.
-              </p>
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd>Ctrl K</kbd>
             )}
-            {supportsContent && contentQuery ? (
+          </label>
+        )}
+        <div className="left-panel-scroll">
+          {sidebarView === 'connections' && supportsContent ? (
+            selectedIsNote ? (
               <>
-                <nav
-                  className="left-folder-list"
-                  aria-label="Content search results"
-                >
-                  {pathMatches.map((entry) => (
-                    <DocumentNavigationRow
-                      key={entry.logicalPath}
-                      title={entry.logicalPath}
-                      pathLabel={entry.logicalPath}
-                      selected={entry.loadedSessionId === id && id !== null}
-                      icon={FileText}
-                      onOpen={() => {
-                        const stillCurrent = contentClickGuard();
-                        run(() =>
-                          interaction.openDocument(
-                            entry.loadedSessionId ?? entry.logicalPath,
-                            undefined,
-                            stillCurrent,
-                          ),
-                        );
-                      }}
-                    />
-                  ))}
-                  {content?.search.map((hit) => (
-                    <DocumentNavigationRow
-                      key={hit.path}
-                      title={hit.path}
-                      pathLabel={hit.path}
-                      selected={metadata?.logicalPath === hit.path}
-                      icon={FileText}
-                      onOpen={() => openContentHit(hit)}
-                    />
-                  ))}
-                </nav>
-                {content?.phase === 'done' &&
-                  !content.unavailable &&
-                  !content.limited &&
-                  !content.truncated &&
-                  !content.search.length &&
-                  !pathMatches.length && <p>No matching files in this scan.</p>}
+                <VaultConnections
+                  outgoing={wikilinks}
+                  outgoingLimited={
+                    linkAnalysis.limited || !!snapshot.inventoryStale
+                  }
+                  content={content}
+                  onIncoming={openContentHit}
+                  onOutgoing={(link) => {
+                    if (
+                      link.status === 'resolved' &&
+                      link.targetId &&
+                      application.snapshot().selectedSessionId === id &&
+                      !application.snapshot().inventoryStale &&
+                      id &&
+                      document &&
+                      application.session(id).isCurrent(document.witness)
+                    )
+                      openEntry(
+                        application
+                          .snapshot()
+                          .loadedDocuments.find(
+                            (item) => item.logicalPath === link.targetId,
+                          )?.sessionId ?? link.targetId,
+                      );
+                  }}
+                />
                 {coverage}
               </>
             ) : (
-              <VaultDocumentTree
-                entries={entries}
-                selectedSessionId={id}
-                query={query}
-                onOpen={openEntry}
-                vaultScope={snapshot.vaultScope ?? null}
-              />
-            )}
-            {!snapshot.vaultLabel && (
-              <p>Choose a local folder to open your notes.</p>
-            )}
-          </>
-        )}
+              <p>Select a Markdown or MDX note to see its connections.</p>
+            )
+          ) : (
+            <>
+              {!snapshot.vaultLabel && (
+                <div className="native-sidebar-empty">
+                  <p className="left-panel-empty">
+                    Choose a local folder to open your notes.
+                  </p>
+                  <button
+                    type="button"
+                    className="web-button"
+                    disabled={!!snapshot.operation || snapshot.closing}
+                    onClick={() => action('choose')}
+                  >
+                    <FolderOpen size={15} /> Choose local vault
+                  </button>
+                </div>
+              )}
+              {snapshot.pendingCopies && (
+                <PendingConflictCopies
+                  key={'copy:' + snapshot.pendingCopies.generation}
+                  inventory={snapshot.pendingCopies}
+                  application={application}
+                  closing={snapshot.closing}
+                />
+              )}
+              {snapshot.pendingMoves && (
+                <PendingFileMoves
+                  key={'move:' + snapshot.pendingMoves.generation}
+                  application={application}
+                  inventory={snapshot.pendingMoves}
+                  closing={
+                    snapshot.closing ||
+                    snapshot.closeUncertain ||
+                    updateExcludesInput(snapshot.updates?.phase)
+                  }
+                />
+              )}
+              {snapshot.inventoryStale && (
+                <p
+                  className="web-detail-path"
+                  role="status"
+                  aria-label="Navigation freshness"
+                >
+                  Files may be out of date. Refresh to retry.
+                </p>
+              )}
+              {supportsContent && contentQuery ? (
+                <>
+                  <nav
+                    className="left-folder-list"
+                    aria-label="Content search results"
+                  >
+                    {pathMatches.map((entry) => (
+                      <DocumentNavigationRow
+                        key={entry.logicalPath}
+                        title={entry.logicalPath}
+                        pathLabel={entry.logicalPath}
+                        selected={entry.loadedSessionId === id && id !== null}
+                        icon={FileText}
+                        onOpen={() => {
+                          const stillCurrent = contentClickGuard();
+                          run(() =>
+                            interaction.openDocument(
+                              entry.loadedSessionId ?? entry.logicalPath,
+                              undefined,
+                              stillCurrent,
+                            ),
+                          );
+                        }}
+                      />
+                    ))}
+                    {content?.search.map((hit) => (
+                      <DocumentNavigationRow
+                        key={hit.path}
+                        title={hit.path}
+                        pathLabel={hit.path}
+                        selected={metadata?.logicalPath === hit.path}
+                        icon={FileText}
+                        onOpen={() => openContentHit(hit)}
+                      />
+                    ))}
+                  </nav>
+                  {content?.phase === 'done' &&
+                    !content.unavailable &&
+                    !content.limited &&
+                    !content.truncated &&
+                    !content.search.length &&
+                    !pathMatches.length && (
+                      <p>No matching files in this scan.</p>
+                    )}
+                  {coverage}
+                </>
+              ) : (
+                snapshot.vaultLabel && (
+                  <>
+                    {!query.trim() && (
+                      <section
+                        className="recent-section"
+                        aria-label="Recent documents"
+                      >
+                        <SidebarSection
+                          title="Recents"
+                          collapsed={recentsCollapsed}
+                          toggle={() => setRecentsCollapsed((value) => !value)}
+                        />
+                        {!recentsCollapsed && (
+                          <div className="recent-list">
+                            {recentEntries.map((entry) => {
+                              const path = entry.logicalPath;
+                              const name = path.split('/').at(-1)!;
+                              const selected = metadata?.logicalPath === path;
+                              return (
+                                <div
+                                  key={path}
+                                  className={
+                                    'recent-row ' +
+                                    (selected ? 'is-current' : '')
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    className="recent-open"
+                                    title={path}
+                                    aria-label={'Open recent ' + name}
+                                    aria-current={selected ? 'page' : undefined}
+                                    onClick={() =>
+                                      openEntry(entry.loadedSessionId ?? path)
+                                    }
+                                  >
+                                    <FileText size={14} strokeWidth={1.65} />
+                                    <span>{name}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="recent-remove"
+                                    aria-label={
+                                      'Remove ' +
+                                      name +
+                                      ' from recent documents'
+                                    }
+                                    onClick={() =>
+                                      setRecents((previous) => ({
+                                        ...previous,
+                                        paths: previous.paths.filter(
+                                          (item) => item !== path,
+                                        ),
+                                      }))
+                                    }
+                                  >
+                                    <X size={14} strokeWidth={1.75} />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                            {!recentEntries.length && (
+                              <p className="recent-empty">
+                                No recent documents
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    )}
+                    <SidebarSection
+                      title="Documents"
+                      collapsed={documentsCollapsed}
+                      toggle={() => setDocumentsCollapsed((value) => !value)}
+                      actions={
+                        <>
+                          <button
+                            type="button"
+                            className="pn-section-action"
+                            title="New document"
+                            aria-label="New document"
+                            disabled={!!snapshot.operation || snapshot.closing}
+                            onClick={() => action('new')}
+                          >
+                            <FilePlus2 size={15} strokeWidth={1.7} />
+                          </button>
+                          {application.createDirectory && (
+                            <button
+                              type="button"
+                              className="pn-section-action"
+                              title="New folder"
+                              aria-label="New folder"
+                              disabled={
+                                !!snapshot.operation ||
+                                snapshot.closing ||
+                                !!snapshot.unresolvedCleanup
+                              }
+                              onClick={() => action('new-folder')}
+                            >
+                              <FolderPlus size={15} strokeWidth={1.7} />
+                            </button>
+                          )}
+                        </>
+                      }
+                    />
+                    <div hidden={documentsCollapsed}>
+                      <VaultDocumentTree
+                        entries={entries}
+                        selectedSessionId={id}
+                        query={query}
+                        onOpen={openEntry}
+                        vaultScope={snapshot.vaultScope ?? null}
+                      />
+                    </div>
+                  </>
+                )
+              )}
+            </>
+          )}
+        </div>
+        <footer className="left-panel-footer">
+          {snapshot.vaultLabel && (
+            <button
+              type="button"
+              className="left-panel-footer-row"
+              title={snapshot.vaultLabel}
+              disabled={
+                !!snapshot.operation ||
+                !!snapshot.loadedDocuments.length ||
+                snapshot.closing
+              }
+              onClick={() => action('choose')}
+            >
+              <FolderOpen size={17} strokeWidth={1.7} />
+              <span>Choose local vault</span>
+            </button>
+          )}
+          {snapshot.recovery && (
+            <button
+              type="button"
+              className="left-panel-footer-row"
+              disabled={!!snapshot.operation || snapshot.closing}
+              onClick={() => {
+                if (canLeave()) setRecoveryOpen(true);
+              }}
+            >
+              <span>Recover a copy</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="left-panel-footer-row left-panel-settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={17} strokeWidth={1.7} />
+            <span>Settings</span>
+          </button>
+        </footer>
       </aside>
       <main
         className="main-panel"
@@ -1518,7 +1744,8 @@ export function ProductRoot({
                                 'The exact retained source is unavailable.',
                               );
                             await application.resolveAttempt(id, batch, 'keep');
-                            retainedAttempts.current.delete(id);
+                            if (retainedAttempts.current.get(id) === batch)
+                              retainedAttempts.current.delete(id);
                           },
                           onDiscardAttempt: async () => {
                             const batch = retainedAttempts.current.get(id);
@@ -1531,7 +1758,8 @@ export function ProductRoot({
                               batch,
                               'discard',
                             );
-                            retainedAttempts.current.delete(id);
+                            if (retainedAttempts.current.get(id) === batch)
+                              retainedAttempts.current.delete(id);
                           },
                           rendered: selectedIsNote
                             ? {
