@@ -29,6 +29,10 @@ mod preview_permissions;
 mod renderer_failure;
 mod updates;
 #[cfg(target_os = "linux")]
+use documents::attachments::{
+    attachment_bytes, choose_attachments, export_attachment, finish_attachments,
+};
+#[cfg(target_os = "linux")]
 use documents::content::read_vault_sources;
 #[cfg(target_os = "linux")]
 use documents::file_moves::move_vault_file;
@@ -187,6 +191,14 @@ fn main() {
             desktop_context_write,
             desktop_recents,
             import_vault_sources,
+            #[cfg(target_os = "linux")]
+            choose_attachments,
+            #[cfg(target_os = "linux")]
+            attachment_bytes,
+            #[cfg(target_os = "linux")]
+            finish_attachments,
+            #[cfg(target_os = "linux")]
+            export_attachment,
             open_vault_sources,
             create_vault_source,
             create_vault_directory,

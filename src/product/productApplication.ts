@@ -34,6 +34,7 @@ import type {
   VaultBacklinkHit,
 } from '../application/vaultContent';
 import type { SourceWitness } from '../editor/sourceWitness';
+import type { StoredAsset } from '../assets/catalog';
 import type {
   SourceBatch,
   SourceSession,
@@ -235,6 +236,17 @@ export interface ProductApplication {
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
   importSources?(kind?: 'folder'): Promise<VaultImportOutcome>;
+  addAttachments?(expected: SourceWitness): Promise<boolean>;
+  readAttachment?(
+    expected: SourceWitness,
+    id: string,
+    label: string,
+  ): Promise<StoredAsset | null>;
+  exportAttachment?(
+    expected: SourceWitness,
+    id: string,
+    name: string,
+  ): Promise<void>;
   open(
     logicalPath: string,
     stillCurrent?: () => boolean,

@@ -140,7 +140,7 @@ A first harness run confirmed cancellation, refusal and publication, then timed
 out trying to hit the toolbar immediately after opening the imported note.
 The passing run exercised the command palette for that step.
 
-## Focus and current Linux package
+## Focus and source-folder package
 
 The full suite exposed a sidebar reopening race after rapidly opening notes.
 An opening closed navigation both on selection and again when the next editor
@@ -148,7 +148,7 @@ received focus. A deterministic test observed two closes. The focus transfer now
 uses the original open request and closes the sidebar once. A second test
 confirmed that guarded auto-open after import also focuses the editor.
 
-The user-local launcher points to executable SHA-256
+The source-folder package installed for local use had executable SHA-256
 `2d4dfef1d5431e5bebbfce6ae4a85304f6c814b69122452bf692f72082c9c44d`.
 The matching Debian package SHA-256 is
 `0dc340f4d418fff538c7f61fe98088238838f9fb13f29c447eb08fac66a31d67`.
@@ -157,10 +157,56 @@ file import, vault and selected-note reopening, refusal of a replacement vault,
 Preview deletion with continued autosave and exact undo/redo, retained-draft
 close, persistent Recents and French keyboard navigation.
 
-Attachments remain open. The web inspector exposed **Add image or PDF** and
-passed its asset tests. The same note details panel in this installed Linux
-image exposed move or rename, export and close. A disposable Linux session
-confirmed that the attachment action was absent and then closed normally with
-the fixture's original bytes intact.
+## Linux image and PDF attachments
+
+Package SHA-256 `6e18913d7f0dcd82f137ce20e506f16d1011c3404dd5e849b4db4f28402c1347`.
+Executable SHA-256 `e0553a414cb60bc65c1f5fffdc80ac2cffcf4ddba43393a50049d5d62cb16ad0`.
+The user-local launcher points to this executable.
+
+The previous package's Note details had no attachment action. In the new
+package, **Add image or PDF** opened the GTK picker. Cancel and a malformed
+PDF kept the note unchanged and created no attachment store. A PNG and PDF
+produced the exact original bytes in the authorized vault and one undoable
+source change per picker selection. Both changes preserved the note's BOM
+and CRLF. Undo and Redo changed the actual note file. Preview and the details
+panel decoded the PNG, and Download copied the exact PDF through the native
+folder picker. The same note and both attachments returned after restart.
+Adding the original of an unavailable attachment with the same digest and
+label refreshed the gallery immediately.
+
+An independent writer changed a different fixture while an editor save was
+in flight. The attachment action stayed disabled while saving was paused.
+Choosing the reviewed disk version preserved its exact bytes and filesystem
+identity and enabled the attachment action again. A focused test raised the
+same conflict while the picker was open and observed cancellation before any
+asset reads or publication.
+
+The desktop grants these commands only to the editor. The picker opens pinned
+regular files. The editor checks each media container, its content digest and
+image decoding before requesting publication. The vault scope binds the
+selection to a loaded note, and the editor checks that its source remains
+current before inserting references. The vault store verifies scope, size,
+ownership and exact digest, creates files without replacing occupied names,
+and rechecks the published bytes. The viewer receives only validated assets
+referenced by the current note. PDF export uses a separately selected folder.
+Existing standalone source export carries the Markdown references. Complete
+attachment recovery also needs the vault's stored media files.
+
+Native tests covered exact bytes, deduplication, wrong digest at an occupied
+name, private directory symlinks, size limits, cross-vault and retired grants,
+and destination collisions. Unit tests covered the binary IPC and byte-array
+fallback, invalid content, stale editor source and an unclosed Markdown fence.
+The first packaged run demonstrated import, gallery and history, then timed
+out at an ambiguous Preview image selector. The repeated observation located
+the image inside the rendered editor. The final package also passed the
+real-vault reopen, Recents, saved Preview deletion and retained-draft close
+journeys.
+
+The same package passed native caret input for incomplete dollar delimiters,
+red invalid TeX, exact Undo and Redo, and ordinary typing after a formula.
+The first attempt could see the formula but its click was intercepted. The
+passing run waited for the Source-to-Preview focus transfer and a successful
+hit test in the actual rendered paragraph. The user-local launcher started
+and closed the exact executable with automation disabled.
 
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)

@@ -99,6 +99,73 @@ const tick = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
+it('cancels a picker when an external conflict arrives and keeps the accepted note intact', async () => {
+  const token = 'a'.repeat(32);
+  let resolveChooser!: (selection: unknown) => void;
+  const chooseAttachments = vi.fn(
+    () => new Promise<unknown>((resolve) => (resolveChooser = resolve)),
+  );
+  const attachmentBytes = vi.fn(async () => null);
+  const finishAttachments = vi.fn(async () => null);
+  const h = setup({
+    chooseAttachments,
+    attachmentBytes,
+    finishAttachments,
+    exportAttachment: vi.fn(),
+    observe: vi.fn(async (_id: string, revision: string) => ({
+      status: 'unchanged',
+      revision,
+    })),
+    watch: vi.fn(async () => 'f'.repeat(32)),
+    pollWatch: vi.fn(async () => false),
+    unwatch: vi.fn(async () => null),
+  });
+  await h.app.chooseVault();
+  await h.app.open('plain.md');
+  const id = h.app.snapshot().selectedSessionId!;
+  const witness = h.app.session(id).witness;
+  const stop = h.app.observeExternal!(() => true);
+  try {
+    const importing = h.app.addAttachments!(witness);
+    const failure = expect(importing).rejects.toThrow(
+      'Resolve the current save before adding attachments.',
+    );
+    await vi.waitFor(() => expect(chooseAttachments).toHaveBeenCalledOnce());
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    lease.retainExternal(witness, 'disk-0', {
+      source: 'External edit',
+      diskRevision: 'disk-external',
+    });
+    lease.release();
+    resolveChooser({
+      token,
+      files: [
+        {
+          id: 'sha256:' + 'b'.repeat(64),
+          name: 'Report.pdf',
+          mime: 'application/pdf',
+          byteLength: 48,
+        },
+      ],
+    });
+    await failure;
+    expect(attachmentBytes).not.toHaveBeenCalled();
+    expect(finishAttachments).toHaveBeenCalledExactlyOnceWith(
+      { vaultId: 'vault', documentId: 'grant-plain.md' },
+      { action: 'cancel', token },
+    );
+    expect(h.app.session(id).witness).toEqual(witness);
+    expect(h.ports.save).not.toHaveBeenCalled();
+    await expect(h.app.addAttachments!(witness)).rejects.toThrow(
+      'Resolve the current save',
+    );
+    expect(chooseAttachments).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+  }
+});
+
 describe('source export', () => {
   it('sends the exact accepted source once and keeps the selected note untouched', async () => {
     const exportSource = vi.fn(async () => 'exported');

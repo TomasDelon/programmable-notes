@@ -225,7 +225,7 @@ export function assetBlob(asset: StoredAsset): Blob {
 export function attachmentMarkdown(asset: StoredAsset): string {
   // Encode label punctuation so names never introduce Markdown or JSX.
   const label = asset.name.replace(
-    /[\\[\]<>{}]/g,
+    /[\\[\]<>{}*`_~$&!]/g,
     (character) => '\\' + character,
   );
   return (

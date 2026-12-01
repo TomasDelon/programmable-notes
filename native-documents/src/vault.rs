@@ -18,6 +18,8 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+mod attachments;
+pub use attachments::{prepare_attachments, PreparedAttachment, VaultAttachment};
 mod folder_import;
 pub use folder_import::{ImportedFolder, PreparedFolderImport};
 

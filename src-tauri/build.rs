@@ -39,6 +39,14 @@ fn main() {
         "desktop_context_write",
         "desktop_recents",
         "import_vault_sources",
+        #[cfg(target_os = "linux")]
+        "choose_attachments",
+        #[cfg(target_os = "linux")]
+        "attachment_bytes",
+        #[cfg(target_os = "linux")]
+        "finish_attachments",
+        #[cfg(target_os = "linux")]
+        "export_attachment",
         "open_vault_sources",
         "create_vault_source",
         "create_vault_directory",

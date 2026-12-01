@@ -147,8 +147,9 @@ use linux::AuthorizedFile;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 pub use vault::{
-    ImportStatus, ImportedFolder, ImportedSource, InventoryPage, InventorySweep,
-    PreparedFolderImport, PreparedImport, Vault, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES,
+    prepare_attachments, ImportStatus, ImportedFolder, ImportedSource, InventoryPage,
+    InventorySweep, PreparedAttachment, PreparedFolderImport, PreparedImport, Vault,
+    VaultAttachment, INVENTORY_PAGE_WORK, MAX_INVENTORY_PAGES,
 };
 fn random_id() -> Result<String, Error> {
     let mut bytes = [0u8; 16];
@@ -262,6 +263,25 @@ impl Store {
             prepared.push((random_id()?, random_id()?, file, source));
         }
         self.publish(prepared, vault.display_root(), Some(vault))
+    }
+
+    /// Authorization for editor-owned attachment operations on a loaded note.
+    pub fn authorize_vault_note(&self, vault: &Vault, id: &str) -> Result<(), Error> {
+        let grant = self.grants.get(id).ok_or(Error::UnknownGrant)?;
+        let note = Path::new(&grant.logical_path)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("mdx"));
+        if !note
+            || !grant
+                .vault_origin
+                .as_ref()
+                .is_some_and(|origin| std::sync::Arc::ptr_eq(origin, &vault.origin))
+        {
+            return Err(Error::UnknownGrant);
+        }
+        let _permit = relocation::permit_file(&grant.file)?;
+        Ok(())
     }
     fn publish(
         &mut self,

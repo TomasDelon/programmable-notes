@@ -1,5 +1,7 @@
 //! Only this editor-side module turns native picker selections into file grants.
 #[cfg(target_os = "linux")]
+pub mod attachments;
+#[cfg(target_os = "linux")]
 pub mod content;
 #[cfg(target_os = "linux")]
 mod copy_recovery;
@@ -284,6 +286,7 @@ struct VaultSession {
     info: VaultInfo,
     vault: native_documents::Vault,
     inventory: Mutex<InventorySlot>,
+    attachments: Mutex<Option<attachments::Selection>>,
     replaced: AtomicBool,
 }
 #[cfg(target_os = "linux")]
@@ -544,6 +547,7 @@ impl Documents {
             info: info.clone(),
             vault,
             inventory: Mutex::default(),
+            attachments: Mutex::default(),
             replaced: AtomicBool::new(false),
         }));
         Ok(Some(info))

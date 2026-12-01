@@ -143,9 +143,17 @@ pub(crate) fn regular(file: &File, parent: &DirectoryId) -> std::io::Result<Dire
     })
 }
 
-pub(crate) fn mount_id(dir: &File, mask: u32) -> std::io::Result<u64> {
+pub(crate) fn mount_id(file: &File, mask: u32) -> std::io::Result<u64> {
     let mut stat = std::mem::MaybeUninit::uninit();
-    let rc = unsafe { libc::statx(dir.as_raw_fd(), c".".as_ptr(), 0, mask, stat.as_mut_ptr()) };
+    let rc = unsafe {
+        libc::statx(
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            mask,
+            stat.as_mut_ptr(),
+        )
+    };
     if rc == 0 {
         let current = unsafe { stat.assume_init() };
         if current.stx_mask & mask != 0 {
@@ -154,7 +162,7 @@ pub(crate) fn mount_id(dir: &File, mask: u32) -> std::io::Result<u64> {
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "Stable directory identity is unavailable",
+        "Stable mount identity is unavailable",
     ))
 }
 

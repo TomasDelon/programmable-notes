@@ -12,6 +12,9 @@ import type {
 } from '../application/vaultContent';
 import { VaultDocumentTree } from './VaultDocumentTree';
 import { ProductDocumentDetails } from './ProductDocumentDetails';
+import { useNoteAttachments } from './useNoteAttachments';
+import { AttachmentGallery } from '../web/AttachmentGallery';
+import { referencedPreviewAssets } from '../web/previewAssets';
 import { MoveDocumentDialog } from './MoveDocumentDialog';
 import { PendingFileMoves } from './PendingFileMoves';
 import type { MoveWitness } from '../documents/vaultMove';
@@ -293,6 +296,32 @@ export function ProductRoot({
   });
   const source = document?.witness.source ?? '';
   const sourcePath = document?.logicalPath;
+  const [attachmentRefresh, setAttachmentRefresh] = useState<{
+    application: ProductApplication;
+    sessionId: string;
+    scope: string | null | undefined;
+    sequence: number;
+  }>();
+  const attachments = useNoteAttachments(
+    application,
+    id,
+    snapshot.vaultScope,
+    source,
+    selectedIsNote ? sourcePath : undefined,
+    attachmentRefresh?.application === application &&
+      attachmentRefresh.sessionId === id &&
+      attachmentRefresh.scope === snapshot.vaultScope
+      ? attachmentRefresh.sequence
+      : 0,
+  );
+  const attachmentImages = useMemo(
+    () =>
+      sourcePath
+        ? referencedPreviewAssets(source, sourcePath, attachments.assets)
+        : [],
+    [source, sourcePath, attachments.assets],
+  );
+  const [addingAttachments, setAddingAttachments] = useState(false);
   const linkAnalysis = useMemo(() => {
     if (!sourcePath || !isMdxSource(sourcePath))
       return { spans: [], limited: false };
@@ -1949,7 +1978,7 @@ export function ProductRoot({
                                 files: { [metadata.logicalPath]: source },
                                 entry: metadata.logicalPath,
                                 theme: preferences.theme,
-                                images: [],
+                                images: attachmentImages,
                                 stopped: !runtime.available || runtime.stopped,
                                 corePlugins: preferences.corePlugins,
                                 showComponentSource:
@@ -2030,6 +2059,56 @@ export function ProductRoot({
             />
           ) : (
             <p>Open a note to view its details.</p>
+          )}
+          {selectedIsNote && document && application.addAttachments && (
+            <AttachmentGallery
+              ids={attachments.ids}
+              assets={attachments.assets}
+              loading={attachments.ids.length > 0 && !attachments.assets}
+              disabled={
+                addingAttachments ||
+                !!snapshot.operation ||
+                snapshot.closing ||
+                snapshot.closeUncertain ||
+                updateExcludesInput(snapshot.updates?.phase) ||
+                document.phase !== 'open' ||
+                !!document.externalObservation ||
+                document.autosave.status === 'blocked' ||
+                !!document.unapplied ||
+                !!document.retainedFailures.length
+              }
+              onAdd={() => {
+                if (addingAttachments) return;
+                setAddingAttachments(true);
+                run(async () => {
+                  try {
+                    const inserted = await application.addAttachments!(
+                      document.witness,
+                    );
+                    if (inserted && mounted.current)
+                      setAttachmentRefresh((previous) => ({
+                        application,
+                        sessionId: document.witness.sessionId,
+                        scope: snapshot.vaultScope,
+                        sequence: (previous?.sequence ?? 0) + 1,
+                      }));
+                  } finally {
+                    if (mounted.current) setAddingAttachments(false);
+                  }
+                });
+              }}
+              onDownload={(assetId) => {
+                const asset = attachments.assets?.[assetId];
+                if (asset)
+                  run(() =>
+                    application.exportAttachment?.(
+                      document.witness,
+                      assetId,
+                      asset.name,
+                    ),
+                  );
+              }}
+            />
           )}
         </div>
       </aside>

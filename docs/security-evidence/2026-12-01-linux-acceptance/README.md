@@ -61,6 +61,23 @@ selection. A detached destination parent, extra hard link and independent held
 claim were refused. The proof stays in the library while desktop lifecycle,
 automatic renewal and retirement of older holds remain open.
 
+The required CI jobs passed for `e932ce9` after the native job retried a
+scratch-directory collision in an existing test fixture. The fixture now
+creates a private directory with a random identity, so parallel tests can
+start in the same clock tick. All 13 reconciliation tests passed with 16
+test threads. [Required CI jobs](https://github.com/TomasDelon/programmable-notes/actions/runs/46725531559)
+
+## Current user-local package
+
+The optimized editor `e0553a41…` passed the real Linux chooser, file autosave
+with exact Undo and Redo, image Preview, PDF download and attachment restart
+journey. The same executable passed vault resume, Preview deletion with
+continued autosave, Recents, refusal of a replacement vault and close with
+durable retained text. The user-local desktop entry separately opened and
+closed that executable with automation disabled. These journeys cover the
+named scopes in A02, A03, A06 and A07. Full production acceptance remains
+open. [Linux editor package evidence](../2026-12-01-editor-reliability/README.md)
+
 ## Idle restart and navigation
 
 The optional authored-inline executable `5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc`

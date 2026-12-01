@@ -17,6 +17,11 @@ import type { createNativeWorkspace } from './nativeWorkspace';
 import type { AggregateCloseAdmission } from './documentSessions';
 import { VaultContent } from './vaultContent';
 import {
+  appendAttachmentReferences,
+  importVaultAttachments,
+  readVaultAttachment,
+} from '../documents/vaultAttachments';
+import {
   sameSourceWitness,
   type SourceBatch,
   type SourceWitness,
@@ -651,6 +656,7 @@ export function createNativeProduct(
   }
   const exportSource = services.exportSource;
   let exportingSource = false;
+  let importingAttachments = false;
   function admitted() {
     if (closing || closeActive)
       throw Error('Aggregate document close is pending.');
@@ -1514,6 +1520,112 @@ export function createNativeProduct(
         }
       : {}),
     recoveryAcknowledged,
+    ...(workspace.attachmentScope
+      ? {
+          async addAttachments(expected: SourceWitness) {
+            if (importingAttachments)
+              throw Error('An attachment picker is already open.');
+            const witness = { ...expected };
+            const { sessionId } = witness;
+            const scope = workspace.attachmentScope!(sessionId);
+            const session = workspace.session(sessionId);
+            const requireCurrent = () => {
+              admitted();
+              const document = workspace.controller.state(sessionId);
+              if (
+                document.externalObservation ||
+                document.autosave.status === 'blocked'
+              )
+                throw Error(
+                  'Resolve the current save before adding attachments.',
+                );
+              if (
+                !scope.isCurrent() ||
+                workspace.state().operation ||
+                !isMdxSource(document.logicalPath) ||
+                document.unapplied ||
+                document.retainedFailures.length ||
+                !session.isCurrent(witness) ||
+                externalSurface?.canAdopt(sessionId) !== true
+              )
+                throw Error(
+                  'The note changed. Add attachments to the current note again.',
+                );
+            };
+            importingAttachments = true;
+            try {
+              return await perform(async () => {
+                requireCurrent();
+                const source = await importVaultAttachments(
+                  scope.transport,
+                  (files) => {
+                    const source = appendAttachmentReferences(
+                      witness.source,
+                      files,
+                      workspace.controller.state(sessionId).logicalPath,
+                    );
+                    if (!session.validate({ expected: witness, source }))
+                      throw Error(
+                        'The note cannot fit the attachment references.',
+                      );
+                    return source;
+                  },
+                  requireCurrent,
+                );
+                if (source === null) return false;
+                requireCurrent();
+                session.publish({ expected: witness, source });
+                return true;
+              });
+            } finally {
+              importingAttachments = false;
+            }
+          },
+          async readAttachment(
+            expected: SourceWitness,
+            id: string,
+            label: string,
+          ) {
+            const { sessionId } = expected;
+            const scope = workspace.attachmentScope!(sessionId);
+            const session = workspace.session(sessionId);
+            if (
+              !session.isCurrent(expected) ||
+              !expected.source.includes(`attachment:${id}`)
+            )
+              return null;
+            const asset = await readVaultAttachment(scope.transport, id, label);
+            return scope.isCurrent() &&
+              session.witness.source.includes(`attachment:${id}`)
+              ? asset
+              : null;
+          },
+          async exportAttachment(
+            expected: SourceWitness,
+            id: string,
+            name: string,
+          ) {
+            const { sessionId } = expected;
+            const scope = workspace.attachmentScope!(sessionId);
+            await perform(async () => {
+              const session = workspace.session(sessionId);
+              if (
+                !scope.isCurrent() ||
+                !session.isCurrent(expected) ||
+                !expected.source.includes(`attachment:${id}`)
+              )
+                throw Error('The attachment selection changed.');
+              const result = await scope.transport.export(id, name);
+              if (result === 'cancelled' || result === 'exported') return;
+              if (result === 'occupied')
+                throw Error(
+                  'A file with this name already exists in the destination folder.',
+                );
+              throw Error('The attachment download could not be confirmed.');
+            });
+          },
+        }
+      : {}),
     ...(exportSource
       ? {
           async exportSource(expected: SourceWitness) {

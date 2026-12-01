@@ -19,6 +19,11 @@ import type {
 } from './recovery';
 import type { NativeDocument } from './workspace';
 import type { NativeSourceObservation } from './nativeObservation';
+import type {
+  AttachmentAction,
+  AttachmentBytesRequest,
+  VaultAttachmentNote,
+} from './vaultAttachments';
 function matchesSaveConflict(value: unknown, id: string, revision: string) {
   if (
     !value ||
@@ -122,6 +127,14 @@ export const nativeDocuments = {
     invoke<unknown>('import_vault_sources', {
       input: { vaultId, ...(kind ? { kind } : {}) },
     }),
+  chooseAttachments: (note: VaultAttachmentNote) =>
+    invoke<unknown>('choose_attachments', { note }),
+  attachmentBytes: (note: VaultAttachmentNote, input: AttachmentBytesRequest) =>
+    invoke<unknown>('attachment_bytes', { note, input }),
+  finishAttachments: (note: VaultAttachmentNote, input: AttachmentAction) =>
+    invoke<unknown>('finish_attachments', { note, input }),
+  exportAttachment: (note: VaultAttachmentNote, id: string, name: string) =>
+    invoke<unknown>('export_attachment', { note, input: { id, name } }),
   vaultInventory: (input: NativeVaultInventoryInput) =>
     invoke<NativeVaultInventoryReply>('vault_inventory', { input }),
   openVaultSources: (vaultId: string, paths: string[]) =>

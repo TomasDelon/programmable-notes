@@ -1,18 +1,15 @@
 #![cfg(target_os = "linux")]
 use native_documents::snapshots::{Input, ReconciliationInput, Recovery};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::PathBuf,
+};
 
 fn fixture() -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "pn-reconciliation-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let token = native_documents::new_vault_session_token().unwrap();
+    let root = std::env::temp_dir().join(format!("pn-reconciliation-{token}"));
+    fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     root
 }
 fn input() -> ReconciliationInput {

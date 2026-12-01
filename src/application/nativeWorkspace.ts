@@ -62,6 +62,10 @@ export type NativeWorkspacePorts = Pick<
       | 'moveVaultFile'
       | 'restoreLastVault'
       | 'importVaultSources'
+      | 'chooseAttachments'
+      | 'attachmentBytes'
+      | 'finishAttachments'
+      | 'exportAttachment'
     >
   >;
 export interface NativeWorkspaceObservationScope {
@@ -429,6 +433,10 @@ export function createNativeWorkspace(
     chooseVault,
     restoreLastVault,
     importVaultSources,
+    chooseAttachments,
+    attachmentBytes,
+    finishAttachments,
+    exportAttachment,
     vaultInventory,
     readVaultSources,
     openVaultSources,
@@ -445,6 +453,10 @@ export function createNativeWorkspace(
   } = ports;
   const native = createNativeSessions({
     moveVaultFile,
+    chooseAttachments,
+    attachmentBytes,
+    finishAttachments,
+    exportAttachment,
     save,
     close,
     observe,
@@ -1309,6 +1321,32 @@ export function createNativeWorkspace(
           },
         })
       : null,
+    ...(native.attachments
+      ? {
+          attachmentScope(sessionId: string) {
+            const association = associations.get(sessionId);
+            const currentVault = vault;
+            const epoch = selectionEpoch;
+            if (
+              !association ||
+              !currentVault ||
+              association.vaultId !== currentVault.vaultId ||
+              selected !== sessionId ||
+              controller.state(sessionId).phase !== 'open'
+            )
+              throw Error('Open a note in the current vault.');
+            return {
+              transport: native.attachments!(sessionId, currentVault.vaultId),
+              isCurrent: () =>
+                selected === sessionId &&
+                controller.state(sessionId).phase === 'open' &&
+                associations.get(sessionId) === association &&
+                vault === currentVault &&
+                selectionEpoch === epoch,
+            };
+          },
+        }
+      : {}),
     beginAggregateClose() {
       if (operation || cleanupCount())
         throw Error(

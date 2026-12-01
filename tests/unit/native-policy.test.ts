@@ -14,6 +14,8 @@ it('restricts the entire configured capability union to the editor and registere
   expect(cap.remote).toBeUndefined();
   expect(cap.local).toBe(true);
   expect(cap.permissions.sort()).toEqual([
+    'allow-attachment-bytes',
+    'allow-choose-attachments',
     'allow-choose-vault',
     'allow-close-document',
     'allow-confirm-discard',
@@ -26,7 +28,9 @@ it('restricts the entire configured capability union to the editor and registere
     'allow-desktop-update-install',
     'allow-editor-close-state',
     'allow-enable-editor-close-guard',
+    'allow-export-attachment',
     'allow-export-note-source',
+    'allow-finish-attachments',
     'allow-host-probe',
     'allow-import-vault-sources',
     'allow-move-vault-file',

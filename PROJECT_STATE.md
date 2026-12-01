@@ -24,8 +24,11 @@ unsupported files and occupied folder names left the vault intact. The imported
 note reopened after restart. Deferred editor focus no longer closes the
 sidebar twice, and the newly imported note takes focus. Tab and Enter passed
 sidebar navigation and transferred focus to Source. Trusted French X11 input verified both the
-navigation shortcut and ordinary AltGr backslash. Attachments and Linux
-production acceptance remain open. See
+navigation shortcut and ordinary AltGr backslash. The current user-local
+package adds images and PDFs through the native picker. It verified exact
+original storage, one undoable source change, image Preview, PDF download,
+restoring an unavailable attachment from its original, and restart on an
+actual Linux desktop. Linux production acceptance remains open. See
 the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
 and [Linux package evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
 
@@ -146,7 +149,7 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `2d4dfef1…` and its
+The desktop entry points to the verified user-local ELF `e0553a41…` and its
 notices. The exact Debian image and previous launcher are retained privately.
 An existing window must close before the desktop entry can start the new ELF.
 The earlier `0ea12315…` window's pending edit was kept through the existing
@@ -176,6 +179,6 @@ its activation environment. Never restart that bus or use blind global input.
 
 Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
-Trash and attachments remain open. Signed updates still need immutable
+Trash remain open. Signed updates still need immutable
 handoff and approved feed/key custody. The [Linux acceptance record](docs/security-evidence/2026-12-01-linux-acceptance/README.md)
 tracks the remaining A01–A12 evidence and the separate A13 distribution gate.

@@ -7,6 +7,7 @@ import { DocumentSessions } from '../application/documentSessions';
 import type { SourceSession } from '../editor/sourceWitness';
 import type { nativeDocuments } from './native';
 import type { NativeDocument } from './workspace';
+import type { NoteAttachmentTransport } from './vaultAttachments';
 import {
   decodeNativeObservation,
   validNativeRevision,
@@ -23,6 +24,7 @@ export interface NativeSessions {
     sessionId: string,
     input: Omit<VaultMoveRequest, 'grantId'>,
   ): Promise<MoveResult>;
+  attachments?(sessionId: string, vaultId: string): NoteAttachmentTransport;
   attach(sessionId: string, document: NativeDocument): SourceSession;
 }
 
@@ -31,11 +33,25 @@ export function createNativeSessions(
   ports: Pick<typeof nativeDocuments, 'save' | 'close'> &
     Partial<NativeObservationPorts> & {
       moveVaultFile?: (input: VaultMoveRequest) => Promise<unknown>;
-    },
+    } & Partial<
+      Pick<
+        typeof nativeDocuments,
+        | 'chooseAttachments'
+        | 'attachmentBytes'
+        | 'finishAttachments'
+        | 'exportAttachment'
+      >
+    >,
 ): NativeSessions {
   const save = ports.save;
   const close = ports.close;
   const moveVaultFile = ports.moveVaultFile;
+  const {
+    chooseAttachments,
+    attachmentBytes,
+    finishAttachments,
+    exportAttachment,
+  } = ports;
   const { observe, watch, pollWatch, unwatch } = ports;
   const capabilities = [observe, watch, pollWatch, unwatch];
   const complete = capabilities.every((port) => typeof port === 'function');
@@ -123,6 +139,32 @@ export function createNativeSessions(
   return {
     controller,
     observation,
+    ...(chooseAttachments &&
+    attachmentBytes &&
+    finishAttachments &&
+    exportAttachment
+      ? {
+          attachments(sessionId: string, vaultId: string) {
+            const documentId = observationGrant(sessionId);
+            const note = Object.freeze({ vaultId, documentId });
+            return {
+              choose: () => {
+                currentBinding(sessionId, documentId);
+                return chooseAttachments(note);
+              },
+              bytes: (input) => {
+                currentBinding(sessionId, documentId);
+                return attachmentBytes(note, input);
+              },
+              finish: (input) => finishAttachments(note, input),
+              export: (id, name) => {
+                currentBinding(sessionId, documentId);
+                return exportAttachment(note, id, name);
+              },
+            } satisfies NoteAttachmentTransport;
+          },
+        }
+      : {}),
     ...(moveVaultFile
       ? {
           moveOperationId(sessionId: string, sequence: number) {
