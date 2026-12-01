@@ -22,6 +22,7 @@
     "allow-read-vault-sources",
     "allow-save-document",
     "allow-save-document-as",
+    "allow-export-note-source",
     "allow-reopen-document",
     "allow-observe-document",
     "allow-watch-document",

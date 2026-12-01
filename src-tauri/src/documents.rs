@@ -736,6 +736,32 @@ pub async fn desktop_context_write(
     .map_err(|_| "Workspace context save completion unavailable".into())
 }
 
+#[cfg(target_os = "linux")]
+fn pick_folder_from_home(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    title: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    // GTK's Recent view can leave the folder picker without a usable selection.
+    // Home is an initial view; the returned OS selection grants access.
+    let start_directory = app
+        .path()
+        .home_dir()
+        .map_err(|_| "Native home directory unavailable".to_string())?;
+    app.dialog()
+        .file()
+        .set_parent(window)
+        .set_title(title)
+        .set_directory(start_directory)
+        .blocking_pick_folder()
+        .map(|selection| {
+            selection
+                .into_path()
+                .map_err(|_| "Only local folders are supported".to_string())
+        })
+        .transpose()
+}
+
 /// OS authorization only: no renderer-supplied root path.
 #[tauri::command]
 pub async fn choose_vault(
@@ -750,25 +776,9 @@ pub async fn choose_vault(
         #[cfg(target_os = "linux")]
         {
             let _dialog = Dialog::acquire(&docs)?;
-            // Start in a real folder rather than an empty GTK Recent view.
-            // This is only the initial view; OS acceptance still grants access.
-            let start_directory = app
-                .path()
-                .home_dir()
-                .map_err(|_| "Native home directory unavailable".to_string())?;
-            let Some(selected) = app
-                .dialog()
-                .file()
-                .set_parent(&window)
-                .set_title("Choose local vault")
-                .set_directory(start_directory)
-                .blocking_pick_folder()
-            else {
+            let Some(path) = pick_folder_from_home(&app, &window, "Choose local vault")? else {
                 return docs.activate_vault(None);
             };
-            let path = selected
-                .into_path()
-                .map_err(|_| "Only local folders are supported")?;
             let vault = native_documents::Vault::select_authorized(&path)
                 .map_err(|error| error.to_string())?;
             docs.activate_vault(Some((vault, path.to_string_lossy().into_owned())))
@@ -1079,6 +1089,63 @@ pub async fn save_document_as(
         }
     }).await.map_err(|e| e.to_string())?
 }
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceExportOutcome {
+    Exported,
+    Cancelled,
+    Occupied,
+    Refused,
+    Uncertain,
+}
+
+#[tauri::command]
+pub async fn export_note_source(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+    name: String,
+    source: String,
+) -> Result<SourceExportOutcome, String> {
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs.clone())?;
+    if source.len() > native_documents::MAX_SOURCE_BYTES {
+        return Ok(SourceExportOutcome::Refused);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        #[cfg(target_os = "linux")]
+        {
+            let _dialog = Dialog::acquire(&docs)?;
+            let Ok(selected) = pick_folder_from_home(&app, &window, "Choose source export folder")
+            else {
+                return Ok(SourceExportOutcome::Refused);
+            };
+            let Some(path) = selected else {
+                return Ok(SourceExportOutcome::Cancelled);
+            };
+            let Ok(folder) = native_documents::Vault::select_authorized(&path) else {
+                return Ok(SourceExportOutcome::Refused);
+            };
+            Ok(match folder.export_note(&name, &source) {
+                Ok(true) => SourceExportOutcome::Exported,
+                Ok(false) | Err(native_documents::Error::PublicationUncertain(_)) => {
+                    SourceExportOutcome::Uncertain
+                }
+                Err(native_documents::Error::Conflict) => SourceExportOutcome::Occupied,
+                Err(_) => SourceExportOutcome::Refused,
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (app, window, name);
+            Err("Native source export currently requires Linux".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn observe_document(
     app: AppHandle,

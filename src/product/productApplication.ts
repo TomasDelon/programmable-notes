@@ -67,6 +67,7 @@ export interface ProductCloseGuard {
     action: 'cancel' | 'commit',
   ): Promise<ProductCloseResolution>;
 }
+export type SourceExportOutcome = 'exported' | 'cancelled' | 'uncertain';
 export type ProductCloseOutcome = 'editing' | 'committing' | 'uncertain';
 export interface RecoveryCopyAttempt {
   readonly version: RecoverySnapshot;
@@ -181,6 +182,7 @@ export interface ProductApplication {
     generation: number,
     entry: InspectedCopy,
   ): Promise<void>;
+  exportSource?(expected: SourceWitness): Promise<SourceExportOutcome>;
   useDiskVersion?(
     expected: ConflictCopyWitness,
     signal?: AbortSignal,
@@ -251,6 +253,7 @@ export interface NativeProductServices {
     list(): Promise<RecoveryCatalog>;
     read(version: RecoverySnapshot): Promise<string>;
   };
+  exportSource?(name: string, source: string): Promise<unknown>;
   readonly closeGuard?: ProductCloseGuard;
   setCloseState(state: { dirty: boolean; busy: boolean }): Promise<void>;
   preserveAttempt(input: {

@@ -11,7 +11,10 @@ import type { NativeProductServices } from '../../src/product/productApplication
 import { recoveryDigest } from '../../src/documents/recovery';
 import { proposeReferencePatches } from '../../src/links/referencePlanner';
 
-function setup(observation: Partial<InventoryFixturePorts> = {}) {
+function setup(
+  observation: Partial<InventoryFixturePorts> = {},
+  extraServices: Partial<NativeProductServices> = {},
+) {
   let sequence = 0;
   const disk = new Map([
     ['plain.md', '\uFEFF# Plain\r\n'],
@@ -78,6 +81,7 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
   const services: NativeProductServices = {
     setCloseState: vi.fn(async () => {}),
     preserveAttempt: vi.fn(async () => ({ durable: true })),
+    ...extraServices,
   };
   const workspace = createNativeWorkspace(
     inventoryPorts(ports),
@@ -94,6 +98,58 @@ function setup(observation: Partial<InventoryFixturePorts> = {}) {
 const tick = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+
+describe('source export', () => {
+  it('sends the exact accepted source once and keeps the selected note untouched', async () => {
+    const exportSource = vi.fn(async () => 'exported');
+    const h = setup({}, { exportSource });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const id = h.app.snapshot().selectedSessionId!;
+    const expected = h.app.session(id).witness;
+    expect(await h.app.exportSource!(expected)).toBe('exported');
+    expect(exportSource).toHaveBeenCalledExactlyOnceWith(
+      'plain.md',
+      expected.source,
+    );
+    expect(h.app.session(id).witness).toEqual(expected);
+    expect(h.app.snapshot().selectedSessionId).toBe(id);
+    expect(h.workspace.state().sessions).toHaveLength(1);
+    expect(h.ports.createVaultSource).not.toHaveBeenCalled();
+    expect(h.ports.save).not.toHaveBeenCalled();
+
+    await h.app.open('component.mdx');
+    await expect(h.app.exportSource!(expected)).rejects.toThrow(/changed/);
+    expect(exportSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports cancellation and uncertain receipts without retrying exports', async () => {
+    const exportSource = vi
+      .fn()
+      .mockResolvedValueOnce('cancelled')
+      .mockResolvedValueOnce('uncertain')
+      .mockResolvedValueOnce({ status: 'exported' })
+      .mockRejectedValueOnce(Error('lost reply'))
+      .mockResolvedValueOnce('occupied')
+      .mockResolvedValueOnce('refused');
+    const h = setup({}, { exportSource });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const expected = h.app.session(h.app.snapshot().selectedSessionId!).witness;
+    expect(await h.app.exportSource!(expected)).toBe('cancelled');
+    expect(await h.app.exportSource!(expected)).toBe('uncertain');
+    expect(await h.app.exportSource!(expected)).toBe('uncertain');
+    expect(await h.app.exportSource!(expected)).toBe('uncertain');
+    await expect(h.app.exportSource!(expected)).rejects.toThrow(
+      /already exists/,
+    );
+    await expect(h.app.exportSource!(expected)).rejects.toThrow(
+      /could not create/i,
+    );
+    expect(exportSource).toHaveBeenCalledTimes(6);
+    expect(h.ports.save).not.toHaveBeenCalled();
+  });
+});
 
 describe('read-only full-vault content projections', () => {
   it('finds unopened body text and aliased inbound links beyond the editing graph without opening grants', async () => {

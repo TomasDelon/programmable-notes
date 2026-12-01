@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 
 export function ProductDocumentDetails({
   logicalPath,
@@ -8,6 +8,8 @@ export function ProductDocumentDetails({
   onCloseDocument,
   disabled,
   onMoveDocument,
+  onExportSource,
+  exportDisabled = false,
   moveDisabled = false,
 }: {
   logicalPath: string;
@@ -16,6 +18,8 @@ export function ProductDocumentDetails({
   onCloseDocument(): void;
   disabled: boolean;
   onMoveDocument?(): void;
+  onExportSource?(): void;
+  exportDisabled?: boolean;
   moveDisabled?: boolean;
 }) {
   const words = useMemo(() => {
@@ -48,6 +52,15 @@ export function ProductDocumentDetails({
             onClick={onMoveDocument}
           >
             Move or rename document
+          </button>
+        )}
+        {onExportSource && (
+          <button
+            type="button"
+            disabled={disabled || exportDisabled}
+            onClick={onExportSource}
+          >
+            <Download size={16} aria-hidden="true" /> Export source
           </button>
         )}
         <button type="button" disabled={disabled} onClick={onCloseDocument}>

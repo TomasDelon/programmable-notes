@@ -157,6 +157,8 @@ export const nativeDocuments = {
         throw new DocumentWriteConflict();
       throw error;
     }),
+  exportSource: (name: string, source: string) =>
+    invoke<unknown>('export_note_source', { name, source }),
   saveAs: (name: string, source: string) =>
     invoke<NativeDocument | null>('save_document_as', { name, source }),
   reopen: (id: string, revision: string) =>

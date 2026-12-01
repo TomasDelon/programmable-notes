@@ -299,6 +299,7 @@ try {
     'move_vault_file',
     'save_document',
     'save_document_as',
+    'export_note_source',
     'reopen_document',
     'close_document',
     'confirm_discard',

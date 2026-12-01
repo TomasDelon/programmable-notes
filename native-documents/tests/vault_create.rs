@@ -585,3 +585,46 @@ fn conflict_copy_lost_collision_reply_can_clear_without_reading_or_replacing_the
         }
     );
 }
+
+#[test]
+fn export_note_copies_exact_bytes_without_replacing_any_entry() {
+    let fixture = Fixture::new();
+    let original = fixture.file("source/Proof.mdx", "original\n");
+    let source = "\u{feff}# Chloé\r\n\r\n$x^2$\r\n";
+    let destination = fixture.0.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let folder = Vault::select_authorized(&destination).unwrap();
+    let copy = destination.join("Proof.mdx");
+
+    assert!(folder.export_note("Proof.mdx", source).unwrap());
+    assert_eq!(fs::read(&copy).unwrap(), source.as_bytes());
+    assert_eq!(fs::read(&original).unwrap(), b"original\n");
+    assert!(matches!(
+        folder.export_note("Proof.mdx", "replacement"),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(fs::read(&copy).unwrap(), source.as_bytes());
+
+    symlink(fixture.0.join("missing.md"), destination.join("alias.md")).unwrap();
+    assert!(matches!(
+        folder.export_note("alias.md", source),
+        Err(Error::Conflict)
+    ));
+    assert!(!fixture.0.join("missing.md").exists());
+    for name in [
+        "../escape.md",
+        "sub/file.md",
+        "code.tsx",
+        "bad.txt",
+        "a\u{0000}.md",
+    ] {
+        assert!(folder.export_note(name, source).is_err());
+    }
+    let hidden = destination.join(".programmable-notes");
+    fs::create_dir(&hidden).unwrap();
+    let reserved = Vault::select_authorized(&hidden).unwrap();
+    assert!(reserved.export_note("copy.md", source).is_err());
+    assert!(!hidden.join("copy.md").exists());
+    assert!(!fixture.0.join("escape.md").exists());
+    assert_eq!(fs::read(&copy).unwrap(), source.as_bytes());
+}

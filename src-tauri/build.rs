@@ -46,6 +46,7 @@ fn main() {
         "desktop_update_install",
         "save_document",
         "save_document_as",
+        "export_note_source",
         "reopen_document",
         "observe_document",
         "watch_document",

@@ -21,7 +21,10 @@ type RecoveryPorts = Pick<
   'dirty' | 'snapshot' | 'restoreSnapshot'
 > &
   Partial<
-    Pick<typeof nativeDocuments, 'snapshots' | 'contextRead' | 'contextWrite'>
+    Pick<
+      typeof nativeDocuments,
+      'snapshots' | 'contextRead' | 'contextWrite' | 'exportSource'
+    >
   >;
 // A schema-1 snapshot's immutable fields, in wire-independent order.
 function recoveryHeadIdentity({ id, file, metadata }: RecoverySnapshot) {
@@ -44,7 +47,7 @@ export function createNativeProductServices(
   newIdentity: () => string = () => crypto.randomUUID(),
   updatePorts: NonNullable<NativeProductServices['updates']> = desktopUpdates,
 ): NativeProductServices {
-  const { dirty, snapshot, restoreSnapshot, snapshots } = ports;
+  const { dirty, snapshot, restoreSnapshot, snapshots, exportSource } = ports;
   const { check, install } = updatePorts;
   const runId = newIdentity();
   const heads = new Map<
@@ -53,6 +56,7 @@ export function createNativeProductServices(
   >();
   let recovery = Promise.resolve();
   return {
+    exportSource,
     updates: { check: () => check(), install: (id) => install(id) },
     recovery: snapshots
       ? {

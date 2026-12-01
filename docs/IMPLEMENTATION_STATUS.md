@@ -62,6 +62,12 @@ journey verified an independent writer, unchanged disk inode and timestamps
 during adoption, subsequent autosave and exact Recovery after restart.
 [Conflict resolution evidence](security-evidence/2026-12-01-use-disk-version/README.md).
 
+The Linux editor's **Export source** action writes the exact accepted Markdown
+or MDX under its original filename in an explicitly selected folder. This is a
+create-only copy. The native WebKitGTK journey verified cancellation, preserved
+an occupied entry and confirmed byte-for-byte output and unchanged editor
+history. [Source export evidence](security-evidence/2026-12-01-source-export/README.md).
+
 Full-vault body search and incoming links now use bounded read-only source
 observations, independent of editing grants. The sidebar retains path matches,
 shows scan coverage and unreadable/limited results, and verifies source before
@@ -90,8 +96,10 @@ Missing parents and occupied paths keep the note recoverable. Read-only discover
 original path, incomplete slots and observed restore destinations. Session
 retirement and safe write re-admission remain required before exposing Trash.
 
-Folder operations, automatic reference rewrites, Trash activation, attachments
-and export remain open. General native React stays disabled.
+Folder operations, automatic reference rewrites, Trash activation and attachments
+remain open. General native React stays disabled. The
+[Linux acceptance record](security-evidence/2026-12-01-linux-acceptance/README.md)
+tracks each editor gate against its observed scope.
 The owner explicitly superseded VM-based functional testing with direct local
 Linux testing on disposable files/controlled components and deferred mobile/touch.
 [Local runtime feasibility](plans/native-inline-local-feasibility.md) separates

@@ -1,3 +1,4 @@
+import { isMdxSource } from '../sourceTypes';
 import { canAdoptReviewedDisk } from './autosave';
 import {
   decodeContextWrite,
@@ -14,6 +15,7 @@ import { VaultContent } from './vaultContent';
 import {
   sameSourceWitness,
   type SourceBatch,
+  type SourceWitness,
   type PrepareExternalHistory,
 } from '../editor/sourceWitness';
 import type {
@@ -626,6 +628,8 @@ export function createNativeProduct(
     }
     return cache;
   }
+  const exportSource = services.exportSource;
+  let exportingSource = false;
   function admitted() {
     if (closing || closeActive)
       throw Error('Aggregate document close is pending.');
@@ -1379,6 +1383,54 @@ export function createNativeProduct(
         }
       : {}),
     recoveryAcknowledged,
+    ...(exportSource
+      ? {
+          async exportSource(expected: SourceWitness) {
+            if (exportingSource)
+              throw Error('A source export is already open.');
+            const witness = { ...expected };
+            const generation = structuralGeneration;
+            exportingSource = true;
+            try {
+              return await perform(async () => {
+                const state = workspace.state();
+                if (state.selectedSessionId !== witness.sessionId)
+                  throw Error('The selected note changed.');
+                const document = workspace.controller.state(witness.sessionId);
+                if (
+                  structuralGeneration !== generation ||
+                  closeUncertain ||
+                  state.operation ||
+                  document.phase !== 'open' ||
+                  document.unapplied ||
+                  document.retainedFailures.length ||
+                  !isMdxSource(document.logicalPath) ||
+                  !sameSourceWitness(document.witness, witness)
+                )
+                  throw Error(
+                    'The note changed. Export the current source again.',
+                  );
+                const name = document.logicalPath.split('/').at(-1)!;
+                // A missing or malformed reply cannot establish that the copy was not created.
+                const outcome = await exportSource(name, witness.source).catch(
+                  () => 'uncertain',
+                );
+                if (outcome === 'exported' || outcome === 'cancelled')
+                  return outcome;
+                if (outcome === 'occupied')
+                  throw Error(
+                    'A file with this name already exists. Choose a different folder.',
+                  );
+                if (outcome === 'refused')
+                  throw Error('Could not create a new copy in that folder.');
+                return 'uncertain';
+              });
+            } finally {
+              exportingSource = false;
+            }
+          },
+        }
+      : {}),
     ...(workspace.observation
       ? {
           useDiskVersion,

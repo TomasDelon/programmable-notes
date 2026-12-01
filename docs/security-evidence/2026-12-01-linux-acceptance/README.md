@@ -1,0 +1,48 @@
+# Linux acceptance status
+
+1 December 2026. This record follows the gates in [Product acceptance](../../PRODUCT_ACCEPTANCE.md). The witnesses below come from several identified packages and test configurations. Full acceptance still needs one installed candidate covering the complete workflow.
+
+## Editor gates
+
+| Gate | Observed result                                                                                                                                                                                                                                                                                                             | Remaining verification                                                                                                                                                          |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A01  | Ordinary Linux startup reached the shared ProductRoot and the real vault picker. Independent review covered the actual entry and editor authority. [Installed editor and conflict evidence](../2026-11-30-conflict-copy/README.md)                                                                                          | Confirm the final installed candidate reaches the same entry.                                                                                                                   |
+| A02  | Scoped WebKitGTK work covered two modes, pointer and keyboard navigation, focus and French XKB composition. [Editing and movement evidence](../2026-12-01-native-reference-review/README.md)                                                                                                                                | Physical touch is deferred by the owner. Native IME coverage beyond the exercised setup remains open.                                                                           |
+| A03  | Physical typing saved a real file without a Save action. Fresh authorization and reopen recovered exact bytes. Invalid TeX and incomplete dollars remained editable. [Conflict and recovery](../2026-12-01-use-disk-version/README.md) · [Math](../2026-11-30-dollar-demotion/README.md)                                    | Repeat against the final installed candidate with the mixed MDX fixture.                                                                                                        |
+| A04  | Shared controller tests cover ordered saves and retained edits. Native error and interruption cases cover permission, full storage, sync and crash behavior. [Native check for 9e3dc04](https://github.com/TomasDelon/programmable-notes/actions/runs/46634278461)                                                          | A change by an ordinary writer after the final revision check can still race replacement.                                                                                       |
+| A05  | An independent writer changed the actual note. Review retained both versions. Copy and Use disk version preserved the disk original, and the exact local draft remained available after restart. [Conflict journey](../2026-12-01-use-disk-version/README.md)                                                               | Safe original replacement, Keep My Version and automatic merge remain open.                                                                                                     |
+| A06  | Real note/folder creation, inventory and note relocation have scoped witnesses. Reference review displays exact proposed edits. Native folder move and note Trash have backend evidence. [Folders](../2026-11-29-local-folders/README.md) · [Reference review](../2026-12-01-native-reference-review/README.md)             | Folder operations and Trash need terminal acknowledgement, stale-grant retirement and desktop integration. Automatic reference publication needs the safe replacement protocol. |
+| A07  | Source and Preview journeys covered lossless history, opaque JSX, mixed endings and exact restart. [Installed editor](../2026-11-30-conflict-copy/README.md) · [Conflict and recovery](../2026-12-01-use-disk-version/README.md)                                                                                            | Repeat the combined journey on the final installed candidate.                                                                                                                   |
+| A08  | Actual caret input covered visible red invalid TeX, correction, stable unfinished dollars, typing after formulas and exact Undo and Redo. [Math evidence](../2026-11-30-dollar-demotion/README.md)                                                                                                                          | Repeat the integrated journey on the final installed candidate.                                                                                                                 |
+| A09  | An optional local build ran user-authored components, hooks and local imports in a native inline surface inside the editor window. [Authored React evidence](../2026-12-01-local-inline-authoring/README.md)                                                                                                                | The ordinary package still disables this runtime pending containment and installed acceptance.                                                                                  |
+| A10  | The optional inline build exercised ordinary React interaction and selected permission refusals. Tests distinguished runtime state from accepted source. [Authored React evidence](../2026-12-01-local-inline-authoring/README.md)                                                                                          | Complete UI and negative tests of the selected production configuration.                                                                                                        |
+| A11  | Scoped permission, CPU, Stop and descendant cleanup witnesses ran. Both memory attempts reached the configured service limit and preserved editor autosave. The final navigation observation failed in both. [Containment scope and failures](../2026-12-01-local-inline-authoring/README.md)                               | Complete post-pressure recovery in the required configuration. Further deliberate memory exhaustion on the owner's desktop is deferred.                                         |
+| A12  | Installed Mathematics settings and the optional React settings journey retained unrelated source and history. Disabling the optional React capability collected its native preview service. [Math settings](../2026-11-30-conflict-copy/README.md) · [Authored React scope](../2026-12-01-local-inline-authoring/README.md) | Repeat with the approved runtime in the final installed candidate.                                                                                                              |
+
+## Trash claim retirement
+
+A local multiprocess probe restored the same note to its original path with
+unchanged bytes and inode. It modelled the older write path with a pre-Trash
+grant or pending Save As in a separate process. One retained native claim
+blocked writes to the restored note while a disjoint native save remained durable.
+When the synthetic probe parked that last claim outside the catalog, both
+pre-Trash authorities could write again. Terminal release needs durable stale-grant
+retirement. A06 remains open.
+
+## Idle restart and navigation
+
+The optional authored-inline executable `5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc`
+and helper `282b9f7ab95574d3f7ed9a5d53ab1db354ac8d55e264b32faf9c0455f5b25664`
+ran a controlled counter with no pressure workload. The editor autosaved during
+the first service. The trusted systemd result was `timeout` after the observed
+59.89 seconds. Peak sampled service memory was 64,745,472 bytes and the sampled
+OOM counters stayed zero. The test accounted for eight process identities.
+Rebuild produced a new counter that responded to a physical click. The sidebar
+switched to another file while the rebuilt service was running and collected
+that service and its observed processes. A physical edit to the second note
+autosaved exact bytes before normal close. The earlier post-OOM navigation
+attempts remain failed and A11 remains open.
+
+## Distribution
+
+A13 is separate from the editor gates. Settings reported an unconfigured signed channel, and subsequent ordinary editing worked. Synthetic updater checks covered tampering, downgrade, cancellation and interruption. A real update still needs an authorized signing feed and key, immutable privileged handoff and an installed upgrade witness. [Source-bound settings evidence](../2026-12-01-native-reference-review/README.md)

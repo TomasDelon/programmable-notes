@@ -31,6 +31,7 @@ import {
 } from 'react';
 import {
   BookOpen,
+  Download,
   FilePlus2,
   FileText,
   FolderOpen,
@@ -140,6 +141,7 @@ export function ProductRoot({
     setLeftOpen(next);
   }, []);
   const [rightOpen, setRightOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [moveOwner, setMoveOwner] = useState<{
     application: ProductApplication;
     scope: string | null | undefined;
@@ -886,6 +888,37 @@ export function ProductRoot({
   const action = (key: string) => {
     if (key === 'settings') setSettingsOpen(true);
     if (
+      key === 'export-source' &&
+      !exportBusy &&
+      selectedIsNote &&
+      document?.phase === 'open' &&
+      application.exportSource &&
+      canLeave()
+    ) {
+      const expected = document.witness;
+      setExportBusy(true);
+      run(async () => {
+        try {
+          const outcome = await application.exportSource!(expected);
+          if (
+            outcome === 'cancelled' ||
+            latest.current.application !== application
+          )
+            return;
+          notify({
+            id: 'product-source-export',
+            message:
+              outcome === 'exported'
+                ? 'Source copy exported.'
+                : 'Export could not be confirmed. Check the destination folder.',
+            persistent: outcome === 'uncertain',
+          });
+        } finally {
+          if (mounted.current) setExportBusy(false);
+        }
+      });
+    }
+    if (
       key === 'move' &&
       id &&
       document &&
@@ -955,6 +988,17 @@ export function ProductRoot({
             description: 'Move the real file within this vault',
             icon: FileText,
             enabled: moveReady,
+          },
+        ]
+      : []),
+    ...(application.exportSource && selectedIsNote
+      ? [
+          {
+            id: 'action:export-source',
+            name: 'Export source',
+            description: 'Choose a folder for a copy of this note',
+            icon: Download,
+            enabled: !exportBusy,
           },
         ]
       : []),
@@ -1553,6 +1597,12 @@ export function ProductRoot({
               onMoveDocument={
                 application.moveDocument ? () => action('move') : undefined
               }
+              onExportSource={
+                application.exportSource && selectedIsNote
+                  ? () => action('export-source')
+                  : undefined
+              }
+              exportDisabled={exportBusy}
               moveDisabled={!moveReady}
               disabled={
                 !!snapshot.operation ||

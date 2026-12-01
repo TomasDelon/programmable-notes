@@ -25,6 +25,38 @@ const commands = [
   'move_vault_file',
   'read_vault_sources',
 ];
+test('source export is registered only for the editor and takes its folder from the native picker', () => {
+  const editor = JSON.parse(
+    readFileSync('src-tauri/capabilities/editor.json', 'utf8'),
+  );
+  const commands = readFileSync('src-tauri/build.rs', 'utf8');
+  const handlers = readFileSync('src-tauri/src/main.rs', 'utf8');
+  const documents = readFileSync('src-tauri/src/documents.rs', 'utf8');
+  const declaration = documents.split('pub async fn export_note_source(')[1];
+  const [signature, implementation] = declaration.split(
+    ') -> Result<SourceExportOutcome, String>',
+  );
+  const body = implementation.split('#[tauri::command]')[0];
+  assert.deepEqual(editor.windows, ['editor']);
+  assert.deepEqual(editor.webviews, ['editor']);
+  assert(editor.permissions.includes('allow-export-note-source'));
+  assert.match(commands, /"export_note_source"/);
+  assert.match(handlers, /export_note_source,/);
+  assert.doesNotMatch(signature, /path:|directory:|folder:|grant:/);
+  assert.match(
+    body,
+    /editor\(&app, &window, &host\)\?[\s\S]*pick_folder_from_home\(/,
+  );
+  const picker = documents
+    .split('fn pick_folder_from_home(')[1]
+    .split('/// OS authorization')[0];
+  assert.match(
+    picker,
+    /home_dir\(\)[\s\S]*set_directory\(start_directory\)[\s\S]*blocking_pick_folder\(\)/,
+  );
+  assert.match(source, /'export_note_source',/);
+});
+
 const require = createRequire(import.meta.url);
 
 async function editorProbe(brokenCommand, error = 'Command not found') {

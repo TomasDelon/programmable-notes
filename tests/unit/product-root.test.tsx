@@ -59,6 +59,7 @@ afterEach(() => {
 function fixture(
   options: {
     observation?: Partial<NativeObservationPorts>;
+    exportSource?: NativeProductServices['exportSource'];
     recovery?: NativeProductServices['recovery'];
     save?: NativeWorkspacePorts['save'];
     files?: Record<string, string>;
@@ -145,6 +146,7 @@ function fixture(
     () => 'session-' + ++sequence,
   );
   const application = createNativeProduct(workspace, {
+    exportSource: options.exportSource,
     recovery: options.recovery,
     setCloseState: async () => {},
     preserveAttempt:
@@ -172,6 +174,37 @@ async function chooseAndOpen(path = 'note.md') {
   await waitFor(() => expect(source).toHaveFocus());
   return source;
 }
+it('exports through note details with the exact accepted source and keeps the editor open', async () => {
+  let resolve!: (outcome: string) => void;
+  const exportSource = vi.fn(
+    () =>
+      new Promise<string>((done) => {
+        resolve = done;
+      }),
+  );
+  const h = fixture({ exportSource });
+  const editor = await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  const witness = h.application.session(id).witness;
+  fireEvent.click(screen.getByRole('button', { name: 'Open right panel' }));
+  const action = screen.getByRole('button', { name: 'Export source' });
+  fireEvent.click(action);
+  await waitFor(() => expect(exportSource).toHaveBeenCalledTimes(1));
+  expect(action).toBeDisabled();
+  fireEvent.click(action);
+  await act(async () => resolve('exported'));
+  await screen.findByText('Source copy exported.');
+  expect(action).toBeEnabled();
+  expect(exportSource).toHaveBeenCalledExactlyOnceWith(
+    'note.md',
+    witness.source,
+  );
+  expect(h.application.snapshot().selectedSessionId).toBe(id);
+  expect(h.application.session(id).witness).toEqual(witness);
+  expect(editor).toBeInTheDocument();
+  expect(h.save).not.toHaveBeenCalled();
+});
+
 async function mode(value: 'Source' | 'Preview') {
   fireEvent.click(screen.getByRole('button', { name: 'Show document modes' }));
   fireEvent.click(screen.getByRole('button', { name: value }));

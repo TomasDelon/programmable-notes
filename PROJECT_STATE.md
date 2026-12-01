@@ -8,6 +8,12 @@ machine after the desktop reported the test service's OOM.
 
 ## Current work
 
+The Linux details panel and command palette can export the accepted note as a
+new Markdown or MDX file. The native picker chooses the destination folder;
+existing files are preserved. The exact extracted Debian package passed
+cancellation, an occupied name, byte-for-byte export and subsequent Undo and
+Redo through ordinary autosave. See the [source export evidence](docs/security-evidence/2026-12-01-source-export/README.md).
+
 Conflict inspection now has **Use disk version**. A confirmed pre-publication
 save refusal can adopt the exact reviewed disk bytes after durably retaining
 local text and checking the displayed disk revision. Dismissal cancels pending
@@ -75,10 +81,11 @@ Both memory workload attempts produced trusted same-unit OOM results, preserved
 editor autosave and displayed a fresh counter on Rebuild. Both journeys failed
 their final navigation observation. The desktop reported the first OOM. The
 owner's instruction to avoid memory shortage takes precedence over repeating
-those cases. The busy expiry attempt was stopped. An idle test at about 62 MiB then confirmed
-the 60-second lifetime, descendant cleanup and physical interaction after
-Rebuild. All disposable services and test windows are closed. Details and artifact hashes are
-in `.superpowers/sdd/local-inline-authoring/progress.md`.
+those cases. Idle tests at about 62 MiB confirmed the 60-second lifetime,
+descendant cleanup and physical interaction after Rebuild. Switching notes
+through the sidebar collected the rebuilt service, and the next note autosaved.
+All disposable inline services and test windows are closed. Details and
+artifact hashes are in `.superpowers/sdd/local-inline-authoring/progress.md`.
 
 Native focus, partial resize and selected permission refusals also passed.
 A separate Settings journey on the optional build showed the component source
@@ -96,18 +103,21 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `b68ccd98…` and its
+The desktop entry points to the verified user-local ELF `0ea12315…` and its
 notices. The exact Debian image and previous launcher are retained privately.
-The normal system package upgrade and system AppArmor path acceptance remain
+The same executable passed source export, math, conflict copy/adoption/recovery
+and the Settings disabled-channel check in separate disposable vaults. The
+normal system package upgrade and system AppArmor path acceptance remain
 pending. The earlier ELF `9400c607…` delivered math and recovery in `298941e`
 with both required checks passing. See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
 
-The recovered owner text is open unchanged in the previous process. Do not type in,
-close or use it for tests. The original owner window closed normally only after a
-new private retained-text copy was fsynced and reread; no existing note, Recovery
-record or backup was deleted. Clipboard text was not a raw-source BOM/CRLF claim.
-Private paths, screenshots, current PID and exact scoped controls remain ignored
-and indexed by `.superpowers/sdd/math-dollar-demotion/progress.md`.
+The earlier owner window closed normally after a new private retained-text copy
+was fsynced and reread. A separate recovered window was last verified with that
+text unchanged. Its previous process was absent at this launcher update. Current
+journeys used disposable profiles and left the retained copy and original note
+alone. Clipboard text did not establish raw BOM/CRLF bytes. Private paths,
+screenshots and scoped controls remain indexed by
+`.superpowers/sdd/math-dollar-demotion/progress.md`.
 
 Use pinned Node/npm/Rust, umask `0077`, process-local core limit `1`, one Cargo
 build job, and one Vitest and Playwright worker. Use the short private disk-backed
@@ -120,5 +130,6 @@ its activation environment. Never restart that bus or use blind global input.
 
 Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
-Trash, recents, attachments and export remain open. Signed updates still need
-immutable handoff and approved feed/key custody; A13 is separate from A01–A12.
+Trash, recents and attachments remain open. Signed updates still need immutable
+handoff and approved feed/key custody. The [Linux acceptance record](docs/security-evidence/2026-12-01-linux-acceptance/README.md)
+tracks the remaining A01–A12 evidence and the separate A13 distribution gate.

@@ -525,6 +525,41 @@ impl Vault {
         })
     }
 
+    /// Publish an exact new note in this freshly authorized destination folder.
+    /// The caller receives a durability result, never an editing grant.
+    pub fn export_note(&self, name: &str, source: &str) -> Result<bool, Error> {
+        if !valid_relative_components(name, 1)
+            || !Path::new(name)
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("mdx")
+                })
+        {
+            return Err(Error::Rejected(
+                "Export requires a Markdown or MDX filename",
+            ));
+        }
+        if self.display_root.components().any(|component| {
+            component
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| EXCLUDED_DIRECTORIES.contains(&name))
+        }) {
+            return Err(Error::Rejected(
+                "Choose a folder outside private vault storage",
+            ));
+        }
+        if source.len() > MAX_SOURCE_BYTES {
+            return Err(Error::Rejected("File exceeds 500 KB limit"));
+        }
+        let mut target = self.prepare_create(name)?;
+        if target.entry_exists()? {
+            return Err(Error::Conflict);
+        }
+        target.write(source)
+    }
+
     /// Metadata is observational, not an atomic snapshot or authority to open/write a path.
     /// Only the root descriptor is retained; source payloads and file grants are not opened.
     pub fn begin_inventory(&self) -> Result<InventorySweep, Error> {
