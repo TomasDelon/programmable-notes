@@ -1,8 +1,11 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { StoredAsset } from '../assets/catalog';
+import type { RenderedRuntimeProps } from '../editor/rendered/RenderedRuntime';
 import type { CorePluginSettings } from '../plugins/coreRegistry';
 
 export interface DocumentRuntimeInput {
+  /** Trusted mount identity, separate from a vault-relative syntax path. */
+  identity?: string;
   files: Record<string, string>;
   entry: string;
   theme: 'light' | 'dark';
@@ -18,6 +21,8 @@ export interface DocumentSourceLocation {
   source: string;
 }
 export interface DocumentRuntimeSession {
+  /** Trusted per-document adapter; editor islands may use separate React roots. */
+  inlineRenderer?: ComponentType<RenderedRuntimeProps>;
   available: boolean;
   presentation: ReactNode | null;
   status: string;

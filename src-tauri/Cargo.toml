@@ -21,6 +21,7 @@ native-updates = { path = "../native-updates" }
 custom-protocol = ["tauri/custom-protocol"]
 security-test = []
 local-inline-fixture = ["dep:gtk", "dep:gdkx11", "dep:libc", "dep:wry"]
+local-inline-runtime = ["dep:gtk", "dep:gdkx11", "dep:libc", "dep:wry"]
 
 [patch.crates-io]
 wry = { path = "vendor/wry" }
@@ -38,3 +39,8 @@ wry = { version = "=0.57.2", optional = true }
 name = "pn-local-inline-fixture"
 path = "src/bin/local_inline_fixture.rs"
 required-features = ["local-inline-fixture"]
+
+[[bin]]
+name = "pn-local-inline-runtime"
+path = "src/bin/local_inline_runtime.rs"
+required-features = ["local-inline-runtime"]

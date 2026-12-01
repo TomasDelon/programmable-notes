@@ -1,6 +1,7 @@
 import {
   CONTENT_BATCH_PATHS,
   decodeVaultContent,
+  vaultSourceDigestsMatch,
   type VaultContentRequest,
 } from '../documents/vaultContent';
 import { validContextPath } from '../documents/context';
@@ -307,16 +308,9 @@ export class VaultContent {
       const raw = await this.ports.read(request);
       if (!this.active(d)) return;
       const entries = decodeVaultContent(request, raw);
-      const verified = await Promise.all(
-        entries.map(
-          async (entry) =>
-            entry.status === 'unavailable' ||
-            (await recoveryDigest(entry.source)) === entry.revision,
-        ),
-      );
+      const verified = await vaultSourceDigestsMatch(entries);
       if (!this.active(d)) return;
-      if (verified.some((matches) => !matches))
-        throw new Error('Vault source digest did not match.');
+      if (!verified) throw new Error('Vault source digest did not match.');
       for (const entry of entries) {
         const overlay = this.ports.live(entry.path);
         const diskBytes =

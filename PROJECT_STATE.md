@@ -2,45 +2,37 @@
 
 Updated 1 December 2026. Continue the approved Linux finish plan on
 `fix/preview-markdown-input`, draft PR #9. Preserve notes, Recovery, backups and
-failed evidence. No merge/release, sudo or VM. Mobile/touch is deferred. The owner
-is sleeping; continue autonomous work in English using the actual local machine.
-The project is not production-ready; do not stop at an internal checkpoint.
+failed evidence. No merge, release, sudo or VM. Mobile and touch are deferred.
+Continue in English. Avoid additional memory exhaustion tests on the owner's
+machine after the desktop reported the test service's OOM.
 
 ## Current work
 
-The fixed inline React diagnostic now passes inside the actual Tauri editor
-window. Native ancestry, physical counter/field input, keyboard/Unicode clipboard,
-Tab back to the editor, prose autosave/Undo with component state, scroll/resize
-hiding and successful switch cleanup passed in the final combined run. The exact
-editor 0b481022… and helper a2566b34… identities and limitations are in the
-[fixed proof packet](docs/security-evidence/2026-12-01-local-inline-fixed/README.md).
-General native React remains disabled; A09/A11 are unfinished.
+The optional authored-inline Linux build uses the existing editor and one
+resource-limited service per document. A real single counter passed physical
+input, prose autosave, exact Undo and explicit Stop. The later digest-verified
+build passed two independent counters sharing one service, local and transitive
+imports in a vault larger than the compiler graph budget, same-size closed module
+replacement, preserved state across ordinary writing and cleanup on note switch.
+The latter build also passed editor autosave under sustained preview CPU pressure
+and Stop with eight tracked processes reaped or dead. A WebKit process had
+NoNewPrivileges and seccomp enabled. Default builds still disable this runtime.
 
-The implementation reuses the product inline renderer and existing supervisor.
-Its commands require an optional build feature and inlined diagnostic capability;
-the unchanged production capability-union test still requires only editor.json.
-The parent verifies effective resource limits and a distinct network namespace
-before releasing the native socket ID. The child checks its own controllers/NNP,
-nonroot identity and stdin barrier before GTK; it cannot read the editor's
-namespace across the observed procfs boundary. The first refusal and missing-tool
-failures are retained. Review cleared only this scoped fixed X11 checkpoint.
+Both memory workload attempts produced trusted same-unit OOM results, preserved
+editor autosave and displayed a fresh counter on Rebuild. Both journeys failed
+their final navigation observation. The desktop reported the first OOM. The
+owner's instruction to avoid memory shortage takes precedence over repeating
+those cases. The busy expiry attempt was stopped. An idle test at about 62 MiB then confirmed
+the 60-second lifetime, descendant cleanup and physical interaction after
+Rebuild. All disposable services and test windows are closed. Details and artifact hashes are
+in `.superpowers/sdd/local-inline-authoring/progress.md`.
 
-Root owns builds, dist, ports, tests and status watchers. Full JavaScript check
-v5 passed (1,553 units, 458 tooling, 225 matching Chromium, nine Pages/four D1).
-A test clock was moved before app boot after a real-timer control proved late
-installation left old timers uncontrolled; every recovery assertion remains.
-Current Rust checks pass 57 default host tests plus 20 full parallel repeats,
-61 optional host/14 helper and 12 preserved guest logic tests. A transient journal
-EAGAIN found by validation now has a bounded read-only retry, with persistent-lock
-and unsafe-permission refusal controls. No publication/acknowledgement is replayed.
-
-Fresh final diagnostic and extracted production journeys pass. The normal DEB
-and ELF were rebuilt/inspected; the normal UI denies all diagnostic commands,
-preserves exact writing/Undo and closes normally. No private native display,
-driver or unit remains. Current source/evidence/scans and delivery review are
-next; do not mark the product complete. Exact logs, artifact identities, source
-manifest and live-job ownership are indexed in
-`.superpowers/sdd/local-inline-fixed-proof/progress.md`.
+Native focus, partial resize and selected permission refusals also passed.
+Use low-memory validation for the remaining local editing and file workflows. Full native containment,
+normal installed runtime acceptance and independent review remain ahead of
+production activation. Older evidence for the fixed local proof is at
+[the fixed proof packet](docs/security-evidence/2026-12-01-local-inline-fixed/README.md).
+Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
@@ -63,20 +55,7 @@ JS checks need ordinary temporary paths. New fixed native tests use private X11
 and application data with the real user manager/accessibility bus, without changing
 its activation environment. Never restart that bus or use blind global input.
 
-## Next actions
-
-Finish the current check, then run default/optional Tauri and fixed guest-headless
-Rust gates with one build owner. Complete source/evidence consistency, final
-scoped review, secret scans, commit/push, draft PR update and required CI for this
-checkpoint. Keep its A09/A11 limitations explicit.
-
-Then continue approved authored-runtime integration: authorized unsaved source
-snapshots/imports, bounded presentation, state, failed switch cleanup recovery and
-the complete native permission/resource/descendant matrix before any production
-activation. Existing WebRenderedRuntime/useWebPreview and the native operation
-queue are the next reuse candidates; a fixed marker is not authored acceptance.
-Native Wayland, fractional scale, complex IME and asynchronous overlay security
-remain outside the fixed proof.
+## Remaining product scope
 
 Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,

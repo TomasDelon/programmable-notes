@@ -472,46 +472,49 @@ async function observerSource(t, mode = 0o700) {
 }
 test('observer payload copies only public fixed files from private or writable checkouts and publishes readonly modes', async (t) => {
   for (const mode of [0o700, 0o777]) {
-    const source = await observerSource(t, mode);
-    const payload = await prepareNativeSharedObserver(source);
-    t.after(() => rm(payload, { recursive: true, force: true }));
-    assert.match(payload, /^\/tmp\/pn-shared-observer-[A-Za-z0-9]{6}$/);
-    assert.deepEqual((await readdir(payload)).sort(), ['bin', 'scripts']);
-    assert.deepEqual(await readdir(join(payload, 'bin')), ['node']);
-    const node = join(payload, 'bin', 'node');
-    assert.equal((await stat(node)).mode & 0o7777, 0o755);
-    assert.equal(
-      execFileSync(node, ['--version'], {
-        env: { PATH: '/usr/bin:/bin' },
-        encoding: 'utf8',
-        timeout: 5000,
-      }),
-      process.version + '\n',
-    );
-    assert.deepEqual(
-      (await readdir(join(payload, 'scripts'))).sort(),
-      [...observerNames].sort(),
-    );
-    for (const file of observerNames) {
+    // Release each private test payload before copying another full Node binary.
+    await t.test(`source mode ${mode.toString(8)}`, async (fixture) => {
+      const source = await observerSource(fixture, mode);
+      const payload = await prepareNativeSharedObserver(source);
+      fixture.after(() => rm(payload, { recursive: true, force: true }));
+      assert.match(payload, /^\/tmp\/pn-shared-observer-[A-Za-z0-9]{6}$/);
+      assert.deepEqual((await readdir(payload)).sort(), ['bin', 'scripts']);
+      assert.deepEqual(await readdir(join(payload, 'bin')), ['node']);
+      const node = join(payload, 'bin', 'node');
+      assert.equal((await stat(node)).mode & 0o7777, 0o755);
       assert.equal(
-        await readFile(join(payload, 'scripts', file), 'utf8'),
-        `public observer ${file}\n`,
+        execFileSync(node, ['--version'], {
+          env: { PATH: '/usr/bin:/bin' },
+          encoding: 'utf8',
+          timeout: 5000,
+        }),
+        process.version + '\n',
       );
-      const metadata = await stat(join(payload, 'scripts', file));
-      assert.equal(metadata.mode & 0o777, 0o644);
-      assert.equal(metadata.uid, process.getuid());
-    }
-    for (const directory of [
-      payload,
-      join(payload, 'scripts'),
-      join(payload, 'bin'),
-    ])
-      assert.equal((await stat(directory)).mode & 0o777, 0o755);
-    assert.equal(
-      (await stat(source)).mode & 0o777,
-      mode,
-      'helper never changes source permissions',
-    );
+      assert.deepEqual(
+        (await readdir(join(payload, 'scripts'))).sort(),
+        [...observerNames].sort(),
+      );
+      for (const file of observerNames) {
+        assert.equal(
+          await readFile(join(payload, 'scripts', file), 'utf8'),
+          `public observer ${file}\n`,
+        );
+        const metadata = await stat(join(payload, 'scripts', file));
+        assert.equal(metadata.mode & 0o777, 0o644);
+        assert.equal(metadata.uid, process.getuid());
+      }
+      for (const directory of [
+        payload,
+        join(payload, 'scripts'),
+        join(payload, 'bin'),
+      ])
+        assert.equal((await stat(directory)).mode & 0o777, 0o755);
+      assert.equal(
+        (await stat(source)).mode & 0o777,
+        mode,
+        'helper never changes source permissions',
+      );
+    });
   }
 });
 test('observer payload rejects missing, oversized and linked public files or source directories', async (t) => {

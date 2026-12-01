@@ -87,6 +87,7 @@ class Driver(unittest.TestCase):
         self.assertNotIn("native_built=", " ".join(self.driver._summary_notices(result)))
         self.assertIn("scripts/native-inline-react-v1/host/src/native_snapshot.rs", self.driver.SOURCES)
         self.assertIn("scripts/native-inline-react-v1/host/src/fixed_child.rs", self.driver.SOURCES)
+        self.assertIn("native-policy/src/control.rs", self.driver.SOURCES)
 
     def test_readiness_enum_is_failed_ready_only_and_frozen_source_bound(self):
         source = b"def own():\n    pass\n"

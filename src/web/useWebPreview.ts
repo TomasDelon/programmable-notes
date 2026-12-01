@@ -15,6 +15,11 @@ import {
   workspaceDependenciesMatch,
   type WorkspaceDependencies,
 } from '../compiler/workspaceDependencies';
+import {
+  serveLocalModules,
+  type LocalModuleFactory,
+  type LocalModuleGraph,
+} from '../compiler/localModules';
 import { isMdxSource } from '../sourceTypes';
 import { webPreviewDocument } from './previewDocument';
 import type { StoredAsset } from '../assets/catalog';
@@ -121,6 +126,7 @@ export function useWebPreview({
   corePlugins,
   showComponentSource = false,
   trackWorkspaceDependencies = false,
+  localModules,
 }: {
   files: Record<string, string>;
   entry: string;
@@ -130,6 +136,7 @@ export function useWebPreview({
   corePlugins?: CorePluginSettings;
   showComponentSource?: boolean;
   trackWorkspaceDependencies?: boolean;
+  localModules?: LocalModuleFactory;
 }) {
   const [stopped, setStopped] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -144,10 +151,12 @@ export function useWebPreview({
             showComponentSource,
             revision,
             trackWorkspaceDependencies,
+            localModules,
           }
         : null,
     [
       trackWorkspaceDependencies,
+      localModules,
       entry,
       images,
       mathematics,
@@ -167,6 +176,7 @@ export function useWebPreview({
     request: NonNullable<typeof input>;
     ticket: number;
     dependencies?: WorkspaceDependencies;
+    localGraph?: LocalModuleGraph;
     status: WebPreviewStatus;
     html?: string;
     error?: string;
@@ -175,18 +185,26 @@ export function useWebPreview({
   // Retiring a request for even one commit unmounts its iframe.
   let islandRequest = island.request;
   if (island.observed !== islandInput) {
+    const previousFiles = islandRequest?.files;
     const keepFrame =
       islandInput &&
       islandRequest &&
       islandInput.options === islandRequest.options &&
       publication?.request === islandRequest &&
       publication.status === 'Preview ready' &&
-      publication.dependencies &&
-      workspaceDependenciesMatch(
-        publication.dependencies,
-        islandRequest.files,
-        islandInput.files,
-      );
+      (publication.localGraph
+        ? previousFiles &&
+          Object.keys(islandInput.files).length ===
+            Object.keys(previousFiles).length &&
+          Object.keys(islandInput.files).every(
+            (path) => islandInput.files[path] === previousFiles[path],
+          )
+        : publication.dependencies &&
+          workspaceDependenciesMatch(
+            publication.dependencies,
+            islandRequest.files,
+            islandInput.files,
+          ));
     if (!keepFrame) islandRequest = islandInput;
     setIsland({ observed: islandInput, request: islandRequest });
   }
@@ -237,6 +255,25 @@ export function useWebPreview({
     [request],
   );
 
+  const graph =
+    publication?.request === request ? publication?.localGraph : undefined;
+  useEffect(() => {
+    if (!graph) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      const current = await graph.current().catch(() => false);
+      if (!active) return;
+      if (current) timer = setTimeout(check, 2000);
+      else rebuild();
+    };
+    timer = setTimeout(check, 2000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [graph, rebuild]);
+
   useEffect(() => {
     if (!request) return;
     const { files, options } = request;
@@ -246,15 +283,20 @@ export function useWebPreview({
       mathematics,
       showComponentSource,
       trackWorkspaceDependencies,
+      localModules,
     } = options;
     const ticket = ++generation.current;
     readyGeneration.current = null;
     let active = true;
     let acceptedReply = false;
+    let importPort: MessagePort | undefined;
+    const sourceLifetime = new AbortController();
+    const localGraph = localModules?.(entry, files, sourceLifetime.signal);
     let worker: Worker | undefined;
     let initialization: CompilerLease | undefined;
     const current = () => active && generation.current === ticket;
     const terminateWorker = () => {
+      importPort?.close();
       worker?.terminate();
       if (workerRef.current === worker) workerRef.current = null;
     };
@@ -273,6 +315,7 @@ export function useWebPreview({
     ) => {
       if (!current()) return;
       active = false;
+      sourceLifetime.abort();
       clearTimeout(deadline);
       terminateWorker();
       cancelInitialization(initialization);
@@ -352,7 +395,19 @@ export function useWebPreview({
               window.matchMedia?.('(max-width: 720px)').matches ?? false,
               images,
             ).then(
-              (document) => {
+              async (document) => {
+                if (!current()) return;
+                if (localGraph) {
+                  try {
+                    if (!(await localGraph.current())) {
+                      if (current()) rebuild();
+                      return;
+                    }
+                  } catch (failure) {
+                    fail(failure);
+                    return;
+                  }
+                }
                 if (!current()) return;
                 active = false;
                 clearTimeout(deadline);
@@ -362,9 +417,11 @@ export function useWebPreview({
                   ticket,
                   status: 'Preview ready',
                   html: document,
-                  dependencies: trackWorkspaceDependencies
-                    ? verifiedDependencies(result.dependencies, entry, files)
-                    : undefined,
+                  localGraph,
+                  dependencies:
+                    !localGraph && trackWorkspaceDependencies
+                      ? verifiedDependencies(result.dependencies, entry, files)
+                      : undefined,
                 });
               },
               (failure: unknown) => fail(failure),
@@ -373,7 +430,7 @@ export function useWebPreview({
             fail('The compiler returned no document. Try Rebuild.');
           }
         };
-        worker.postMessage({
+        const input = {
           id: ticket,
           files,
           entry,
@@ -382,13 +439,22 @@ export function useWebPreview({
           trackWorkspaceDependencies,
           mathematics,
           showComponentSource,
-        });
+        };
+        if (localGraph) {
+          const channel = new MessageChannel();
+          importPort = channel.port1;
+          serveLocalModules(importPort, localGraph, sourceLifetime.signal);
+          worker.postMessage({ ...input, localModules: channel.port2 }, [
+            channel.port2,
+          ]);
+        } else worker.postMessage(input);
       } catch (failure) {
         fail(failure);
       }
     }, 300);
     return () => {
       active = false;
+      sourceLifetime.abort();
       readyGeneration.current = null;
       // React can disconnect effects while retaining component state. A reconnected
       // island must not reuse a receipt from the retired compiler generation.
@@ -404,7 +470,7 @@ export function useWebPreview({
       if (initializationRef.current === initialization)
         initializationRef.current = null;
     };
-  }, [request]);
+  }, [request, rebuild]);
 
   // A retired result can still be in React state on the first render of a new request.
   const current = publication?.request === request ? publication : null;

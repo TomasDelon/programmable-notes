@@ -4,9 +4,9 @@ import {
 } from '../documents/context';
 import {
   preferencesFromDisplay,
-  type ProductPreferenceServices,
   type ProductPreferences,
 } from '../product/productPreferences';
+import type { ProductServices } from '../product/ProductRoot';
 import { createNativeProduct } from '../application/nativeProduct';
 import { nativeDocuments } from '../documents/native';
 import type {
@@ -23,7 +23,7 @@ type NativeProductPorts = NonNullable<
 >;
 export interface NativeProductSession {
   readonly application: ProductApplication;
-  readonly services?: ProductPreferenceServices;
+  readonly services?: ProductServices;
   readonly Boundary: ReturnType<typeof createNativeRootBoundary>;
 }
 const STARTUP_ERROR = 'Native workspace could not start safely.';
@@ -52,6 +52,13 @@ export function createNativeProductBootstrap(
           // Load the whole presentation before negotiation, so a failed chunk
           // cannot strand a successfully negotiated guard.
           await import('./NativeProductEntry');
+          const inlineModules =
+            import.meta.env.VITE_NATIVE_INLINE_RUNTIME === '1'
+              ? await Promise.all([
+                  import('./nativeInlinePresentation'),
+                  import('./nativeInlineSources'),
+                ])
+              : undefined;
           if (failed) throw Error(STARTUP_ERROR);
           host = await createGuardedNativeProductHost(captured, capturedClose);
           if (failed) throw Error(STARTUP_ERROR);
@@ -132,7 +139,7 @@ export function createNativeProductBootstrap(
             closeGuard,
             context,
           });
-          const presentation: ProductPreferenceServices | undefined = context
+          const preferences: ProductServices | undefined = context
             ? Object.freeze({
                 initialPreferences: preferencesFromDisplay(
                   context.initial.context.display,
@@ -141,6 +148,14 @@ export function createNativeProductBootstrap(
                   application.writePreferences!(preferences),
               })
             : undefined;
+          const inlinePresentation =
+            inlineModules?.[0].createNativeInlinePresentation(
+              undefined,
+              inlineModules[1].createNativeInlineSources(host.workspace),
+            );
+          const presentation = inlinePresentation
+            ? Object.freeze({ ...preferences, ...inlinePresentation })
+            : preferences;
           return Object.freeze({
             application,
             Boundary,

@@ -1363,6 +1363,7 @@ export function ProductRoot({
                   <DocumentRuntime
                     renderer={services.documentRenderer}
                     input={{
+                      identity: `${id}:${editorMount}`,
                       files: { [metadata.logicalPath]: source },
                       entry: metadata.logicalPath,
                       theme: preferences.theme,
@@ -1472,7 +1473,9 @@ export function ProductRoot({
                           rendered: selectedIsNote
                             ? {
                                 active: mode === 'preview',
-                                renderer: services.inlineRenderer,
+                                renderer:
+                                  runtime.inlineRenderer ??
+                                  services.inlineRenderer,
                                 files: { [metadata.logicalPath]: source },
                                 entry: metadata.logicalPath,
                                 theme: preferences.theme,

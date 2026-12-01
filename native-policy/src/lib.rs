@@ -1,4 +1,6 @@
 //! Linux resource boundary; never falls back to spawning an unrestricted preview.
+#[cfg(target_os = "linux")]
+mod control;
 use std::{
     io::Write,
     path::Path,
@@ -6,6 +8,32 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 pub const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
+/// Read one bounded control frame in the unprivileged child. Clean EOF retires
+/// the stream; an incomplete header/body is never a new message boundary.
+#[cfg(target_os = "linux")]
+pub fn read_control_frame(reader: &mut impl std::io::Read) -> Result<Option<Vec<u8>>, String> {
+    let mut header = [0u8; 4];
+    loop {
+        match reader.read(&mut header[..1]) {
+            Ok(0) => return Ok(None),
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err("Preview control header unavailable".into()),
+        }
+    }
+    reader
+        .read_exact(&mut header[1..])
+        .map_err(|_| "Incomplete preview control header")?;
+    let length = u32::from_be_bytes(header) as usize;
+    if length == 0 || length > MAX_HTML_BYTES {
+        return Err("Invalid preview control frame size".into());
+    }
+    let mut bytes = vec![0; length];
+    reader
+        .read_exact(&mut bytes)
+        .map_err(|_| "Incomplete preview control frame")?;
+    Ok(Some(bytes))
+}
 pub const PROPERTIES: &[&str] = &[
     "MemoryMax=512M",
     "MemorySwapMax=0",
@@ -171,6 +199,8 @@ fn verify_cgroup(unit: &str) -> Result<(), String> {
 pub struct Supervisor {
     child: Option<Child>,
     unit: Option<String>,
+    #[cfg(target_os = "linux")]
+    control: Option<control::Writer>,
 }
 impl Supervisor {
     /// Only the owned wait connection, not renderer health or cgroup emptiness.
@@ -185,6 +215,10 @@ impl Supervisor {
         }
     }
     pub fn stop(&mut self) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        {
+            self.control = None;
+        }
         if let Some(unit) = self.unit.as_ref() {
             // systemd owns the complete WebKit process subtree, not only the launcher PID.
             let status = Command::new("systemctl")
@@ -208,11 +242,62 @@ impl Supervisor {
         Ok(())
     }
     pub fn start(&mut self, executable: &Path, html: &str) -> Result<String, String> {
-        if !cfg!(target_os = "linux") {
-            return Err("Native preview requires the validated Linux resource backend; no unrestricted fallback".into());
-        }
         if html.len() > MAX_HTML_BYTES {
             return Err("Preview artifact exceeds 4 MiB".into());
+        }
+        let unit = self.launch(executable, Stdio::piped())?;
+        let input = self.child.as_mut().and_then(|child| child.stdin.take());
+        let Some(mut input) = input else {
+            let _ = self.stop();
+            return Err("Missing child input".into());
+        };
+        let write = input.write_all(html.as_bytes());
+        drop(input);
+        if write.is_err() {
+            let _ = self.stop();
+            return Err("Resource-isolated preview rejected input".into());
+        }
+        Ok(unit)
+    }
+    /// A single admitted service may own multiple views without multiplying budgets.
+    /// Only the trusted host writes this stream; no child message grants authority.
+    #[cfg(target_os = "linux")]
+    pub fn start_stream(&mut self, executable: &Path, initial: &[u8]) -> Result<String, String> {
+        control::validate(initial)?;
+        let (reader, writer) =
+            std::os::unix::net::UnixStream::pair().map_err(|error| error.to_string())?;
+        let writer = control::Writer::new(writer)?;
+        let input = Stdio::from(std::os::fd::OwnedFd::from(reader));
+        let unit = self.launch(executable, input)?;
+        self.control = Some(writer);
+        if let Err(error) = self.send_control(initial) {
+            let _ = self.stop();
+            return Err(error);
+        }
+        Ok(unit)
+    }
+    /// Bytes reaching the kernel do not establish publication or a live renderer.
+    #[cfg(target_os = "linux")]
+    pub fn send_control(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if !self.connection_active()? {
+            return Err("Preview connection has ended".into());
+        }
+        self.control
+            .as_mut()
+            .ok_or("Preview control stream is not active")?
+            .send(bytes)
+    }
+    /// Wait for one native-applied sequence. Renderer messages are never receipts.
+    #[cfg(target_os = "linux")]
+    pub fn wait_control_applied(&mut self, sequence: u64) -> Result<(), String> {
+        self.control
+            .as_mut()
+            .ok_or("Preview control stream is not active")?
+            .wait_applied(sequence, std::time::Duration::from_secs(3))
+    }
+    fn launch(&mut self, executable: &Path, input: Stdio) -> Result<String, String> {
+        if !cfg!(target_os = "linux") {
+            return Err("Native preview requires the validated Linux resource backend; no unrestricted fallback".into());
         }
         self.stop()?;
         let manager = Command::new("systemctl")
@@ -257,19 +342,17 @@ impl Supervisor {
             "WEBKIT_DISABLE_DMABUF_RENDERER",
         ]
         .into_iter()
-        .filter_map(|name| {
-            (std::env::var(name).ok().as_deref() == Some("1")).then(|| format!("{name}=1"))
-        });
+        .filter(|name| std::env::var(*name).ok().as_deref() == Some("1"))
+        .map(|name| format!("{name}=1"));
         args.splice(index..index, graphics.chain(render));
-        let mut child = Command::new("systemd-run")
+        let child = Command::new("systemd-run")
             .args(args)
-            .stdin(Stdio::piped())
+            .stdin(input)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
         self.unit = Some(unit.clone());
-        let mut input = child.stdin.take().ok_or("Missing child input")?;
         self.child = Some(child);
         // The child blocks on stdin before creating WebKit. Verify real cgroup
         // controller files before sending any author artifact, not just unit properties.
@@ -299,15 +382,11 @@ impl Supervisor {
             Err("Preview resource unit did not become active".into())
         })();
         if let Err(error) = ready {
-            drop(input);
+            if let Some(child) = self.child.as_mut() {
+                drop(child.stdin.take());
+            }
             let _ = self.stop();
             return Err(error);
-        }
-        let write = input.write_all(html.as_bytes());
-        drop(input);
-        if write.is_err() {
-            let _ = self.stop();
-            return Err("Resource-isolated preview rejected input".into());
         }
         Ok(unit)
     }
@@ -315,6 +394,165 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn control_acknowledgements_are_exact_bounded_and_fail_closed() {
+        use std::{
+            io::Write,
+            os::unix::net::UnixStream,
+            time::{Duration, Instant},
+        };
+        let (writer, mut child) = UnixStream::pair().unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        child.write_all(&1u64.to_be_bytes()).unwrap();
+        writer.wait_applied(1, Duration::from_millis(100)).unwrap();
+        child.write_all(&3u64.to_be_bytes()).unwrap();
+        assert!(writer.wait_applied(2, Duration::from_millis(100)).is_err());
+        assert!(writer.send(b"must not append").is_err());
+        let (writer, mut child) = UnixStream::pair().unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        child.write_all(&[0, 0, 0, 0]).unwrap();
+        let start = Instant::now();
+        assert!(writer.wait_applied(1, Duration::from_millis(30)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(writer.send(b"retired").is_err());
+        let (writer, child) = UnixStream::pair().unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        drop(child);
+        assert!(writer.wait_applied(1, Duration::from_millis(100)).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn control_reader_rejects_truncation_and_invalid_lengths_before_body_reads() {
+        use std::io::Cursor;
+        assert_eq!(
+            read_control_frame(&mut Cursor::new(Vec::<u8>::new())).unwrap(),
+            None
+        );
+        for bytes in [
+            vec![0],
+            vec![0, 0, 0],
+            vec![0, 0, 0, 0],
+            ((MAX_HTML_BYTES + 1) as u32).to_be_bytes().to_vec(),
+            vec![0, 0, 0, 2, b'x'],
+        ] {
+            assert!(read_control_frame(&mut Cursor::new(bytes)).is_err());
+        }
+        let mut bytes = Vec::new();
+        for value in [b"first".as_slice(), b"second".as_slice()] {
+            bytes.extend_from_slice(&(value.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(value);
+        }
+        let mut input = Cursor::new(bytes);
+        assert_eq!(
+            read_control_frame(&mut input).unwrap(),
+            Some(b"first".to_vec())
+        );
+        assert_eq!(
+            read_control_frame(&mut input).unwrap(),
+            Some(b"second".to_vec())
+        );
+        assert_eq!(read_control_frame(&mut input).unwrap(), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn invalid_stream_initialization_never_launches_or_releases_an_existing_identity() {
+        let mut supervisor = Supervisor::default();
+        for bytes in [Vec::new(), vec![0; MAX_HTML_BYTES + 1]] {
+            assert!(supervisor
+                .start_stream(Path::new("/must-not-execute"), &bytes)
+                .is_err());
+            assert!(supervisor.child.is_none());
+            assert!(supervisor.unit.is_none());
+        }
+        assert!(supervisor.send_control(b"no admitted stream").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn control_frames_keep_order_and_validate_before_dispatch() {
+        use std::{io::Read, os::unix::net::UnixStream};
+        let (writer, mut reader) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            .unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        assert!(writer.send(&[]).is_err());
+        assert!(writer.send(&vec![0; MAX_HTML_BYTES + 1]).is_err());
+        let expected = vec![b"first frame".to_vec(), vec![b'x'; 256 * 1024]];
+        let observed = expected.clone();
+        let receiver = std::thread::spawn(move || {
+            for value in observed {
+                let mut header = [0; 4];
+                reader.read_exact(&mut header).unwrap();
+                assert_eq!(u32::from_be_bytes(header) as usize, value.len());
+                let mut bytes = vec![0; value.len()];
+                reader.read_exact(&mut bytes).unwrap();
+                assert_eq!(bytes, value);
+            }
+        });
+        for value in expected {
+            writer.send(&value).unwrap();
+        }
+        receiver.join().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn blocked_control_delivery_is_bounded_and_cannot_append_after_a_partial_frame() {
+        use std::{
+            io::Read,
+            os::unix::net::UnixStream,
+            time::{Duration, Instant},
+        };
+        let (writer, mut reader) = UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        let payload = vec![b'x'; MAX_HTML_BYTES];
+        let started = Instant::now();
+        let mut failed = false;
+        for _ in 0..8 {
+            if writer.send(&payload).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        assert!(failed, "A parked reader must eventually apply backpressure");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "Delivery may not wait indefinitely"
+        );
+        let mut bytes = [0; 8192];
+        let mut received = 0;
+        loop {
+            match reader.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(n) => received += n,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(received > 0);
+        assert!(writer.send(b"must not follow an uncertain frame").is_err());
+        assert_eq!(
+            reader.read(&mut bytes).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn disconnected_control_delivery_retires_the_channel() {
+        use std::os::unix::net::UnixStream;
+        let (writer, reader) = UnixStream::pair().unwrap();
+        let mut writer = control::Writer::new(writer).unwrap();
+        drop(reader);
+        assert!(writer.send(b"first").is_err());
+        assert!(writer.send(b"later").is_err());
+    }
+
     #[test]
     fn runtime_identity_refuses_silent_namespace_fallback_and_privileges() {
         let status = "Uid:\t1000\t1000\t1000\t1000\nNoNewPrivs:\t1\n";

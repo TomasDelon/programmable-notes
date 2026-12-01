@@ -4,10 +4,21 @@ mod downloads;
 mod editor_close;
 #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
 mod inline_fixture_geometry;
-#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "local-inline-fixture", feature = "local-inline-runtime")
+))]
 mod inline_fixture_session;
 #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
 mod local_inline;
+#[cfg(all(feature = "local-inline-fixture", feature = "local-inline-runtime"))]
+compile_error!("Select one optional inline build, never both owners");
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod inline_geometry;
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod inline_protocol;
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod native_inline_runtime;
 #[cfg(target_os = "linux")]
 mod preview_activation;
 #[cfg(target_os = "linux")]
@@ -54,6 +65,9 @@ async fn start_preview(
     html: String,
 ) -> Result<String, String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     if !cfg!(feature = "custom-protocol") {
         return Err("Native preview requires an embedded-asset build; tauri dev cannot cross the private network boundary".into());
     }
@@ -78,6 +92,9 @@ async fn start_preview(
 #[tauri::command]
 async fn stop_preview(window: WebviewWindow, state: tauri::State<'_, Host>) -> Result<(), String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     let supervisor = state.supervisor.clone();
     tauri::async_runtime::spawn_blocking(move || {
         supervisor
@@ -94,6 +111,9 @@ async fn preview_connection_active(
     state: tauri::State<'_, Host>,
 ) -> Result<bool, String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     let supervisor = state.supervisor.clone();
     tauri::async_runtime::spawn_blocking(move || {
         supervisor
@@ -190,11 +210,27 @@ fn main() {
             #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
             local_inline::native_inline_layout,
             #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
-            local_inline::native_inline_stop
+            local_inline::native_inline_stop,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_begin,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_attach,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_detach,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_layout,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_status,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_stop
         ]);
     #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
     {
         builder = builder.manage(local_inline::Fixture::default());
+    }
+    #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+    {
+        builder = builder.manage(native_inline_runtime::Runtime::default());
     }
 
     if !child {

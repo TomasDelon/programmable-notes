@@ -42,7 +42,7 @@ SOURCES = (
     "scripts/native-inline-react-v1/host/src/main.rs", "scripts/native-inline-react-v1/host/build.rs",
     "scripts/native-inline-react-v1/host/Cargo.toml", "scripts/native-inline-react-v1/host/Cargo.lock",
     "scripts/native-inline-react-v1/compile.mjs", "scripts/native-inline-react-v1/document.mdx",
-    "native-policy/src/lib.rs", "native-policy/Cargo.toml", "native-policy/Cargo.lock",
+    "native-policy/src/lib.rs", "native-policy/src/control.rs", "native-policy/Cargo.toml", "native-policy/Cargo.lock",
     "package.json", "package-lock.json", ".nvmrc",
 )
 PAYLOAD = MappingProxyType({

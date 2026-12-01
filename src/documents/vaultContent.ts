@@ -1,5 +1,6 @@
 import { validContextPath } from './context';
 import { MAX_FILE_BYTES } from './workspace';
+import { recoveryDigest } from './recovery';
 
 export interface VaultContentRequest {
   readonly vaultId: string;
@@ -91,4 +92,17 @@ export function decodeVaultContent(
     });
   }
   return result;
+}
+
+export async function vaultSourceDigestsMatch(
+  entries: readonly VaultContentEntry[],
+) {
+  const matches = await Promise.all(
+    entries.map(
+      async (entry) =>
+        entry.status === 'unavailable' ||
+        (await recoveryDigest(entry.source)) === entry.revision,
+    ),
+  );
+  return matches.every(Boolean);
 }

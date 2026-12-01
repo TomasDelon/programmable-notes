@@ -64,6 +64,18 @@ fn main() {
         "native_inline_layout",
         #[cfg(feature = "local-inline-fixture")]
         "native_inline_stop",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_begin",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_attach",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_detach",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_layout",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_status",
+        #[cfg(feature = "local-inline-runtime")]
+        "native_runtime_stop",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

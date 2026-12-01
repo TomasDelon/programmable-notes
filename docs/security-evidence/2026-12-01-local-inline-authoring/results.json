@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "scope": "Optional authored inline X11 candidate and resource observations",
+  "images": {
+    "programmable-notes": "5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc",
+    "pn-local-inline-runtime": "282b9f7ab95574d3f7ed9a5d53ab1db354ac8d55e264b32faf9c0455f5b25664"
+  },
+  "defaultRuntimeEnabled": false,
+  "productAccepted": false,
+  "imports": {
+    "result": "passed",
+    "independentCounters": true,
+    "proseAutosavePreservedState": true,
+    "undoPreservedState": true,
+    "sameSizeModuleReload": true,
+    "switchStoppedService": true
+  },
+  "layout": {
+    "result": "passed",
+    "physicalTabAndTyping": true,
+    "tabReturnedToEditor": true,
+    "partialClip": [605, 785, 720],
+    "restoredStateAfterResize": true,
+    "explicitStop": true
+  },
+  "permissions": {
+    "result": "passed",
+    "bridgeAbsent": true,
+    "popupAndConfirmationDenied": true,
+    "fixtureNetworkAndFileDenied": true,
+    "legacyStartDenied": true
+  },
+  "cpu": {
+    "result": "passed",
+    "seccompWebKit": 1,
+    "autosaveWhileChildBusy": true,
+    "descendantCount": 8,
+    "cleanupMs": 172.7473910000008,
+    "explicitStop": true
+  },
+  "limits": {
+    "memoryMaxBytes": 536870912,
+    "swapMaxBytes": 0,
+    "cpuQuotaPercent": 25,
+    "tasksMax": 128,
+    "distinctNetworkNamespaces": true,
+    "noNewPrivileges": true
+  },
+  "memory": [
+    {
+      "scenario": "memory",
+      "result": "failed",
+      "peakObservedBytes": 536649728,
+      "kernelResult": "oom-kill",
+      "trustedJournalResult": true,
+      "autosaveWhileChildBusy": true,
+      "interactiveRebuildVisible": true,
+      "descendantCount": 8
+    },
+    {
+      "scenario": "memory-pages",
+      "result": "failed",
+      "peakObservedBytes": 530501632,
+      "kernelResult": "oom-kill",
+      "trustedJournalResult": true,
+      "autosaveWhileChildBusy": true,
+      "interactiveRebuildVisible": true,
+      "descendantCount": 8
+    }
+  ],
+  "naturalExpiry": {
+    "busyTest": "cancelled",
+    "idle": {
+      "result": "passed",
+      "observedUnitLifeMs": 59932.74402300001,
+      "peakObservedBytes": 64802816,
+      "descendantCount": 8,
+      "trustedJournalResult": true,
+      "rebuildPhysicalClick": true,
+      "rebuildStopped": true
+    }
+  },
+  "headless": {
+    "policy": 13,
+    "defaultHost": 57,
+    "runtimeHost": 67,
+    "runtimeHelper": 14,
+    "fixedHost": 61,
+    "fixedHelper": 14,
+    "fixedGuestHost": 12
+  },
+  "applicationInputs": {
+    "files": 2320,
+    "sha256": "78a8b6a6572bb7be7e091e3a53a6fa14b682f0285e406925b4c3a7ca601f24bf"
+  },
+  "javascript": {
+    "units": 1569,
+    "tooling": 462,
+    "chromium": 225,
+    "pages": 9,
+    "d1": 4
+  }
+}

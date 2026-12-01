@@ -1,0 +1,27 @@
+{
+  "app": {
+    "security": {
+      "capabilities": [
+        "editor",
+        {
+          "identifier": "local-inline-runtime",
+          "description": "Optional authored same-window runtime candidate. Full native matrix required before production.",
+          "local": true,
+          "windows": ["editor"],
+          "webviews": ["editor"],
+          "permissions": [
+            "allow-native-runtime-begin",
+            "allow-native-runtime-attach",
+            "allow-native-runtime-detach",
+            "allow-native-runtime-layout",
+            "allow-native-runtime-status",
+            "allow-native-runtime-stop"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

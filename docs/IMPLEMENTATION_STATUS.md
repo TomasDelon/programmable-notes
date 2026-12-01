@@ -19,8 +19,17 @@ now embeds a supervised constant React counter/input between real paragraphs in
 the existing Linux editor window. Physical input, keyboard/Unicode clipboard,
 prose autosave with retained component state, scroll/resize hiding and successful
 switch cleanup pass on the explicit X11 diagnostic. Its feature/config/ACL are
-separate from the production build. Unsaved authored snapshots/imports, complete
-containment and native presentation acceptance remain open; A09/A11 are not passed.
+separate from the production build.
+
+The [optional authored inline build](security-evidence/2026-12-01-local-inline-authoring/README.md)
+now compiles accepted editor text and scoped local imports. Two authored
+components shared one service and retained independent state through prose
+autosave and Undo. Focus, partial resize, import replacement, switch cleanup,
+selected permission refusals and editor autosave under CPU pressure were
+verified locally. The two memory journeys ended at an unverified final
+navigation step after observed kernel containment and a fresh counter rebuild.
+Full containment and installed-candidate acceptance remain open. The default
+package still disables authored inline React.
 
 Ordinary writing after a final formula and the owner's invalid/incomplete TeX
 examples pass actual local WebKitGTK keyboard controls. Resolved wikilink opening
