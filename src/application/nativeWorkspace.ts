@@ -1244,7 +1244,10 @@ export function createNativeWorkspace(
       return session;
     },
     select,
-    choose: (restore = false, onActivated?: (displayPath: string) => void) =>
+    choose: (
+      restore = false,
+      onActivated?: (displayPath: string, vaultId: string) => void,
+    ) =>
       run('choose', async () => {
         if (associations.size || cleanupCount())
           throw Error(
@@ -1282,7 +1285,7 @@ export function createNativeWorkspace(
         recovery?.select(vaultId);
         void moveRecovery?.select(vaultId);
         notify();
-        onActivated?.(displayPath);
+        onActivated?.(displayPath, vaultId);
         await index(vaultId);
         const scope = vault,
           generation = inventoryGeneration;

@@ -4,7 +4,7 @@ import type { VaultContentRequest } from './vaultContent';
 import type { VaultMoveRequest } from './vaultMove';
 import type { CopyRecoveryInput } from './conflictCopyRecovery';
 import type { ConflictCopyRequest } from './conflictCopy';
-import type { DesktopContextInput } from './context';
+import type { DesktopContextInput, DesktopRecentsInput } from './context';
 import type {
   NativeInventoryEntry,
   NativeVaultInventoryInput,
@@ -108,6 +108,8 @@ export const nativeDocuments = {
     invoke<unknown>('move_vault_file', { input }),
   moveVaultFile: (input: VaultMoveRequest) =>
     invoke<unknown>('move_vault_file', { input }),
+  recentDocuments: (input: DesktopRecentsInput) =>
+    invoke<unknown>('desktop_recents', { input }),
   contextRead: () => invoke<unknown>('desktop_context_read'),
   contextWrite: (input: DesktopContextInput) =>
     invoke<unknown>('desktop_context_write', { input }),

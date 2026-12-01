@@ -24,7 +24,7 @@
 - [x] Compare the actual web and Linux sidebar interaction and CSS. Cover search, recents, collapsible Documents, Connections, creation, and expanding folder rows.
 - [x] Reuse the web sidebar layout and meaningful shared controls in ProductRoot. Keep native vault and recovery actions accessible in the appropriate state. Expose file actions only where native behavior has been verified.
 - [x] Verify the packaged tabs, current-session recents and collapsible Documents on Linux.
-- [ ] Store recent paths in a separate private, bounded shelf keyed by the validated native vault identity. Match the web's stable order, removal and Show more behavior. Replaying a last-note selection at startup leaves the shelf unchanged. Serialize ordered add and remove mutations against the current shelf so quick edits or a second window preserve both operations.
+- [x] Store recent paths in a separate private, bounded shelf keyed by the validated native vault identity. Match the web's stable order, removal and Show more behavior. Replaying a last-note selection at startup leaves the shelf unchanged. Serialize ordered add and remove mutations against the current shelf so quick edits or a second window preserve both operations.
 - [ ] Use the native chooser and exclusive-create authority for import. Verify cancellation, mixed selections, duplicate basenames and partial results. Reuse shared sidebar file actions as the underlying operations pass acceptance.
 - [ ] Verify the complete sidebar keyboard, search and file navigation journey against the web reference.
 

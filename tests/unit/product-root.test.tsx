@@ -204,6 +204,40 @@ it('uses the workspace sections for native recent notes and collapsible document
   expect(sidebar.getByRole('button', { name: 'Open other.mdx' })).toBeVisible();
 });
 
+it('shows the first seven recent files in visit order and expands to the rest', async () => {
+  const paths = Array.from({ length: 9 }, (_, i) => `Note ${9 - i}.md`);
+  fixture({ files: Object.fromEntries(paths.map((path) => [path, original])) });
+  await chooseAndOpen(paths[0]);
+  for (const path of paths.slice(1)) {
+    openNavigation();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open ' + path }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('complementary', { name: 'Document navigation' }),
+      ).toBeNull(),
+    );
+  }
+  openNavigation();
+  const recent = within(
+    screen.getByRole('region', { name: 'Recent documents' }),
+  );
+  const shown = () =>
+    recent
+      .getAllByRole('button', { name: /^Open recent / })
+      .map((button) => button.getAttribute('aria-label'));
+  expect(shown()).toEqual(
+    paths.slice(0, 7).map((path) => 'Open recent ' + path),
+  );
+  fireEvent.click(recent.getByRole('button', { name: 'Show 2 more' }));
+  expect(shown()).toEqual(paths.map((path) => 'Open recent ' + path));
+  fireEvent.click(recent.getByRole('button', { name: 'Show less' }));
+  expect(shown()).toEqual(
+    paths.slice(0, 7).map((path) => 'Open recent ' + path),
+  );
+});
+
 it('exports through note details with the exact accepted source and keeps the editor open', async () => {
   let resolve!: (outcome: string) => void;
   const exportSource = vi.fn(

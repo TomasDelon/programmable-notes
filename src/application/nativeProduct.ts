@@ -3,7 +3,11 @@ import { canAdoptReviewedDisk } from './autosave';
 import {
   decodeContextWrite,
   decodeDesktopDisplay,
+  decodeRecentPaths,
+  MAX_RECENT_PATHS,
+  validContextPath,
   type DesktopContextInput,
+  type DesktopRecentsInput,
 } from '../documents/context';
 import type { MoveWitness } from '../documents/vaultMove';
 import { displayFromPreferences } from '../product/productPreferences';
@@ -136,7 +140,17 @@ export function createNativeProduct(
     setCloseState,
     preserveAttempt: persistAttempt,
     closeGuard,
+    recents: accessRecents,
   } = services;
+  let recentShelf: {
+    vaultId: string;
+    generation: number;
+    paths: readonly string[];
+    lane: Promise<void>;
+    pending: number;
+    retiring: boolean;
+  } | null = null;
+  let choosingVault = false;
   const updatePort = services.updates ? { ...services.updates } : undefined;
   const contextPort = services.context ? { ...services.context } : undefined;
   const contextWritable = contextPort?.initial.writable === true;
@@ -585,6 +599,10 @@ export function createNativeProduct(
         : {}),
       pendingCopies: state.pendingCopies,
       pendingMoves: state.pendingMoves,
+      recentPaths:
+        recentShelf && recentShelf.vaultId === state.vault?.vaultId
+          ? recentShelf.paths
+          : [],
       vaultScope: state.vault?.vaultId ?? null,
       vaultLabel: state.vault?.displayPath ?? null,
       inventoryStale: state.inventoryStale,
@@ -823,6 +841,106 @@ export function createNativeProduct(
     } catch {
       /* Context persistence never owns document selection. */
     }
+  }
+  function queueRecent(
+    shelf: NonNullable<typeof recentShelf>,
+    input: DesktopRecentsInput,
+  ) {
+    if (!accessRecents) return;
+    const generation = ++shelf.generation;
+    shelf.pending++;
+    shelf.lane = shelf.lane.then(async () => {
+      try {
+        if (shelf !== recentShelf) return;
+        const paths = decodeRecentPaths(await accessRecents(input));
+        if (shelf === recentShelf && shelf.generation === generation) {
+          shelf.paths = paths;
+          refresh();
+        }
+      } catch {
+        // A shelf can remain session-only. Source and recovery are independent.
+      } finally {
+        shelf.pending--;
+      }
+    });
+  }
+  async function drainRecentWork(retire = false) {
+    const shelf = recentShelf;
+    if (!shelf) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expired = false;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        expired = true;
+        resolve();
+      }, 5_000);
+    });
+    try {
+      // Changes made while the outgoing vault is still visible can append
+      // to the lane. Close and switch stay available if transport stops.
+      while (shelf.pending && !expired) {
+        await Promise.race([shelf.lane, deadline]);
+      }
+    } finally {
+      clearTimeout(timer);
+      if (retire) shelf.retiring = true;
+    }
+  }
+  function changeRecent(action: 'add' | 'remove', path: string) {
+    const shelf = recentShelf;
+    if (
+      !shelf ||
+      shelf.retiring ||
+      shelf.vaultId !== workspace.state().vault?.vaultId ||
+      !validContextPath(path)
+    )
+      return;
+    if (action === 'remove')
+      shelf.paths = Object.freeze(
+        shelf.paths.filter((entry) => entry !== path),
+      );
+    else if (!shelf.paths.includes(path))
+      shelf.paths = Object.freeze(
+        [...shelf.paths, path].slice(-MAX_RECENT_PATHS),
+      );
+    queueRecent(shelf, { action, vaultId: shelf.vaultId, relativePath: path });
+    refresh();
+  }
+  function moveRecent(previous: string, destination: string) {
+    const shelf = recentShelf;
+    if (
+      !shelf ||
+      shelf.vaultId !== workspace.state().vault?.vaultId ||
+      previous === destination ||
+      !validContextPath(previous) ||
+      !validContextPath(destination)
+    )
+      return;
+    if (shelf.paths.includes(previous))
+      shelf.paths = Object.freeze(
+        shelf.paths
+          .filter((path) => path !== destination)
+          .map((path) => (path === previous ? destination : path)),
+      );
+    queueRecent(shelf, {
+      action: 'move',
+      vaultId: shelf.vaultId,
+      previous,
+      destination,
+    });
+  }
+  function adoptRecentMove(
+    sessionId: string,
+    previous: string,
+    destination: string,
+  ) {
+    const current = workspace.state();
+    const moved = current.sessions.find(
+      (entry) => entry.sessionId === sessionId,
+    );
+    if (moved?.logicalPath !== destination) return;
+    moveRecent(previous, destination);
+    if (current.selectedSessionId === sessionId) rememberContext(destination);
   }
   async function drainAuxiliary() {
     const captured = auxiliaryLane;
@@ -1084,6 +1202,7 @@ export function createNativeProduct(
   }
   async function drainCloseWork() {
     await drainAuxiliary();
+    await drainRecentWork();
     for (;;) {
       const hints = hintQueue,
         recovery = recoveryQueue;
@@ -1322,6 +1441,12 @@ export function createNativeProduct(
                   );
               },
             );
+            if (result === 'confirmed')
+              adoptRecentMove(
+                expected.sessionId,
+                expected.logicalPath,
+                destinationPath,
+              );
             refresh();
             return result;
           },
@@ -1345,7 +1470,10 @@ export function createNativeProduct(
           },
           async inspectDocumentMove(id: string) {
             admitted();
+            const move = workspace.controller.state(id).move;
             const result = await workspace.inspectDocumentMove!(id);
+            if (result === 'confirmed' && move)
+              adoptRecentMove(id, move.sourcePath, move.destinationPath);
             refresh();
             return result;
           },
@@ -1614,6 +1742,10 @@ export function createNativeProduct(
       return metadata;
     },
     chooseVault: async (restore = false) => {
+      admitted();
+      if (choosingVault) throw Error('A vault choice is already in progress.');
+      choosingVault = true;
+      const outgoingShelf = recentShelf;
       const generation = ++structuralGeneration;
       const hint = contextHint;
       const previousPath = (displayPath: string) =>
@@ -1621,14 +1753,35 @@ export function createNativeProduct(
       const choice: {
         value?: NonNullable<Awaited<ReturnType<typeof workspace.choose>>>;
       } = {};
-      await perform(async () => {
-        choice.value = await workspace.choose(
-          restore,
-          restore
-            ? undefined
-            : (displayPath) => rememberContext(previousPath(displayPath)),
-        );
-      }, true);
+      try {
+        if (outgoingShelf?.pending) {
+          await drainRecentWork(true);
+          if (generation !== structuralGeneration) return;
+        } else if (outgoingShelf) {
+          outgoingShelf.retiring = true;
+        }
+        await perform(async () => {
+          choice.value = await workspace.choose(
+            restore,
+            (displayPath, vaultId) => {
+              const shelf = {
+                vaultId,
+                generation: 0,
+                paths: [],
+                lane: Promise.resolve(),
+                pending: 0,
+                retiring: false,
+              };
+              recentShelf = shelf;
+              queueRecent(shelf, { action: 'read', vaultId });
+              if (!restore) rememberContext(previousPath(displayPath));
+            },
+          );
+        }, true);
+      } finally {
+        if (outgoingShelf) outgoingShelf.retiring = false;
+        choosingVault = false;
+      }
       if (!choice.value) return;
       const selected = choice.value;
       const path = restore
@@ -1656,12 +1809,22 @@ export function createNativeProduct(
       };
     },
     refreshInventory: () => perform(() => workspace.refreshInventory()),
-    open: (path, stillCurrent) => {
+    open: (path, stillCurrent, recordRecent = true) => {
       structuralGeneration++;
       return perform(async () => {
-        await workspace.open(path, stillCurrent);
-        if (stillCurrent?.() !== false) rememberContext(path);
+        const session = await workspace.open(path, stillCurrent);
+        if (
+          workspace.state().selectedSessionId === session &&
+          stillCurrent?.() !== false
+        ) {
+          rememberContext(path);
+          if (recordRecent) changeRecent('add', path);
+        }
       });
+    },
+    removeRecent(path) {
+      admitted();
+      changeRecent('remove', path);
     },
     ...(workspace.createDirectory
       ? {
@@ -1674,16 +1837,18 @@ export function createNativeProduct(
       return perform(async () => {
         await workspace.create(path, source);
         rememberContext(path);
+        changeRecent('add', path);
       });
     },
     select(id) {
       structuralGeneration++;
       admitted();
       workspace.select(id);
-      rememberContext(
-        workspace.state().sessions.find((entry) => entry.sessionId === id)
-          ?.logicalPath ?? null,
-      );
+      const path = workspace
+        .state()
+        .sessions.find((entry) => entry.sessionId === id)?.logicalPath;
+      rememberContext(path ?? null);
+      if (path) changeRecent('add', path);
       refresh();
     },
     retrySave: (id) =>

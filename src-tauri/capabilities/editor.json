@@ -15,6 +15,7 @@
     "allow-vault-inventory",
     "allow-desktop-context-read",
     "allow-desktop-context-write",
+    "allow-desktop-recents",
     "allow-open-vault-sources",
     "allow-create-vault-source",
     "allow-create-vault-directory",

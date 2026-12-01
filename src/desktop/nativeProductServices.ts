@@ -23,7 +23,11 @@ type RecoveryPorts = Pick<
   Partial<
     Pick<
       typeof nativeDocuments,
-      'snapshots' | 'contextRead' | 'contextWrite' | 'exportSource'
+      | 'snapshots'
+      | 'contextRead'
+      | 'contextWrite'
+      | 'recentDocuments'
+      | 'exportSource'
     >
   >;
 // A schema-1 snapshot's immutable fields, in wire-independent order.

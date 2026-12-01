@@ -13,10 +13,12 @@ after a normal restart. A replacement directory at the original path was
 refused. Preview now accepts deletion of previously saved text on the first,
 middle and final soft lines and continues saving. The final-character journey
 preserved exact Undo and Redo.
-The sidebar uses the web tabs, search and section styles with current-session
-recents, collapsible Documents and Connections. The Linux journey passed all
-three paths on the installed user-local executable. Full web feature parity and
-Linux production acceptance remain open. See the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
+The sidebar uses the web tabs, search and section styles with collapsible
+Documents and Connections. The installed user-local build passed packaged
+Linux verification for persistent Recents in visit order, removing a selected note's shortcut across restart,
+exact Preview deletion and closing with a retained attempt. Native import,
+the full keyboard journey and Linux production acceptance remain open. See
+the [editor reliability plan](docs/superpowers/plans/2026-12-01-linux-editor-reliability.md)
 and [Linux package evidence](docs/security-evidence/2026-12-01-editor-reliability/README.md).
 
 An OS close request now keeps an exact Preview recovery draft before clean
@@ -157,6 +159,6 @@ its activation environment. Never restart that bus or use blind global input.
 
 Safe concurrent replacement still has unresolved last-check/rename and late-writer
 risks. Inspection/copy do not prove replacement. Folder moves, linked rewrites,
-Trash, recents and attachments remain open. Signed updates still need immutable
+Trash, native import and attachments remain open. Signed updates still need immutable
 handoff and approved feed/key custody. The [Linux acceptance record](docs/security-evidence/2026-12-01-linux-acceptance/README.md)
 tracks the remaining A01–A12 evidence and the separate A13 distribution gate.

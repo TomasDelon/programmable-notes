@@ -282,3 +282,109 @@ fn restores_only_the_same_previously_authorized_vault() {
     fs::write(path.join("example.md"), b"replacement").unwrap();
     assert!(context::restore_vault(&f.root()).is_none());
 }
+
+#[test]
+fn recent_shortcuts_keep_web_order_and_scope_across_reopened_vaults() {
+    use native_documents::{context::RecentChange, Vault};
+    let f = Fixture::new();
+    let a_path = f.0.join("a");
+    let b_path = f.0.join("b");
+    fs::create_dir(&a_path).unwrap();
+    fs::create_dir(&b_path).unwrap();
+    let a = Vault::select_authorized(&a_path).unwrap();
+    let b = Vault::select_authorized(&b_path).unwrap();
+    assert!(context::recent_paths(&f.root(), &a).unwrap().is_empty());
+    assert!(!f.root().exists());
+
+    let add = |vault, path: &str| {
+        context::change_recents(&f.root(), vault, RecentChange::Add(path.into())).unwrap()
+    };
+    assert_eq!(add(&a, "one.md"), ["one.md"]);
+    assert_eq!(add(&a, "two.mdx"), ["one.md", "two.mdx"]);
+    assert_eq!(add(&a, "one.md"), ["one.md", "two.mdx"]);
+    assert_eq!(add(&b, "two.mdx"), ["two.mdx"]);
+    assert_eq!(
+        context::change_recents(&f.root(), &a, RecentChange::Remove("one.md".into())).unwrap(),
+        ["two.mdx"]
+    );
+
+    let reopened = Vault::select_authorized(&a_path).unwrap();
+    assert_eq!(
+        context::recent_paths(&f.root(), &reopened).unwrap(),
+        ["two.mdx"]
+    );
+    assert_eq!(add(&reopened, "one.md"), ["two.mdx", "one.md"]);
+    assert!(context::change_recents(
+        &f.root(),
+        &reopened,
+        RecentChange::Add("../elsewhere.md".into())
+    )
+    .is_err());
+    let moved = context::change_recents(
+        &f.root(),
+        &reopened,
+        RecentChange::Move {
+            previous: "two.mdx".into(),
+            destination: "renamed.mdx".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(moved, ["renamed.mdx", "one.md"]);
+    let moved_unlisted = context::change_recents(
+        &f.root(),
+        &reopened,
+        RecentChange::Move {
+            previous: "not-listed.md".into(),
+            destination: "other.md".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(moved_unlisted, moved);
+
+    for i in 1..=31 {
+        add(&reopened, &format!("note-{i}.md"));
+    }
+    let recent = context::recent_paths(&f.root(), &reopened).unwrap();
+    assert_eq!(recent.len(), 30);
+    assert_eq!(recent.first().unwrap(), "note-2.md");
+    assert_eq!(recent.last().unwrap(), "note-31.md");
+
+    fs::rename(&a_path, f.0.join("original")).unwrap();
+    fs::create_dir(&a_path).unwrap();
+    let replacement = Vault::select_authorized(&a_path).unwrap();
+    assert!(context::recent_paths(&f.root(), &replacement)
+        .unwrap()
+        .is_empty());
+    assert_eq!(context::recent_paths(&f.root(), &b).unwrap(), ["two.mdx"]);
+}
+
+#[test]
+fn recent_changes_from_two_windows_merge_and_unsafe_state_is_retained() {
+    use native_documents::{context::RecentChange, Vault};
+    use std::sync::Barrier;
+    let f = Fixture::new();
+    let vault_path = f.0.join("vault");
+    fs::create_dir(&vault_path).unwrap();
+    let first = Vault::select_authorized(&vault_path).unwrap();
+    let second = Vault::select_authorized(&vault_path).unwrap();
+    let root = f.root();
+    context::change_recents(&root, &first, RecentChange::Add("old.md".into())).unwrap();
+    let both = Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            both.wait();
+            context::change_recents(&root, &first, RecentChange::Add("new.md".into())).unwrap();
+        });
+        scope.spawn(|| {
+            both.wait();
+            context::change_recents(&root, &second, RecentChange::Remove("old.md".into())).unwrap();
+        });
+    });
+    assert_eq!(context::recent_paths(&root, &first).unwrap(), ["new.md"]);
+
+    let shelf = root.join("recents-v1.json");
+    fs::write(&shelf, b"preserve malformed state").unwrap();
+    assert!(context::recent_paths(&root, &first).is_err());
+    assert!(context::change_recents(&root, &first, RecentChange::Add("newer.md".into())).is_err());
+    assert_eq!(fs::read(&shelf).unwrap(), b"preserve malformed state");
+}

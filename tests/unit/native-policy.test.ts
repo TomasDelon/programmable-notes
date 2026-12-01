@@ -21,6 +21,7 @@ it('restricts the entire configured capability union to the editor and registere
     'allow-create-vault-source',
     'allow-desktop-context-read',
     'allow-desktop-context-write',
+    'allow-desktop-recents',
     'allow-desktop-update-check',
     'allow-desktop-update-install',
     'allow-editor-close-state',

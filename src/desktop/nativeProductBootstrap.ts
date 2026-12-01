@@ -133,17 +133,26 @@ export function createNativeProductBootstrap(
               },
             };
           }
+          const readOrChangeRecents = captured.recentDocuments;
           const application = createNativeProduct(host.workspace, {
             ...host.services,
             updates,
             closeGuard,
             context,
+            recents: readOrChangeRecents
+              ? async (input) => {
+                  if (failed) throw Error(FATAL_ERROR);
+                  const paths = await readOrChangeRecents(input);
+                  if (failed) throw Error(FATAL_ERROR);
+                  return paths;
+                }
+              : undefined,
           });
           if (captured.restoreLastVault) {
             try {
               const choice = await application.chooseVault(true);
               const path = choice?.restorePath();
-              if (path) await application.open(path);
+              if (path) await application.open(path, undefined, false);
             } catch {
               // An unavailable vault or note leaves the ordinary workspace usable.
             }

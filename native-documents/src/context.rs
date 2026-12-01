@@ -281,23 +281,41 @@ impl Identity {
         }
     }
 }
-struct Observed {
-    state: ContextState,
+struct Observed<T> {
+    state: T,
     baseline: Option<(Identity, Vec<u8>)>,
 }
-fn observe(directory: &File) -> Result<Observed, ()> {
-    let pinned = match at(directory, OsStr::new(CONTEXT_FILE), libc::O_PATH, 0) {
+struct Record {
+    name: &'static str,
+    lock: &'static str,
+    max_bytes: usize,
+    lock_retries: u8,
+}
+
+const CONTEXT: Record = Record {
+    name: CONTEXT_FILE,
+    lock: ".context.lock",
+    max_bytes: MAX_CONTEXT_BYTES,
+    lock_retries: 0,
+};
+
+fn observe<T: Default + serde::de::DeserializeOwned>(
+    directory: &File,
+    record: &Record,
+    valid: impl Fn(&T) -> bool,
+) -> Result<Observed<T>, ()> {
+    let pinned = match at(directory, OsStr::new(record.name), libc::O_PATH, 0) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(Observed {
-                state: ContextState::default(),
+                state: T::default(),
                 baseline: None,
             })
         }
         Err(_) => return Err(()),
     };
     let metadata = pinned.metadata().map_err(|_| ())?;
-    if !private(&metadata, false) || metadata.len() > MAX_CONTEXT_BYTES as u64 {
+    if !private(&metadata, false) || metadata.len() > record.max_bytes as u64 {
         return Err(());
     }
     // Reopen only this pinned regular inode, never a mutable pathname or device.
@@ -308,16 +326,16 @@ fn observe(directory: &File) -> Result<Observed, ()> {
         .map_err(|_| ())?;
     let mut bytes = Vec::new();
     Read::by_ref(&mut input)
-        .take((MAX_CONTEXT_BYTES + 1) as u64)
+        .take((record.max_bytes + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| ())?;
-    if bytes.len() > MAX_CONTEXT_BYTES
+    if bytes.len() > record.max_bytes
         || Identity::of(&metadata) != Identity::of(&input.metadata().map_err(|_| ())?)
     {
         return Err(());
     }
-    let state: ContextState = serde_json::from_slice(&bytes).map_err(|_| ())?;
-    if !state.valid() {
+    let state: T = serde_json::from_slice(&bytes).map_err(|_| ())?;
+    if !valid(&state) {
         return Err(());
     }
     Ok(Observed {
@@ -327,9 +345,11 @@ fn observe(directory: &File) -> Result<Observed, ()> {
 }
 /// Fixed internal app_config_dir only. Missing reads never initialize or repair it.
 pub fn read(root: &Path) -> ContextRead {
-    match directory(root, false)
-        .and_then(|directory| directory.map(|directory| observe(&directory)).transpose())
-    {
+    match directory(root, false).and_then(|directory| {
+        directory
+            .map(|directory| observe(&directory, &CONTEXT, ContextState::valid))
+            .transpose()
+    }) {
         Ok(Some(observed)) => ContextRead {
             status: if observed.baseline.is_some() {
                 ReadStatus::Ready
@@ -365,16 +385,27 @@ pub fn restore_vault(root: &Path) -> Option<(crate::Vault, VaultHint)> {
     let current = crate::directory_subject::observe_move(vault.root_descriptor()).ok()?;
     expected.0.same_subject(&current).then_some((vault, hint))
 }
-fn lock(directory: &File) -> Result<File, ()> {
-    let pinned = match at(directory, OsStr::new(".context.lock"), libc::O_PATH, 0) {
+fn lock(directory: &File, record: &Record) -> Result<File, ()> {
+    let name = OsStr::new(record.lock);
+    let pinned = match at(directory, name, libc::O_PATH, 0) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => at(
-            directory,
-            OsStr::new(".context.lock"),
-            libc::O_RDWR | libc::O_CREAT | libc::O_EXCL,
-            0o600,
-        )
-        .map_err(|_| ())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match at(
+                directory,
+                name,
+                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL,
+                0o600,
+            ) {
+                Ok(file) => file,
+                Err(error)
+                    if record.lock_retries > 0
+                        && error.kind() == std::io::ErrorKind::AlreadyExists =>
+                {
+                    at(directory, name, libc::O_PATH, 0).map_err(|_| ())?
+                }
+                Err(_) => return Err(()),
+            }
+        }
         Err(_) => return Err(()),
     };
     if !private(&pinned.metadata().map_err(|_| ())?, false) {
@@ -386,10 +417,18 @@ fn lock(directory: &File) -> Result<File, ()> {
         .custom_flags(libc::O_CLOEXEC)
         .open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))
         .map_err(|_| ())?;
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } < 0 {
-        return Err(());
+    for attempt in 0..=record.lock_retries {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(file);
+        }
+        if attempt == record.lock_retries
+            || std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    Ok(file)
+    Err(())
 }
 struct Pending<'a> {
     directory: &'a File,
@@ -429,15 +468,41 @@ enum Stage {
 fn write_with(
     root: &Path,
     change: ContextChange,
-    mut checkpoint: impl FnMut(Stage) -> Result<(), ()>,
+    checkpoint: impl FnMut(Stage) -> Result<(), ()>,
 ) -> ContextWrite {
     if matches!(&change, ContextChange::Remember(hint) | ContextChange::RememberAuthorized(hint, _) if !hint.valid())
     {
         return ContextWrite::refused();
     }
+    update_record(
+        root,
+        &CONTEXT,
+        ContextState::valid,
+        |state| match change {
+            ContextChange::Preferences(display) => state.display = display,
+            ContextChange::Remember(hint) => {
+                state.last_vault_hint = Some(hint);
+                state.vault_authority = None;
+            }
+            ContextChange::RememberAuthorized(hint, authority) => {
+                state.last_vault_hint = Some(hint);
+                state.vault_authority = Some(authority);
+            }
+        },
+        checkpoint,
+    )
+}
+
+fn update_record<T: Default + Serialize + serde::de::DeserializeOwned>(
+    root: &Path,
+    record: &Record,
+    valid: impl Fn(&T) -> bool,
+    update: impl FnOnce(&mut T),
+    mut checkpoint: impl FnMut(Stage) -> Result<(), ()>,
+) -> ContextWrite {
     let directory = match directory(root, false) {
         Ok(Some(directory)) => {
-            if observe(&directory).is_err() {
+            if record.lock_retries == 0 && observe(&directory, record, &valid).is_err() {
                 return ContextWrite::refused();
             }
             directory
@@ -448,28 +513,18 @@ fn write_with(
         },
         Err(()) => return ContextWrite::refused(),
     };
-    let Ok(_lock) = lock(&directory) else {
+    let Ok(_lock) = lock(&directory, record) else {
         return ContextWrite::refused();
     };
-    let Ok(previous) = observe(&directory) else {
+    let Ok(previous) = observe(&directory, record, &valid) else {
         return ContextWrite::refused();
     };
     let mut state = previous.state;
-    match change {
-        ContextChange::Preferences(display) => state.display = display,
-        ContextChange::Remember(hint) => {
-            state.last_vault_hint = Some(hint);
-            state.vault_authority = None;
-        }
-        ContextChange::RememberAuthorized(hint, authority) => {
-            state.last_vault_hint = Some(hint);
-            state.vault_authority = Some(authority);
-        }
-    }
+    update(&mut state);
     let Ok(bytes) = serde_json::to_vec(&state) else {
         return ContextWrite::refused();
     };
-    if bytes.len() > MAX_CONTEXT_BYTES {
+    if bytes.len() > record.max_bytes {
         return ContextWrite::refused();
     }
     let Ok(id) = crate::random_id() else {
@@ -505,7 +560,7 @@ fn write_with(
     if checkpoint(Stage::BeforeCheck).is_err() {
         return ContextWrite::refused();
     }
-    let Ok(current) = observe(&directory) else {
+    let Ok(current) = observe(&directory, record, &valid) else {
         return ContextWrite::refused();
     };
     if previous.baseline != current.baseline {
@@ -538,7 +593,7 @@ fn write_with(
     if checkpoint(Stage::BeforeRename).is_err() {
         return ContextWrite::refused();
     }
-    let target = CString::new(CONTEXT_FILE).unwrap();
+    let target = CString::new(record.name).unwrap();
     let flags = if previous.baseline.is_none() {
         libc::RENAME_NOREPLACE
     } else {
@@ -571,6 +626,151 @@ fn write_with(
 /// Fixed private context only; never a source writer or rollback API.
 pub fn write(root: &Path, change: ContextChange) -> ContextWrite {
     write_with(root, change, |_| Ok(()))
+}
+
+const MAX_RECENT_PATHS: usize = 30;
+const MAX_RECENT_VAULTS: usize = 16;
+const RECENTS: Record = Record {
+    name: "recents-v1.json",
+    lock: ".recents.lock",
+    // The full bounded set of validated paths fits even with JSON escaping.
+    max_bytes: 12 * 1024 * 1024,
+    lock_retries: 50,
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecentState {
+    schema: u8,
+    vaults: Vec<VaultRecents>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VaultRecents {
+    subject: crate::directory_subject::DirectoryId,
+    paths: Vec<String>,
+}
+
+impl Default for RecentState {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            vaults: Vec::new(),
+        }
+    }
+}
+
+impl RecentState {
+    fn valid(&self) -> bool {
+        self.schema == 1
+            && self.vaults.len() <= MAX_RECENT_VAULTS
+            && self.vaults.iter().enumerate().all(|(index, shelf)| {
+                shelf.paths.len() <= MAX_RECENT_PATHS
+                    && crate::vault::validate_source_paths(&shelf.paths).is_ok()
+                    && !self.vaults[..index]
+                        .iter()
+                        .any(|prior| prior.subject.same_subject(&shelf.subject))
+            })
+    }
+
+    fn index(&self, subject: &crate::directory_subject::DirectoryId) -> Option<usize> {
+        self.vaults
+            .iter()
+            .position(|shelf| shelf.subject.same_subject(subject))
+    }
+}
+
+pub enum RecentChange {
+    Add(String),
+    Remove(String),
+    Move {
+        previous: String,
+        destination: String,
+    },
+}
+
+pub fn recent_paths(root: &Path, vault: &crate::Vault) -> Result<Vec<String>, &'static str> {
+    let subject = crate::directory_subject::observe_move(vault.root_descriptor())
+        .map_err(|_| READ_WARNING)?;
+    let Some(directory) = directory(root, false).map_err(|_| READ_WARNING)? else {
+        return Ok(Vec::new());
+    };
+    let state = observe(&directory, &RECENTS, RecentState::valid)
+        .map_err(|_| READ_WARNING)?
+        .state;
+    Ok(state
+        .index(&subject)
+        .map(|index| state.vaults[index].paths.clone())
+        .unwrap_or_default())
+}
+
+pub fn change_recents(
+    root: &Path,
+    vault: &crate::Vault,
+    change: RecentChange,
+) -> Result<Vec<String>, &'static str> {
+    let validate = |path: &str| crate::vault::validate_source_path(path).map_err(|_| WRITE_WARNING);
+    match &change {
+        RecentChange::Add(path) | RecentChange::Remove(path) => validate(path)?,
+        RecentChange::Move {
+            previous,
+            destination,
+        } => {
+            validate(previous)?;
+            validate(destination)?;
+        }
+    }
+    let subject = crate::directory_subject::observe_move(vault.root_descriptor())
+        .map_err(|_| WRITE_WARNING)?;
+    let mut paths = Vec::new();
+    let result = update_record(
+        root,
+        &RECENTS,
+        RecentState::valid,
+        |state| {
+            let previous = state.index(&subject);
+            let mut shelf =
+                previous
+                    .map(|index| state.vaults.remove(index))
+                    .unwrap_or(VaultRecents {
+                        subject,
+                        paths: Vec::new(),
+                    });
+            match change {
+                RecentChange::Add(path) if !shelf.paths.contains(&path) => {
+                    if shelf.paths.len() == MAX_RECENT_PATHS {
+                        shelf.paths.remove(0);
+                    }
+                    shelf.paths.push(path);
+                }
+                RecentChange::Remove(path) => shelf.paths.retain(|entry| entry != &path),
+                RecentChange::Move {
+                    previous,
+                    destination,
+                } if previous != destination && shelf.paths.contains(&previous) => {
+                    shelf.paths.retain(|entry| entry != &destination);
+                    if let Some(slot) = shelf.paths.iter_mut().find(|entry| **entry == previous) {
+                        *slot = destination;
+                    }
+                }
+                RecentChange::Add(_) | RecentChange::Move { .. } => {}
+            }
+            paths.clone_from(&shelf.paths);
+            if !shelf.paths.is_empty() {
+                if state.vaults.len() == MAX_RECENT_VAULTS {
+                    state.vaults.remove(0);
+                }
+                state.vaults.push(shelf);
+            }
+        },
+        |_| Ok(()),
+    );
+    match result.status {
+        WriteStatus::Saved => Ok(paths),
+        WriteStatus::Refused => Err(WRITE_WARNING),
+        WriteStatus::Unconfirmed => Err(UNCERTAIN_WARNING),
+    }
 }
 
 #[cfg(test)]
@@ -702,7 +902,7 @@ mod tests {
         let f = Fixture::new();
         assert_eq!(write(&f.0, Fixture::change()).status, WriteStatus::Saved);
         let dir = directory(&f.0, false).unwrap().unwrap();
-        let _held = lock(&dir).unwrap();
+        let _held = lock(&dir, &CONTEXT).unwrap();
         let before = fs::read(f.0.join(CONTEXT_FILE)).unwrap();
         assert_eq!(write(&f.0, Fixture::change()).status, WriteStatus::Refused);
         assert_eq!(fs::read(f.0.join(CONTEXT_FILE)).unwrap(), before);

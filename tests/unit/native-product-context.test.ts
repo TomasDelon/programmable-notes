@@ -26,6 +26,20 @@ function fixture() {
       warning: null,
     }),
   );
+  let recentPaths: string[] = [];
+  const recents = vi.fn(
+    async (input: {
+      action: 'read' | 'add' | 'remove' | 'move';
+      vaultId: string;
+      relativePath?: string;
+    }) => {
+      if (input.action === 'add' && !recentPaths.includes(input.relativePath!))
+        recentPaths = [...recentPaths, input.relativePath!];
+      if (input.action === 'remove')
+        recentPaths = recentPaths.filter((path) => path !== input.relativePath);
+      return recentPaths;
+    },
+  );
   const choose = vi.fn(
     async (): Promise<{ vaultId: string; displayPath: string } | null> => ({
       vaultId: 'vault',
@@ -71,6 +85,7 @@ function fixture() {
   const services = {
     setCloseState: vi.fn(async () => {}),
     preserveAttempt: async () => ({ durable: true }),
+    recents,
     context: {
       write: contextWrite,
       initial: {
@@ -126,6 +141,7 @@ function fixture() {
     workspace,
     services,
     contextWrite,
+    recents,
     inventory,
     choose,
     open,
@@ -413,4 +429,174 @@ it('remembers a confirmed new document selection and an existing-session return 
   expect(h.app.session('session').witness.source).toBe(source);
   expect(h.open).toHaveBeenCalledTimes(2);
   expect(h.save).not.toHaveBeenCalled();
+});
+
+it('reads recent shortcuts without adding the restored note, then records an explicit visit', async () => {
+  const h = fixture();
+  await h.app.chooseVault();
+  await h.app.open('note.md', undefined, false);
+  await tick();
+  expect(h.app.snapshot().recentPaths).toEqual([]);
+  expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual(['read']);
+
+  h.app.select('session');
+  await tick();
+  expect(h.app.snapshot().recentPaths).toEqual(['note.md']);
+  h.app.removeRecent!('note.md');
+  await tick();
+  expect(h.app.snapshot().selectedSessionId).toBe('session');
+  expect(h.app.snapshot().recentPaths).toEqual([]);
+  expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+    'read',
+    'add',
+    'remove',
+  ]);
+});
+
+it('preserves both ordered rapid shortcut changes when a write is held', async () => {
+  const h = fixture();
+  await h.app.chooseVault();
+  const held = deferred<string[]>();
+  h.recents.mockReturnValueOnce(held.promise);
+  await h.app.open('note.md');
+  h.app.removeRecent!('note.md');
+  h.app.select('session');
+  expect(h.app.snapshot().recentPaths).toEqual(['note.md']);
+  expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+    'read',
+    'add',
+  ]);
+  held.resolve(['note.md']);
+  await tick();
+  expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+    'read',
+    'add',
+    'remove',
+    'add',
+  ]);
+  expect(h.app.snapshot().recentPaths).toEqual(['note.md']);
+});
+
+it('waits across a vault change for a held visit followed by removal', async () => {
+  const h = fixture();
+  await h.app.chooseVault();
+  const held = deferred<string[]>();
+  h.recents.mockReturnValueOnce(held.promise);
+  await h.app.open('note.md');
+  h.app.removeRecent!('note.md');
+  await h.app.closeDocument('session');
+  h.choose.mockResolvedValueOnce({
+    vaultId: 'other',
+    displayPath: '/synthetic/Other',
+  });
+  h.inventory.mockResolvedValueOnce({ vaultId: 'other', entries: [] });
+  vi.useFakeTimers();
+  try {
+    const change = h.app.chooseVault();
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(h.choose).toHaveBeenCalledTimes(1);
+    expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+      'read',
+      'add',
+    ]);
+    held.resolve(['note.md']);
+    await change;
+    await tick();
+    expect(
+      h.recents.mock.calls.map(([input]) => [input.action, input.vaultId]),
+    ).toEqual([
+      ['read', 'vault'],
+      ['add', 'vault'],
+      ['remove', 'vault'],
+      ['read', 'other'],
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('drains ordered shortcut changes during normal close without reporting a document error', async () => {
+  const h = fixture();
+  const unsubscribe = h.app.subscribe(() => {});
+  await h.app.chooseVault();
+  const held = deferred<string[]>();
+  h.recents.mockReturnValueOnce(held.promise);
+  await h.app.open('note.md');
+  h.app.removeRecent!('note.md');
+  h.closeChanged({ phase: 'requested', request: 'nonce' });
+  vi.useFakeTimers();
+  try {
+    const close = h.app.prepareClose(() => true);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(h.services.closeGuard.resolve).not.toHaveBeenCalled();
+    held.resolve(['note.md']);
+    expect(await close).toBe('committing');
+    expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+      'read',
+      'add',
+      'remove',
+    ]);
+    expect(h.app.snapshot().error).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    unsubscribe();
+  }
+});
+
+it('includes a late removal admitted before the outgoing vault chooser opens', async () => {
+  const h = fixture();
+  await h.app.chooseVault();
+  const visit = deferred<string[]>();
+  const removal = deferred<string[]>();
+  h.recents
+    .mockReturnValueOnce(visit.promise)
+    .mockReturnValueOnce(removal.promise);
+  await h.app.open('note.md');
+  await h.app.closeDocument('session');
+  h.choose.mockResolvedValueOnce({
+    vaultId: 'other',
+    displayPath: '/synthetic/Other',
+  });
+  h.inventory.mockResolvedValueOnce({ vaultId: 'other', entries: [] });
+
+  const switching = h.app.chooseVault();
+  await tick();
+  h.app.removeRecent!('note.md');
+  visit.resolve(['note.md']);
+  await tick();
+  expect(h.recents.mock.calls.map(([input]) => input.action)).toEqual([
+    'read',
+    'add',
+    'remove',
+  ]);
+  expect(h.choose).toHaveBeenCalledTimes(1);
+  removal.resolve([]);
+  await switching;
+  expect(h.choose).toHaveBeenCalledTimes(2);
+});
+
+it('a stalled optional shortcut transport cannot keep a pending vault change or window close open', async () => {
+  const h = fixture();
+  const unsubscribe = h.app.subscribe(() => {});
+  await h.app.chooseVault();
+  const held = deferred<string[]>();
+  h.recents.mockReturnValueOnce(held.promise);
+  await h.app.open('note.md');
+  await h.app.closeDocument('session');
+  vi.useFakeTimers();
+  try {
+    const switching = h.app.chooseVault();
+    await tick();
+    h.closeChanged({ phase: 'requested', request: 'nonce' });
+    const close = h.app.prepareClose(() => true);
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(await switching).toBeUndefined();
+    expect(await close).toBe('committing');
+    expect(h.choose).toHaveBeenCalledTimes(1);
+    expect(h.app.snapshot().error).toBeNull();
+  } finally {
+    held.resolve([]);
+    vi.useRealTimers();
+    unsubscribe();
+  }
 });

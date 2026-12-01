@@ -1239,7 +1239,9 @@ describe('native move coordination', () => {
       moveVaultFile,
     });
     await h.app.chooseVault();
+    await h.app.open('component.mdx');
     await h.app.open('plain.md');
+    expect(h.app.snapshot().recentPaths).toEqual(['component.mdx', 'plain.md']);
     const a = h.app.snapshot().selectedSessionId!,
       expected = witness(h, a);
     expect(await h.app.moveDocument!(expected, 'new.md')).toBe('uncertain');
@@ -1249,6 +1251,7 @@ describe('native move coordination', () => {
     expect(await h.app.inspectDocumentMove!(a)).toBe('uncertain');
     expect(h.app.documents.state(a).logicalPath).toBe('new.md');
     expect(await h.app.inspectDocumentMove!(a)).toBe('confirmed');
+    expect(h.app.snapshot().recentPaths).toEqual(['component.mdx', 'new.md']);
     expect(moveVaultFile.mock.calls.map(([r]) => r.action)).toEqual([
       'move',
       'inspect',

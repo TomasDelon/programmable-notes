@@ -743,6 +743,83 @@ pub async fn desktop_context_write(
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum DesktopRecentsInput {
+    Read {
+        vault_id: String,
+    },
+    Add {
+        vault_id: String,
+        relative_path: String,
+    },
+    Remove {
+        vault_id: String,
+        relative_path: String,
+    },
+    Move {
+        vault_id: String,
+        previous: String,
+        destination: String,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn desktop_recents(
+    app: AppHandle,
+    window: WebviewWindow,
+    host: tauri::State<'_, Host>,
+    input: DesktopRecentsInput,
+) -> Result<Vec<String>, String> {
+    use native_documents::context::{self, RecentChange};
+    let docs = editor(&app, &window, &host)?;
+    let operation = operation(&app, docs.clone())?;
+    let (vault_id, change) = match input {
+        DesktopRecentsInput::Read { vault_id } => (vault_id, None),
+        DesktopRecentsInput::Add {
+            vault_id,
+            relative_path,
+        } => (vault_id, Some(RecentChange::Add(relative_path))),
+        DesktopRecentsInput::Remove {
+            vault_id,
+            relative_path,
+        } => (vault_id, Some(RecentChange::Remove(relative_path))),
+        DesktopRecentsInput::Move {
+            vault_id,
+            previous,
+            destination,
+        } => (
+            vault_id,
+            Some(RecentChange::Move {
+                previous,
+                destination,
+            }),
+        ),
+    };
+    let vault = docs.capture_vault(&vault_id)?;
+    let root = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "Recent documents unavailable")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        match change {
+            Some(change) => context::change_recents(&root, &vault.vault, change),
+            None => context::recent_paths(&root, &vault.vault),
+        }
+    })
+    .await
+    .map_err(|_| "Recent documents completion unavailable".to_string())?
+    .map_err(str::to_string)
+}
+
+#[cfg(target_os = "linux")]
 fn pick_folder_from_home(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -2390,6 +2467,26 @@ mod tests {
         assert!(authorize("editor", true).is_err());
         assert!(authorize("foreign", false).is_err());
         assert!(authorize("editor", false).is_ok());
+    }
+
+    #[test]
+    fn recent_payloads_accept_only_scoped_relative_path_operations() {
+        for input in [
+            serde_json::json!({"action":"read","vaultId":"vault","displayPath":"/outside"}),
+            serde_json::json!({"action":"add","vaultId":"vault","paths":["a.md"]}),
+            serde_json::json!({"action":"add","relativePath":"a.md"}),
+            serde_json::json!({"action":"remove","vaultId":"vault","relativePath":null}),
+            serde_json::json!({"action":"replace","vaultId":"vault","relativePath":"a.md"}),
+        ] {
+            assert!(serde_json::from_value::<DesktopRecentsInput>(input).is_err());
+        }
+        let input =
+            serde_json::json!({"action":"remove","vaultId":"vault","relativePath":"nested/a.md"});
+        assert!(matches!(
+            serde_json::from_value::<DesktopRecentsInput>(input),
+            Ok(DesktopRecentsInput::Remove { vault_id, relative_path })
+                if vault_id == "vault" && relative_path == "nested/a.md"
+        ));
     }
 
     #[test]

@@ -22,6 +22,7 @@ export interface WorkspaceInteractionInput {
   selectDocument(
     id: string,
     stillCurrent?: () => boolean,
+    recordRecent?: boolean,
   ): void | Promise<void>;
   setMode(mode: 'source' | 'preview'): void;
   sourcePanel: RefObject<HTMLDivElement | null>;
@@ -179,6 +180,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     id: string,
     desiredMode?: 'source' | 'preview',
     stillCurrent?: () => boolean,
+    recordRecent?: boolean,
   ) {
     const current = latest.current;
     const path = current.documentPath(id);
@@ -186,7 +188,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
     const initiator = document.activeElement;
     pendingLocation.current = null;
     const request = ++navigationRequest.current;
-    const selecting = current.selectDocument(id, stillCurrent);
+    const selecting = current.selectDocument(id, stillCurrent, recordRecent);
     const asynchronous = selecting !== undefined;
     if (selecting) await selecting;
     if (
@@ -261,7 +263,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
         latest.current.commands.current?.canAdoptExternal?.() === false
       )
         return;
-      await openDocument(path, desiredMode);
+      await openDocument(path, desiredMode, undefined, false);
     };
   }
   async function showSource(

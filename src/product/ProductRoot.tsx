@@ -177,29 +177,13 @@ export function ProductRoot({
     readRecovery,
   );
   const metadata = id ? application.loadedDocument(id) : null;
-  const recentPath = metadata?.logicalPath;
-  const recentScope = snapshot.vaultScope;
-  const [recents, setRecents] = useState<{
-    scope: typeof recentScope;
-    last: typeof recentPath;
-    paths: string[];
-  }>({ scope: recentScope, last: undefined, paths: [] });
   const [recentsCollapsed, setRecentsCollapsed] = useState(false);
+  const [recentExpandedScope, setRecentExpandedScope] = useState<string | null>(
+    null,
+  );
+  const recentShowAll =
+    recentExpandedScope !== null && recentExpandedScope === snapshot.vaultScope;
   const [documentsCollapsed, setDocumentsCollapsed] = useState(false);
-  if (recents.scope !== recentScope || recents.last !== recentPath) {
-    const paths = recents.scope === recentScope ? recents.paths : [];
-    setRecents({
-      scope: recentScope,
-      last: recentPath,
-      paths:
-        recentScope && recentPath
-          ? [recentPath, ...paths.filter((path) => path !== recentPath)].slice(
-              0,
-              8,
-            )
-          : paths,
-    });
-  }
   const moveReady =
     document?.phase === 'open' &&
     document.autosave.status === 'saved' &&
@@ -607,7 +591,7 @@ export function ProductRoot({
         null
       );
     },
-    selectDocument: (key, stillCurrent) => {
+    selectDocument: (key, stillCurrent, recordRecent) => {
       if (stillCurrent?.() === false) return;
       if (
         application
@@ -615,7 +599,10 @@ export function ProductRoot({
           .loadedDocuments.some((entry) => entry.sessionId === key)
       )
         application.select(key);
-      else return application.open(key, stillCurrent);
+      else
+        return recordRecent === false
+          ? application.open(key, stillCurrent, false)
+          : application.open(key, stillCurrent);
     },
     setMode: (next) => changePreferences({ ...preferences, mode: next }),
     sourcePanel,
@@ -782,15 +769,16 @@ export function ProductRoot({
     return merged;
   }, [snapshot.entries, snapshot.loadedDocuments]);
   const openEntry = (key: string) => run(() => interaction.openDocument(key));
-  const recentEntries =
-    recents.scope === recentScope
-      ? recents.paths.flatMap((path) => {
-          const entry = entries.find(
-            (item) => item.kind === 'file' && item.logicalPath === path,
-          );
-          return entry ? [entry] : [];
-        })
-      : [];
+  const recentEntries = (snapshot.recentPaths ?? []).flatMap((path) => {
+    const entry = entries.find(
+      (item) => item.kind === 'file' && item.logicalPath === path,
+    );
+    return entry ? [entry] : [];
+  });
+  const visibleRecentCount = 7;
+  const visibleRecents = recentShowAll
+    ? recentEntries
+    : recentEntries.slice(0, visibleRecentCount);
   const supportsContent =
     !!application.scanContent &&
     !!application.currentContentHit &&
@@ -1423,7 +1411,7 @@ export function ProductRoot({
                         />
                         {!recentsCollapsed && (
                           <div className="recent-list">
-                            {recentEntries.map((entry) => {
+                            {visibleRecents.map((entry) => {
                               const path = entry.logicalPath;
                               const name = path.split('/').at(-1)!;
                               const selected = metadata?.logicalPath === path;
@@ -1457,12 +1445,9 @@ export function ProductRoot({
                                       ' from recent documents'
                                     }
                                     onClick={() =>
-                                      setRecents((previous) => ({
-                                        ...previous,
-                                        paths: previous.paths.filter(
-                                          (item) => item !== path,
-                                        ),
-                                      }))
+                                      run(() =>
+                                        application.removeRecent?.(path),
+                                      )
                                     }
                                   >
                                     <X size={14} strokeWidth={1.75} />
@@ -1470,6 +1455,26 @@ export function ProductRoot({
                                 </div>
                               );
                             })}
+                            {recentEntries.length > visibleRecentCount && (
+                              <button
+                                type="button"
+                                className="recent-more"
+                                onClick={() =>
+                                  setRecentExpandedScope(
+                                    recentShowAll
+                                      ? null
+                                      : (snapshot.vaultScope ?? null),
+                                  )
+                                }
+                              >
+                                {recentShowAll
+                                  ? 'Show less'
+                                  : 'Show ' +
+                                    (recentEntries.length -
+                                      visibleRecentCount) +
+                                    ' more'}
+                              </button>
+                            )}
                             {!recentEntries.length && (
                               <p className="recent-empty">
                                 No recent documents

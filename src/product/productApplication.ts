@@ -22,6 +22,7 @@ export type {
 import type {
   DesktopContextRead,
   DesktopContextInput,
+  DesktopRecentsInput,
 } from '../documents/context';
 import type { ProductPreferences } from './productPreferences';
 import type { RecoverySnapshot, RecoveryCatalog } from '../documents/recovery';
@@ -106,6 +107,7 @@ export interface ProductUpdateState {
 export type ProductUpdateOutcome = 'editing' | 'installed' | 'unconfirmed';
 export interface ProductSnapshot {
   readonly content?: VaultContentState;
+  readonly recentPaths?: readonly string[];
   readonly pendingMoves?: PendingMoveInventory;
   readonly pendingCopies?: PendingCopyInventory;
   readonly uncertainConflictCopy?: { sessionId: string; path: string };
@@ -223,7 +225,12 @@ export interface ProductApplication {
   ): Promise<void | { restorePath(): string | null }>;
   writePreferences?(preferences: ProductPreferences): Promise<void>;
   refreshInventory(): Promise<void>;
-  open(logicalPath: string, stillCurrent?: () => boolean): Promise<void>;
+  open(
+    logicalPath: string,
+    stillCurrent?: () => boolean,
+    recordRecent?: boolean,
+  ): Promise<void>;
+  removeRecent?(path: string): void;
   create(logicalPath: string, initialSource: string): Promise<void>;
   /** Optional scoped platform capability; no filesystem fallback. */
   createDirectory?(
@@ -242,6 +249,7 @@ export interface ProductApplication {
 }
 /** Privileged host ports; never passed to authored document code. */
 export interface NativeProductServices {
+  recents?(input: DesktopRecentsInput): Promise<unknown>;
   readonly context?: {
     readonly initial: DesktopContextRead;
     readonly transportUncertain?: boolean;

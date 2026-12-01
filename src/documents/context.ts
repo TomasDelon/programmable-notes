@@ -18,6 +18,24 @@ export interface DesktopContextRead {
 export type DesktopContextInput =
   | { action: 'preferences'; display: DesktopDisplay }
   | { action: 'remember'; vaultId: string; relativePath: string | null };
+export type DesktopRecentsInput =
+  | { action: 'read'; vaultId: string }
+  | { action: 'add' | 'remove'; vaultId: string; relativePath: string }
+  | { action: 'move'; vaultId: string; previous: string; destination: string };
+
+export const MAX_RECENT_PATHS = 30;
+
+export function decodeRecentPaths(input: unknown): readonly string[] {
+  if (
+    !Array.isArray(input) ||
+    input.length > MAX_RECENT_PATHS ||
+    !Array.from(input).every(validContextPath) ||
+    new Set(input).size !== input.length
+  )
+    throw Error('Invalid recent documents.');
+  return Object.freeze([...input] as string[]);
+}
+
 export const defaultDesktopContext = (): DesktopContextRead => ({
   status: 'unavailable',
   context: {
