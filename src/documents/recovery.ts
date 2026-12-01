@@ -17,7 +17,24 @@ export interface RecoverySnapshot {
     generation: number;
     createdAtMs: number;
     sourceBytes: number;
+    reconciliation?: RecoveryReconciliation;
   };
+}
+export interface RecoverySourceIdentity {
+  readonly sha256: string;
+  readonly sourceBytes: number;
+}
+export interface RecoveryReconciliationManifest {
+  readonly setId: string;
+  readonly name: string;
+  readonly createdAtMs: number;
+  readonly base: RecoverySourceIdentity;
+  readonly local: RecoverySourceIdentity;
+  readonly external: RecoverySourceIdentity;
+}
+export interface RecoveryReconciliation {
+  readonly manifest: RecoveryReconciliationManifest;
+  readonly role: 'base' | 'local' | 'external';
 }
 export interface RecoveryInventory {
   snapshots: RecoverySnapshot[];
@@ -46,4 +63,9 @@ export interface RecoveryCandidate {
   source: string;
   baseline?: string;
   displayPath?: string;
+}
+
+export interface RecoveryCatalog {
+  readonly versions: readonly RecoverySnapshot[];
+  readonly warning: boolean;
 }

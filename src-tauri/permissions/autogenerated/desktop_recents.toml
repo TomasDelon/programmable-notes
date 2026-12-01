@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-recents"
+description = "Enables the desktop_recents command without any pre-configured scope."
+commands.allow = ["desktop_recents"]
+
+[[permission]]
+identifier = "deny-desktop-recents"
+description = "Denies the desktop_recents command without any pre-configured scope."
+commands.deny = ["desktop_recents"]

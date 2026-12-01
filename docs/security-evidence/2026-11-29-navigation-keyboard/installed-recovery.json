@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "result": "passed",
+  "stage": "recovery_copy_restart",
+  "startupPhase": "complete",
+  "failureKind": "none",
+  "assertionKind": "none",
+  "sourcePhase": "not_started",
+  "fixtureId": "pn-native-shared-j0LC6d",
+  "journey": "recovery",
+  "interruptionState": "confirmed",
+  "recovery": {
+    "initialRecords": 0,
+    "originalDigest": "3afcfe56704c5c75141baff740bb3420d636346ef66743986813693008308c65",
+    "pendingDigest": "3cc10127db5f3ee92993a1b219aa15016a925cd356ed463276ab08ca1377e471",
+    "restoredName": "recovered-pn-native-shared-j0LC6d.mdx",
+    "fixtureRetained": true,
+    "snapshotRetained": "before-close-and-interruption",
+    "snapshot": {
+      "file": "fa42449e83a8fec6ae8ac5aacbfe47bd-00000000000000000015-1b63ca92ddd157d2e65d058c988cdfd6dc00c82719994590e318c3c659e995d7.pnrec",
+      "id": "1b63ca92ddd157d2e65d058c988cdfd6dc00c82719994590e318c3c659e995d7",
+      "metadata": {
+        "schema": 1,
+        "documentId": "fa42449e83a8fec6ae8ac5aacbfe47bd",
+        "name": "primary.mdx",
+        "baseline": "3afcfe56704c5c75141baff740bb3420d636346ef66743986813693008308c65",
+        "parent": "8a3ee24da96af0df865a7f4b1a0bf7501b57e46bcd5a10cb54d62bc6f00b96c3",
+        "generation": 15,
+        "createdAtMs": 1795969075176,
+        "sourceBytes": 185
+      }
+    },
+    "collision": "native_exclusive_create_conflict",
+    "intentionalInterruption": true,
+    "restoredDigest": "3b476be045d93803224447978102a8c3794f9ffebf9080f52a2e91a7f8b12685"
+  },
+  "external": null,
+  "directory": null,
+  "profile": {
+    "kind": "run-private-xdg-v1",
+    "defaultRetainedEntries": 56,
+    "defaultPreserved": true,
+    "targetEntries": 11,
+    "targetValidRecords": 10
+  },
+  "readability": null,
+  "binarySha256": "6ee712541e30174d627b5df2165cf878c387ae691e7a37621ca61b8bb3c993e6",
+  "checkpoints": [
+    "actual-vault-chooser-and-shared-source",
+    "real-save-failure-visible-text-and-original-bytes-retained",
+    "integrity-valid-app-snapshot-before-close-or-interruption",
+    "intentional-identity-checked-interruption-and-owned-descendants-gone",
+    "fresh-process-readonly-discovery-and-cancellation",
+    "invalid-sibling-warning-valid-version-discoverable-and-store-unchanged",
+    "exclusive-create-collision-refuses-original-overwrite",
+    "exclusive-new-copy-exact-bom-mixed-ending-jsx-private-mode",
+    "restored-copy-real-keyboard-undo-redo-autosave",
+    "restored-copy-normal-close-restart-reauthorize-exact-reopen"
+  ],
+  "cleanupVerified": true,
+  "forcedCleanup": false,
+  "scope": "Installed shared editor save failure, interruption and explicit new-copy recovery; no React or containment acceptance"
+}

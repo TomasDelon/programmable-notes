@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "baseCommit": "74bad06f618254fcbd21170155ee22b23b6d834e",
+  "sourceIdentitySha256": "46646e422d66af0748f4b26552b852fc0a992f37f3db8595c746700f4625fe68",
+  "frozenInputs": 2186,
+  "changedInputs": 0,
+  "fullCheck": {
+    "session": 9270,
+    "exitCode": 0,
+    "resultSha256": "745ac2e7a877c6f020fc512752c3603dbaea54730e1831e8765c144f6248966e",
+    "logSha256": "9c2fbd3190050761dea38c2301b1aeafc2ae36ade0c8ccb0aeff8e9d7a198b5b",
+    "units": 1397,
+    "unitFiles": 112,
+    "tooling": 451,
+    "toolingSkipped": 0,
+    "matchingChromium": 181,
+    "pages": 9,
+    "localD1": 4
+  },
+  "separateProduct": {
+    "session": 36141,
+    "exitCode": 0,
+    "passed": 13,
+    "resultSha256": "8eb696e75e1302fe70a864386578e0357a339df6e36eda59b244fdd4b4ab6bae",
+    "logSha256": "8e406f8e769ee7f8b21732e10005f5b72c2ce9c8463b434774141d1d204179d8",
+    "scope": "Injected OS ports/controller, memory revision CAS and DOM composition; not native files/OS close/physical IME"
+  },
+  "scoped": {
+    "referenceIndex": {
+      "focusedPassed": 37,
+      "affectedPassed": 197,
+      "focusedLogSha256": "1cec514506a2f89da5dbe91aa3236d86ba14eecb9e058668c1ce50386c8ea89d",
+      "relatedLogSha256": "8c69cf866915f0b850de666c62c4abf036122dccafdf7f674cbd709af2a5a53a",
+      "sourceSha256": "09d7316a6ce12370126af2b6889959b1e75e316480b72ef82362acd6ba9cadea",
+      "scope": "Dormant supplied-snapshot reference index, no patch planner or writes"
+    },
+    "boundedUpdaterTools": {
+      "unitPassed": 19,
+      "policyPassed": 9,
+      "skipped": 0,
+      "strictAllTargetClippy": "passed",
+      "rustfmt": "passed",
+      "frozenIdentitySha256": "48ff5c5621589f0271fe5ffe276609a7ec47c845f1ef45cd43747415ffed2fc1",
+      "testsLogSha256": "7c6eea0373d66392b5f64cab91a66a0c6a40ea23a5106167337c57f6daa38a19",
+      "clippyLogSha256": "4accd12d3c9f74c306418330c8ca7c21b17b53ed1a5101234104b0c4e44dca7f",
+      "scope": "Owned ordinary child fixtures/private mock bus/read-only version comparison; no system installer/updater acceptance"
+    },
+    "integratedBackend": {
+      "session": 70826,
+      "exitCode": 0,
+      "passed": 47,
+      "skipped": 0,
+      "resultSha256": "033fbd394d1b066c07b8306b74eb46c26997250b2b4496f7722bcf58122b196b",
+      "scope": "Compilation/headless backend guards, not installed updater/containment"
+    },
+    "keyboardRoot": {
+      "focusedPassed": 8,
+      "affectedPassed": 104,
+      "matchingBrowserPassed": 2,
+      "browserSession": 8739,
+      "browserResultSha256": "4175313da1dccb652b3c2990c35e4f79e3b196b9b74dd016c87511ed2699c21a",
+      "rootSourceSha256": "0ecd13daa3313350115a5dcb5fd64a6eaf290a5671f330914197ff94bd0d120f"
+    },
+    "keyboardRecoveryObserver": {
+      "focusedPassed": 36,
+      "relatedPassed": 283,
+      "skipped": 0,
+      "focusedLogSha256": "cb5dd72291aaeff6be89a102861aa3f66f07a9cc5180229d420d94bd80327300",
+      "relatedLogSha256": "a122a61cec4f5f3dba0e6a064fc38e64c50dca4ada98232b0ca8b029f63f77b6",
+      "scope": "Public controls and unchanged error/deadline guards; actual installed journey recorded separately"
+    }
+  },
+  "priorFailureEvidence": "../2026-11-29-local-folders/failed-browser-restore.json",
+  "productMilestone": "incomplete",
+  "newHeadCI": "separate pending delivery observation",
+  "scope": "Checked source and artifact-bound functional journeys; no full Phase6, Phase7 move/reference publication, A13 or native React/security acceptance"
+}

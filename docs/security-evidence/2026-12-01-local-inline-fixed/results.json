@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "scope": "fixed local X11 diagnostic and default-production refusal control; not A09/A11 acceptance",
+  "applicationInputs": {
+    "files": 2294,
+    "sha256": "cb8ed7f7c85a01d4ffbc116a2ae1b8dfd3003dfefa4be3853fdcc4ad0f7b2909"
+  },
+  "diagnosticImages": {
+    "programmable-notes": "0b481022cfbdf027341fdded043bb559ded92167427ccab3b27a4a2d81d432c0",
+    "pn-local-inline-fixture": "a2566b3455990e7514dbe1fbac2f0e573caa75f84561993f874a585bd82ab3dd"
+  },
+  "productionPackage": {
+    "debSha256": "da81283c52b88e96ad5fa6feb6afd4a8fa9ce27642c16862167e2523e7febc8e",
+    "binarySha256": "388d1187b82646b51053d5894a68bef3b3d2c9e3e6b1e69484a5989c3ebcc980",
+    "helperAbsent": true
+  },
+  "fixedNative": {
+    "keyboardWithinChild": true,
+    "tabReturnedToEditor": true,
+    "proseEditPreservedState": true,
+    "scrolledOutHidden": true,
+    "scrollReturnPreservedState": true,
+    "resizeClippedHidden": true,
+    "resizeReturnPreservedState": true,
+    "switchUnitAbsent": true,
+    "switchCgroupEmptyOrAbsent": true,
+    "unrelatedAutosaveAfterStop": true
+  },
+  "policy": {
+    "memoryMaxBytes": 536870912,
+    "swapMaxBytes": 0,
+    "cpuQuotaPercent": 25,
+    "tasksMax": 128,
+    "noNewPrivileges": true,
+    "distinctNetworkNamespace": true,
+    "configuredLifetimeSeconds": 60,
+    "expiryOrHostileWorkloadsTested": false
+  },
+  "productionControl": {
+    "diagnosticCommandsDenied": [
+      "native_inline_start",
+      "native_inline_layout",
+      "native_inline_stop"
+    ],
+    "writingAndUndoExact": true,
+    "helperAbsent": true,
+    "ownerInstallationChanged": false
+  },
+  "headless": {
+    "tauriDefault": 57,
+    "tauriDefaultParallelRepeats": 20,
+    "tauriOptionalMain": 61,
+    "tauriOptionalHelper": 14,
+    "guestLogic": 12
+  },
+  "javascript": {
+    "units": 1553,
+    "tooling": 458,
+    "chromium": 225,
+    "pages": 9,
+    "d1": 4,
+    "recoveryTimingRepeats": 6
+  },
+  "wholeProductAccepted": false
+}

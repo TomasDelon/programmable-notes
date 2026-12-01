@@ -1,12 +1,52 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// DOM visibility alone does not detect an overlay covering the document text.
+async function expectReadableText(target: Locator) {
+  await expect(target).toBeVisible();
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let characters = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? '';
+          for (let offset = 0; offset < text.length; offset++) {
+            if (!text.charAt(offset).trim()) continue;
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, offset + 1);
+            const box = range.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            if (
+              box.width <= 0 ||
+              box.height <= 0 ||
+              x < 0 ||
+              y < 0 ||
+              x >= innerWidth ||
+              y >= innerHeight ||
+              !hit ||
+              !element.contains(hit)
+            )
+              return false;
+            characters++;
+          }
+        }
+        return characters > 0;
+      }),
+    )
+    .toBe(true);
+}
 
 test.describe.configure({ timeout: 60_000 });
 
 async function launch(page: Page) {
   await page.goto('/');
   await expect(
-    page.getByRole('textbox', { name: 'Document title', exact: true }),
-  ).toHaveValue('Welcome');
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  ).toHaveText('Welcome');
 }
 
 async function navigation(page: Page) {
@@ -45,19 +85,213 @@ async function createFolder(page: Page, name: string) {
 async function createNote(page: Page, title: string) {
   await documentTools(page);
   await page.getByRole('button', { name: 'New document', exact: true }).click();
-  const input = page.getByRole('textbox', {
-    name: 'Document title',
-    exact: true,
-  });
-  await expect(input).toBeFocused();
-  await input.fill(title);
-  await input.press('Enter');
   await expect(
-    page.getByRole('textbox', { name: 'Document title', exact: true }),
-  ).toHaveValue(title);
+    page.getByRole('textbox', { name: 'MDX source', exact: true }),
+  ).toBeFocused();
+  await renameNote(page, title);
   await expect(
     page.getByRole('textbox', { name: 'MDX source', exact: true }),
   ).toBeVisible();
+}
+
+test('AltGraph backslash stays with document input rather than opening navigation', async ({
+  page,
+}) => {
+  await launch(page);
+  const original = '# AltGraph\n\nBody.\n';
+  await page.getByLabel('Import note files').setInputFiles({
+    name: 'AltGraph.mdx',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(original),
+  });
+  await page
+    .getByRole('button', { name: 'Show document modes', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Editable document' });
+  await editor.focus();
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  const owner = await editor.elementHandle();
+  const event = await editor.evaluate((dom) => {
+    const key = new KeyboardEvent('keydown', {
+      key: '\\',
+      ctrlKey: true,
+      altKey: true,
+      modifierAltGraph: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    dom.dispatchEvent(key);
+    return {
+      altGraph: key.getModifierState('AltGraph'),
+      prevented: key.defaultPrevented,
+    };
+  });
+  expect(event.altGraph).toBe(true);
+  expect(event.prevented).toBe(false);
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(editor).toBeFocused();
+  expect(await owner!.evaluate((node) => node === document.activeElement)).toBe(
+    true,
+  );
+  // The ordinary logical shortcut still opens and closes the same panel.
+  await page.keyboard.press('Control+Backslash');
+  await expect(
+    page.getByRole('button', { name: 'Close navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Control+Backslash');
+  await expect(
+    page.getByRole('button', { name: 'Open navigation', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+k');
+  await page
+    .getByRole('textbox', { name: 'Search commands and notes' })
+    .fill('Export current source');
+  await page.getByRole('button', { name: /^Export current source/ }).click();
+  expect(readFileSync((await (await download).path())!)).toEqual(
+    Buffer.from(original),
+  );
+});
+
+test('opening and creating web notes leaves readable document text at 800 pixels', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await launch(page);
+  await documentTools(page);
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  const title = page.getByRole('heading', {
+    name: 'Document title',
+    exact: true,
+  });
+  await expectReadableText(title);
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await expect(source).toBeFocused();
+  await page.keyboard.type('# Readable web note');
+  const line = source
+    .locator('.cm-line')
+    .filter({ hasText: '# Readable web note' });
+  await expectReadableText(line);
+  await line.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('Edited ');
+  await expect(source).toHaveText('Edited # Readable web note');
+  await page.keyboard.press('Control+z');
+  await expect(source).toHaveText('# Readable web note');
+  await saved(page);
+  await navigation(page);
+  await page
+    .locator('.left-folder-list')
+    .getByRole('button', { name: 'Open Welcome', exact: true })
+    .click();
+  await expect(title).toHaveText('Welcome');
+  await expectReadableText(title);
+  await chooseMode(page, 'Preview');
+  await expectReadableText(
+    page
+      .locator('.rendered-editor .ProseMirror')
+      .getByText('Your notes, with room to think.', { exact: true }),
+  );
+});
+
+test('new document accepts keyboard input when click animation work is deferred', async ({
+  page,
+}) => {
+  await launch(page);
+  await documentTools(page);
+  // Hold only frames queued by the click, leaving browser actionability and
+  // subsequent editor measurement frames running normally.
+  await page.evaluate(() => {
+    const held: FrameRequestCallback[] = [];
+    (
+      window as Window & { releaseCreationFrames?: () => void }
+    ).releaseCreationFrames = () => {
+      for (const callback of held) callback(performance.now());
+    };
+    document.addEventListener(
+      'click',
+      () => {
+        const schedule = window.requestAnimationFrame;
+        window.requestAnimationFrame = (callback) => {
+          held.push(callback);
+          return -held.length;
+        };
+        document.addEventListener(
+          'click',
+          () => {
+            window.requestAnimationFrame = schedule;
+          },
+          { once: true },
+        );
+      },
+      { capture: true, once: true },
+    );
+  });
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await expect(source).toBeFocused();
+  await page.keyboard.type('Immediate new document input');
+  await expect(source).toHaveText('Immediate new document input');
+  // DOM text can precede input admission. Keep creation frames held while the
+  // existing public Storage state confirms the positive navigation prerequisite.
+  await expect(
+    page
+      .locator('.web-inspector-detail-section .web-details dt')
+      .filter({ hasText: /^Storage$/ })
+      .locator('..')
+      .locator('dd'),
+  ).toHaveText('Saved in this browser');
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('textbox', {
+    name: 'Search commands and notes',
+  });
+  await expect(search).toBeFocused();
+  await page.evaluate(() => {
+    (
+      window as Window & { releaseCreationFrames?: () => void }
+    ).releaseCreationFrames?.();
+  });
+  await expect(search).toBeFocused();
+});
+
+test('new document from the command palette owns focus after the palette closes', async ({
+  page,
+}) => {
+  await launch(page);
+  await documentTools(page);
+  await page.getByRole('button', { name: 'New document', exact: true }).focus();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByLabel('Search commands and notes').fill('New document');
+  await palette.getByRole('button', { name: /^New document/ }).click();
+  const source = page.getByRole('textbox', { name: 'MDX source', exact: true });
+  await expect(source).toBeFocused();
+  await page.keyboard.type('Created from palette');
+  await expect(source).toHaveText('Created from palette');
+});
+
+async function renameNote(page: Page, title: string) {
+  await page.locator('.doc-title-row').click();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByLabel('Search commands and notes').fill('Rename document');
+  await palette.getByRole('button', { name: /^Rename document/ }).click();
+  const rename = page.getByRole('dialog', {
+    name: 'Rename document',
+    exact: true,
+  });
+  await rename
+    .getByRole('textbox', { name: 'Document title', exact: true })
+    .fill(title);
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  ).toHaveText(title);
 }
 
 async function saved(page: Page) {
@@ -95,6 +329,57 @@ async function chooseMode(page: Page, mode: 'Source' | 'Preview') {
   }
   await button.click();
 }
+
+test('document metadata title is passive text and explicit rename preserves source after reopening', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const title = page.getByRole('heading', {
+    name: 'Document title',
+    exact: true,
+  });
+  await expect(title).toHaveText('Welcome');
+  await expect(title).not.toHaveAttribute('tabindex', /.*/);
+  await expect(title).not.toHaveAttribute('contenteditable', 'true');
+  await expect(
+    page.locator('.doc-title-row input, .doc-title-row textarea'),
+  ).toHaveCount(0);
+  const original =
+    '\uFEFF# Content heading\r\n\r\nKeep \u03b1 and **Markdown** exact.\r\n';
+  await page.getByLabel('Import note files').setInputFiles({
+    name: 'Passive title.mdx',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(original),
+  });
+  await expect(title).toHaveText('Passive title');
+  await page.locator('.doc-title-row').click();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByLabel('Search commands and notes').fill('Rename document');
+  await palette.getByRole('button', { name: /^Rename document/ }).click();
+  const rename = page.getByRole('dialog', {
+    name: 'Rename document',
+    exact: true,
+  });
+  await rename
+    .getByRole('textbox', { name: 'Document title', exact: true })
+    .fill('Renamed with spaces');
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(title).toHaveText('Renamed with spaces');
+  await saved(page);
+  await page.reload();
+  await expect(title).toHaveText('Renamed with spaces');
+  await page.locator('.doc-title-row').click();
+  await page.keyboard.press('Control+k');
+  await palette
+    .getByLabel('Search commands and notes')
+    .fill('Export current source');
+  const download = page.waitForEvent('download');
+  await palette.getByRole('button', { name: /^Export current source/ }).click();
+  expect(readFileSync((await (await download).path())!)).toEqual(
+    Buffer.from(original),
+  );
+});
 
 test('creates folders and notes, renames, moves, and searches real source content', async ({
   page,
@@ -142,8 +427,8 @@ test('creates folders and notes, renames, moves, and searches real source conten
     .fill('Linear transformations');
   await rename.getByRole('button', { name: 'Rename', exact: true }).click();
   await expect(
-    page.getByRole('textbox', { name: 'Document title' }),
-  ).toHaveValue('Linear transformations');
+    page.getByRole('heading', { name: 'Document title' }),
+  ).toHaveText('Linear transformations');
 
   await (
     await documentActions(page)
@@ -181,8 +466,8 @@ test('creates folders and notes, renames, moves, and searches real source conten
   await saved(page);
   await page.reload();
   await expect(
-    page.getByRole('textbox', { name: 'Document title' }),
-  ).toHaveValue('Linear transformations');
+    page.getByRole('heading', { name: 'Document title' }),
+  ).toHaveText('Linear transformations');
   await expect(page.getByRole('textbox', { name: 'MDX source' })).toContainText(
     'orbit-8472',
   );
@@ -195,15 +480,18 @@ test('Recent preserves insertion order, removes shortcuts only, and survives rel
   await createNote(page, 'Alpha');
   await createNote(page, 'Beta');
   await createNote(page, 'Gamma');
+  await navigation(page);
   const recent = page
     .getByRole('region', { name: 'Recent documents' })
     .locator('.recent-open');
   await expect(recent).toHaveText(['Welcome', 'Alpha', 'Beta', 'Gamma']);
 
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Alpha', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Alpha', 'Beta', 'Gamma']);
   await page
     .locator('.recent-row')
@@ -218,27 +506,31 @@ test('Recent preserves insertion order, removes shortcuts only, and survives rel
     })
     .click();
   await expect(
-    page.getByRole('textbox', { name: 'Document title' }),
-  ).toHaveValue('Alpha');
+    page.getByRole('heading', { name: 'Document title' }),
+  ).toHaveText('Alpha');
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma']);
 
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Alpha', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
   await saved(page);
   await page.reload();
   await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', { name: 'Open Beta', exact: true })
     .click();
+  await navigation(page);
   await expect(recent).toHaveText(['Welcome', 'Beta', 'Gamma', 'Alpha']);
 });
 
-test('Trash restores the exact source and a title typed with spaces saves before blur', async ({
+test('Trash restores exact source after an explicit rename with spaces', async ({
   page,
 }) => {
   await launch(page);
@@ -247,11 +539,11 @@ test('Trash restores the exact source and a title typed with spaces saves before
   const body =
     '## Retain this\n\nA removed note is recoverable, including α and β.\n';
   await editor.fill(body);
-  const title = page.getByRole('textbox', { name: 'Document title' });
-  await title.fill('Recoverable note with spaces');
+  const title = page.getByRole('heading', { name: 'Document title' });
+  await renameNote(page, 'Recoverable note with spaces');
   await saved(page);
   await page.reload();
-  await expect(title).toHaveValue('Recoverable note with spaces');
+  await expect(title).toHaveText('Recoverable note with spaces');
   await expect(editor).toContainText('A removed note is recoverable');
 
   await (
@@ -266,7 +558,7 @@ test('Trash restores the exact source and a title typed with spaces saves before
   await remove
     .getByRole('button', { name: 'Move to Trash', exact: true })
     .click();
-  await expect(title).not.toHaveValue('Recoverable note with spaces');
+  await expect(title).not.toHaveText('Recoverable note with spaces');
   const dialog = await settings(page);
   await dialog.getByRole('button', { name: 'Trash', exact: true }).click();
   const row = dialog
@@ -277,6 +569,7 @@ test('Trash restores the exact source and a title typed with spaces saves before
   await dialog
     .getByRole('button', { name: 'Close Settings', exact: true })
     .click();
+  await navigation(page);
   await page
     .locator('.left-folder-list')
     .getByRole('button', {
@@ -328,8 +621,8 @@ test('mobile navigation closes after creation, mode controls work, and the page 
     'true',
   );
   await expect(
-    page.getByRole('textbox', { name: 'Document title', exact: true }),
-  ).toHaveValue('Welcome');
+    page.getByRole('heading', { name: 'Document title', exact: true }),
+  ).toHaveText('Welcome');
   await chooseMode(page, 'Source');
   await expect(page.getByRole('textbox', { name: 'MDX source' })).toBeVisible();
 });
@@ -369,8 +662,8 @@ test('command palette focuses search, supports keyboard selection, and traps dia
   await search.press('Enter');
   await expect(palette).toHaveCount(0);
   await expect(
-    page.getByRole('textbox', { name: 'Document title' }),
-  ).toHaveValue('React playground');
+    page.getByRole('heading', { name: 'Document title' }),
+  ).toHaveText('React playground');
 
   await editor.focus();
   await page.keyboard.press('Control+k');

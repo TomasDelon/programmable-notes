@@ -1,0 +1,13 @@
+{
+  "result": "passed",
+  "stage": "move-history-refusal-autosave-restart",
+  "binarySha256": "9b5ac2886cacf9234cddebc9758090cc1667ef9e233c52969a3c09d99d6d1e7f",
+  "realFileMoved": true,
+  "historyPreserved": true,
+  "occupiedPreserved": true,
+  "continuedAutosave": true,
+  "normalClose": true,
+  "restartRendered": true,
+  "restartExact": true,
+  "readableAt800": true
+}

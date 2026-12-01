@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "baseCommit": "74bad06f618254fcbd21170155ee22b23b6d834e",
+  "dirtyCandidateAtBuild": true,
+  "packageSha256": "75bf8f0e644e920d9b3a77551b1acac4dc81f5870095cf5e535a57a58d3a4009",
+  "installedElfSha256": "6ee712541e30174d627b5df2165cf878c387ae691e7a37621ca61b8bb3c993e6",
+  "previousInstalledElfSha256": "fe6c8b6b7ae9a1d130ca60c19ad67738c3af0523fc33531eb0ccfbfc62511d13",
+  "productionSecurityTest": false,
+  "buildSession": 29504,
+  "buildExitCode": 0,
+  "buildResultSha256": "d53697d67e5bc09b60ef0a8ec16179225f3b4e85f762e2e7258095e52c1aef1f",
+  "sourceBuildIdentitySha256": "a116f3724a776ced96f129e75de896fb954daa4296c99fcea1a48de7b2242270",
+  "sourceBuildInputs": 2186,
+  "frozenCheckInputSha256": "46646e422d66af0748f4b26552b852fc0a992f37f3db8595c746700f4625fe68",
+  "rootSourceSha256": "0ecd13daa3313350115a5dcb5fd64a6eaf290a5671f330914197ff94bd0d120f",
+  "maintainerScriptsUnchanged": true,
+  "apparmorProfileUnchanged": true,
+  "controlChanges": ["control", "md5sums"],
+  "installSession": 5516,
+  "installerSha256": "a5af2c22cf79e96b93cccbdf02be89626107e36fd28c382767dcbd245d289a75",
+  "installExitCode": 0,
+  "installedIdentitySha256": "8d90feef45b764aff7878061955ac2762954fda0f354867382db38b4e2f95890",
+  "observer": {
+    "manifestSha256": "58cb0ac29dc76a9cf026aebdc90f343f79665d9d1bf92e452245765a0f4745d5",
+    "manifestCapturedBeforeRuntime": true,
+    "files": {
+      "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+      "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+      "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+      "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+      "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+      "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+      "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+      "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+      "scripts/native-shared-external.mjs": "bab7751e1bbd7f85b3e3025a865faedd4be7405e2a75a0de5195e4c4efe07ccb",
+      "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+      "scripts/native-shared-recovery.mjs": "bc7e299d12e4843ad42906ac9366d5fff7fc7f99125f6640ea7e289855d6a85a",
+      "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+      "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+    },
+    "metadataControls": 16,
+    "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+    "route": "Ordinary Ctrl+backslash navigation shortcut after public Source owner/paint/hit-test readiness; no pointer fallback or temporary listener"
+  },
+  "observations": {
+    "editor": {
+      "session": 82124,
+      "checkpoints": 19,
+      "receipt": {
+        "file": "installed-editor.json",
+        "privateReceiptSha256": "8992c9f3bf2b59c00819655447c154214e942cb007d6786dc7f082ae8b82de51"
+      },
+      "infrastructure": {
+        "file": "editor-infrastructure.json",
+        "privateReceiptSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+      }
+    },
+    "external": {
+      "session": 34885,
+      "checkpoints": 16,
+      "receipt": {
+        "file": "installed-external.json",
+        "privateReceiptSha256": "aec855f7f8061ea0152fb5562efd0d6b2cc311be9a1e0caf324ec8b67b5ab661"
+      },
+      "infrastructure": {
+        "file": "external-infrastructure.json",
+        "privateReceiptSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+      }
+    },
+    "recovery": {
+      "session": 66866,
+      "checkpoints": 10,
+      "receipt": {
+        "file": "installed-recovery.json",
+        "privateReceiptSha256": "73a562e45f88956a49f574696f8c809755f868cd318224da3cd71b5e2a64b8c2"
+      },
+      "infrastructure": {
+        "file": "recovery-infrastructure.json",
+        "privateReceiptSha256": "821b874b4048a601604036ad0f27feadfafa6eb1da4c1e6c476b5a106bef7c0f"
+      }
+    }
+  },
+  "scope": "Installed keyboard navigation/editor/external/Recovery functional observations; no original-file race resolution, existing-entry lifecycle, full product, updater, native React, containment or reliability acceptance",
+  "packageInspectionSession": 72499,
+  "packageInspectionExitCode": 0
+}

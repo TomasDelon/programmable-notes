@@ -33,8 +33,8 @@ export async function waitUi(source, seconds = 30) {
 }
 export function dialog(pid, action, title, value = '') {
   const result = execFileSync(
-    'python3',
-    ['scripts/native-dialog.py', String(pid), action, title, value],
+    '/usr/bin/python3',
+    ['-I', 'scripts/native-dialog.py', String(pid), action, title, value],
     { encoding: 'utf8', timeout: 40000 },
   );
   console.log('NATIVE_DIALOG', result.trim());

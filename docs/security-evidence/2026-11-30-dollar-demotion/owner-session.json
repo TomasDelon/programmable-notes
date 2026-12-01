@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "scope": "Normal owner Wayland session on the staged user-local production executable",
+  "binarySha256": "9400c60792f0ddfbf3d177927ae06ec3d4d68688dfe15986abf54342fefd2edf",
+  "nativeInspectorOrWebDriver": false,
+  "launchArguments": [],
+  "realOSVaultChooser": true,
+  "exactLocationEcho": true,
+  "independentExactFileCheckpoints": 14,
+  "sourceAndPreviewPhysicalInput": true,
+  "typedDollarEscapesUntilCompletion": true,
+  "plaintextPasteClosesOwnedInvalidFormula": true,
+  "pasteUndoRedoKeepsPreviouslyTypedPrefix": true,
+  "exactBOMCRLFHistory": true,
+  "mode640": true,
+  "ownedSyntheticFixtureRestored": true,
+  "operationalAlerts": 0,
+  "invalidRedFrameIndependentlyReviewed": true,
+  "screenshotSha256": "d37a79a1b8a3a7362873316cd3f46af0406b4efe91edfd6a89a49bc39b0885ff",
+  "limits": [
+    "Physical IME was not exercised",
+    "Text-attribute offsets are not used to claim uniform color; the frame was reviewed and separate automated native computed-style checks pass",
+    "No general native React or resource/network containment claim"
+  ]
+}

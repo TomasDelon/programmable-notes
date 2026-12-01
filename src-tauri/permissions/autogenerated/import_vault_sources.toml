@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-vault-sources"
+description = "Enables the import_vault_sources command without any pre-configured scope."
+commands.allow = ["import_vault_sources"]
+
+[[permission]]
+identifier = "deny-import-vault-sources"
+description = "Denies the import_vault_sources command without any pre-configured scope."
+commands.deny = ["import_vault_sources"]

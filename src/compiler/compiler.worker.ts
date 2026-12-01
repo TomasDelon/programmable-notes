@@ -1,7 +1,9 @@
 import { isMdxSource, javascriptLoader } from '../sourceTypes';
 import { compileDocumentSource } from './compileDocumentSource';
 import * as esbuild from 'esbuild-wasm';
+import type { LocalModule } from './localModules';
 import { resolveFile } from './resolve';
+import { WorkspaceDependencyTracker } from './workspaceDependencies';
 import { sourceLineOffset } from './sourceLocation';
 import * as React from 'react';
 import * as jsx from 'react/jsx-runtime';
@@ -23,10 +25,48 @@ self.onmessage = async ({
   wasmModule: WebAssembly.Module;
   id: number;
   files: Record<string, string>;
+  localModules?: MessagePort;
   entry: string;
   webMode?: boolean;
+  trackWorkspaceDependencies?: boolean;
+  mathematics?: boolean;
+  showComponentSource?: boolean;
 }>) => {
   const { id, files, entry } = data;
+  const port = data.localModules;
+  let nextImport = 0;
+  const waiting = new Map<
+    number,
+    { resolve(module: LocalModule): void; reject(error: Error): void }
+  >();
+  if (port) {
+    port.onmessage = ({ data: reply }) => {
+      const request = waiting.get(reply?.id);
+      if (!request) return;
+      waiting.delete(reply.id);
+      if (typeof reply.error === 'string') request.reject(Error(reply.error));
+      else request.resolve(reply.module as LocalModule);
+    };
+  }
+  function loadModule(
+    specifier: string,
+    importer: string,
+  ): Promise<LocalModule> {
+    return new Promise((resolve, reject) => {
+      const request = ++nextImport;
+      if (request > 128) {
+        reject(Error('Preview has too many import references.'));
+        return;
+      }
+      waiting.set(request, { resolve, reject });
+      port!.postMessage({ id: request, specifier, importer });
+    });
+  }
+
+  const tracker =
+    data.webMode === true && data.trackWorkspaceDependencies === true
+      ? new WorkspaceDependencyTracker()
+      : undefined;
   const sourceLocations: { file: string; line: number; offset: number }[] = [];
   try {
     await esbuild.initialize({ wasmModule: data.wasmModule, worker: false });
@@ -47,17 +87,18 @@ self.onmessage = async ({
         {
           name: 'memory-only',
           setup(build) {
-            build.onResolve({ filter: /.*/ }, (args) => {
+            build.onResolve({ filter: /.*/ }, async (args) => {
               if (Object.hasOwn(packages, args.path))
                 return { path: args.path, namespace: 'package' };
-              return {
-                path: resolveFile(
-                  args.path,
-                  args.importer || 'entry.js',
-                  files,
-                ),
-                namespace: 'workspace',
-              };
+              const importer = args.importer || 'entry.js';
+              let path: string;
+              if (port && args.namespace === 'workspace') {
+                const module = await loadModule(args.path, importer);
+                path = module.path;
+                files[path] = module.source;
+              } else path = resolveFile(args.path, importer, files);
+              tracker?.resolved(args.path, importer, path);
+              return { path, namespace: 'workspace' };
             });
             build.onLoad({ filter: /.*/, namespace: 'package' }, (args) => ({
               contents: packages[args.path],
@@ -67,12 +108,15 @@ self.onmessage = async ({
               { filter: /.*/, namespace: 'workspace' },
               async (args) => {
                 const source = files[args.path]!;
+                tracker?.read(args.path);
                 if (isMdxSource(args.path)) {
                   try {
                     const compiled = await compileDocumentSource(
                       source,
                       args.path,
                       data.webMode === true,
+                      data.mathematics !== false,
+                      data.showComponentSource === true,
                     );
                     return { contents: String(compiled), loader: 'js' };
                   } catch (error) {
@@ -119,7 +163,11 @@ self.onmessage = async ({
         },
       ],
     });
-    self.postMessage({ id, code: result.outputFiles[0]!.text });
+    self.postMessage({
+      id,
+      code: result.outputFiles[0]!.text,
+      ...(tracker?.dependencies && { dependencies: tracker.dependencies }),
+    });
   } catch (error) {
     const failure = error as Partial<esbuild.BuildFailure>;
     // MDX compilation reports original locations above. Esbuild locations in

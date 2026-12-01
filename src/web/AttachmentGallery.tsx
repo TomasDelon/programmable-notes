@@ -36,12 +36,14 @@ export function AttachmentGallery({
   onAdd,
   onDownload,
   disabled,
+  loading = false,
 }: {
   ids: readonly string[];
   assets: AssetCatalog | undefined;
   onAdd: () => void;
   onDownload: (id: string) => void;
   disabled: boolean;
+  loading?: boolean;
 }) {
   return (
     <section className="web-attachment-section" aria-label="Note attachments">
@@ -64,8 +66,9 @@ export function AttachmentGallery({
               <figure key={id} className="web-attachment-card">
                 {!asset ? (
                   <p role="status">
-                    Attachment missing. Restore a complete backup to recover
-                    this file.
+                    {loading
+                      ? 'Loading attachment…'
+                      : 'Attachment missing. Restore a complete backup to recover this file.'}
                   </p>
                 ) : (
                   <>

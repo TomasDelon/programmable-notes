@@ -1,0 +1,76 @@
+{
+  "scope": "single-file move and shared editing engineering checkpoint; complete Linux product pending",
+  "productionPackage": {
+    "sha256": "79268437c0528f710bcbe72d91e2de426af7c9957ede37c8be25eae2d35f4991",
+    "bytes": 13027778,
+    "executableSha256": "9b5ac2886cacf9234cddebc9758090cc1667ef9e233c52969a3c09d99d6d1e7f",
+    "features": ["custom-protocol"],
+    "systemInstallation": "pending"
+  },
+  "applicationChecks": {
+    "command": "npm run check",
+    "log": "file-move-final-check-v6.log",
+    "status": "passed",
+    "unitTests": 1508,
+    "unitFiles": 120,
+    "toolingTests": 454,
+    "toolingSkipped": 0,
+    "chromiumTests": 190,
+    "pagesTests": 9,
+    "localD1Tests": 4
+  },
+  "productBrowser": {
+    "command": "npm run test:product:browser",
+    "passed": 14,
+    "scope": "injected OS ports and in-memory revision CAS; no native filesystem",
+    "log": "file-move-final-product-browser-v6.log"
+  },
+  "nativeDocuments": {
+    "command": "cargo test --manifest-path native-documents/Cargo.toml --locked",
+    "passed": 210,
+    "ignored": 7,
+    "scope": "unchanged declared ignores; actual local filesystem and process controls, not power-loss"
+  },
+  "nativeLint": {
+    "command": "cargo clippy --manifest-path native-documents/Cargo.toml --locked --lib --test file_move -- -D warnings",
+    "status": "passed"
+  },
+  "tauriTests": {
+    "command": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+    "passed": 53
+  },
+  "actualGui": {
+    "productionExecutable": true,
+    "systemInstalledExecutable": false,
+    "display": "private X11/Xvfb",
+    "filesystem": "Btrfs",
+    "driver": "WebKitWebDriver/tauri-driver",
+    "profile": "disposable private XDG/DBus; ordinary owner UID",
+    "virtualMachineCreated": false,
+    "physicalIME": "not tested"
+  },
+  "commandControls": {
+    "executableSha256": "947f6b4cd59ecb7965e14ca176e24b5ab3985ee41c0650bbe7fde01ec1efd3d5",
+    "features": ["custom-protocol", "security-test"],
+    "editorRefusals": 7,
+    "previewDenials": 7,
+    "authoredPayload": false,
+    "productionNamespaceAcceptance": false,
+    "reuseBasis": "Native Rust, policy, permissions and empty test shell inputs are unchanged by the later UI save-readiness correction."
+  },
+  "openProductWork": [
+    "folder moves",
+    "exact reference rewrites",
+    "recoverable Trash",
+    "full-vault content search and backlinks",
+    "attachments and export",
+    "same-window unprivileged native React and full runtime matrix",
+    "A01-A12 whole-product acceptance",
+    "A13 signed distribution"
+  ],
+  "sourceApplicationInputs": {
+    "count": 2247,
+    "sha256": "79f1e073e32721395e185c09cd78d1442603a85ea3b3786620f13cb4a02fc202",
+    "excludes": "four reporting Markdown files and this result directory"
+  }
+}

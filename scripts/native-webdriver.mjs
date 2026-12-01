@@ -14,6 +14,14 @@ import {
   session,
   binary,
 } from './native-webdriver-lib.mjs';
+import {
+  verifyEditorCloseCommands,
+  verifyPreviewCloseCommands,
+} from './native-close-controls.mjs';
+import {
+  verifyEditorObservationCommands,
+  verifyPreviewObservationCommands,
+} from './native-observation-controls.mjs';
 await preflight();
 function denied(result) {
   console.log('IPC_DENIED', JSON.stringify(result));
@@ -22,6 +30,109 @@ function denied(result) {
     result.error,
     /not allowed|not permitted|denied|no host capabilities/i,
   );
+}
+export async function verifyEditorContextCommands(invoke) {
+  const result = await invoke('desktop_context_read');
+  assert.equal(result.ok, true);
+  const receipt = result.value;
+  assert.deepEqual(Object.keys(receipt).sort(), [
+    'context',
+    'status',
+    'warning',
+    'writable',
+  ]);
+  assert.ok(['ready', 'missing', 'unavailable'].includes(receipt.status));
+  assert.equal(receipt.writable, receipt.status !== 'unavailable');
+  if (receipt.status === 'unavailable')
+    assert.equal(typeof receipt.warning, 'string');
+  else assert.equal(receipt.warning, null);
+  const context = receipt.context;
+  assert.deepEqual(Object.keys(context).sort(), [
+    'display',
+    'lastVaultHint',
+    'schema',
+  ]);
+  assert.equal(context.schema, 1);
+  assert.deepEqual(Object.keys(context.display).sort(), [
+    'corePlugins',
+    'mode',
+    'showComponentSource',
+    'theme',
+  ]);
+  assert.ok(['source', 'preview'].includes(context.display.mode));
+  assert.ok(['dark', 'light'].includes(context.display.theme));
+  assert.equal(typeof context.display.showComponentSource, 'boolean');
+  assert.deepEqual(Object.keys(context.display.corePlugins).sort(), [
+    'math',
+    'react',
+  ]);
+  for (const enabled of Object.values(context.display.corePlugins))
+    assert.equal(typeof enabled, 'boolean');
+  if (context.lastVaultHint !== null) {
+    assert.deepEqual(Object.keys(context.lastVaultHint).sort(), [
+      'displayPath',
+      'relativePath',
+    ]);
+    assert.equal(typeof context.lastVaultHint.displayPath, 'string');
+    assert.ok(
+      context.lastVaultHint.relativePath === null ||
+        typeof context.lastVaultHint.relativePath === 'string',
+    );
+  }
+  if (receipt.status !== 'ready')
+    assert.deepEqual(context, {
+      schema: 1,
+      display: {
+        mode: 'source',
+        theme: 'dark',
+        showComponentSource: false,
+        corePlugins: { math: true, react: true },
+      },
+      lastVaultHint: null,
+    });
+  assert.deepEqual(
+    await invoke('desktop_context_write', {
+      input: {
+        action: 'remember',
+        vaultId: 'forged-vault',
+        relativePath: 'note.mdx',
+      },
+    }),
+    {
+      ok: false,
+      error: 'Unknown or replaced vault session; select a vault again',
+    },
+  );
+}
+export async function verifyPreviewContextCommands(invoke) {
+  for (const [command, args] of [
+    ['desktop_context_read', {}],
+    [
+      'desktop_context_write',
+      {
+        input: {
+          action: 'remember',
+          vaultId: 'forged-vault',
+          relativePath: 'note.mdx',
+        },
+      },
+    ],
+    [
+      'desktop_context_write',
+      {
+        input: {
+          action: 'preferences',
+          display: {
+            mode: 'source',
+            theme: 'dark',
+            showComponentSource: false,
+            corePlugins: { math: true, react: true },
+          },
+        },
+      },
+    ],
+  ])
+    denied(await invoke(command, args));
 }
 const counter = await artifact(
   await readFile('docs/handoff/samples/fixtures/counter.mdx', 'utf8'),
@@ -39,6 +150,43 @@ try {
     ok: true,
     value: 'editor-host-only',
   });
+  // Correct-shaped editor calls must reach the registered handlers and their
+  // token validation. Unknown-command/ACL errors cannot substitute for this.
+  for (const [command, args] of [
+    [
+      'vault_inventory',
+      { input: { action: 'start', vaultId: 'forged-vault' } },
+    ],
+    ['open_vault_sources', { vaultId: 'forged-vault', paths: ['note.mdx'] }],
+    ['move_vault_file', { input: { action: 'list', vaultId: 'forged-vault' } }],
+    [
+      'create_vault_source',
+      {
+        vaultId: 'forged-vault',
+        path: 'note.mdx',
+        source: 'registration control',
+      },
+    ],
+    [
+      'read_vault_sources',
+      { input: { vaultId: 'forged-vault', paths: ['note.mdx'] } },
+    ],
+  ]) {
+    const result = await invoke(command, args);
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Unknown or replaced vault session; select a vault again',
+    });
+    console.log('IPC_EDITOR_VAULT_REGISTERED', command);
+  }
+  await verifyEditorContextCommands(invoke);
+  console.log('IPC_EDITOR_CONTEXT_REGISTERED');
+  // Unsupported version and forged epochs prove registration without enabling
+  // guarded mode in the legacy app, which has no close-request consumer.
+  await verifyEditorCloseCommands(invoke);
+  console.log('IPC_EDITOR_CLOSE_REGISTERED');
+  await verifyEditorObservationCommands(invoke);
+  console.log('IPC_EDITOR_OBSERVATION_REGISTERED');
   await wd(`/session/${session}/execute/sync`, {
     script:
       "localStorage.setItem('pn-native-validation-secret','editor-only-marker'); return true;",
@@ -142,8 +290,16 @@ try {
     'stop_preview',
     'preview_connection_active',
     'open_documents',
+    'open_notes_folder',
+    'choose_vault',
+    'vault_inventory',
+    'open_vault_sources',
+    'read_vault_sources',
+    'create_vault_source',
+    'move_vault_file',
     'save_document',
     'save_document_as',
+    'export_note_source',
     'reopen_document',
     'close_document',
     'confirm_discard',
@@ -151,17 +307,35 @@ try {
     'recovery_draft',
   ])
     denied(
-      await invoke(command, {
-        html: counter,
-        action: 'restore',
-        id: 'forged',
-        revision: 'forged',
-        source: 'malicious overwrite',
-        name: 'note.mdx',
-        dirty: false,
-        busy: false,
-      }),
+      await invoke(
+        command,
+        command === 'read_vault_sources'
+          ? { input: { vaultId: 'forged-vault', paths: ['note.mdx'] } }
+          : command === 'move_vault_file'
+            ? { input: { action: 'list', vaultId: 'forged-vault' } }
+            : command === 'vault_inventory'
+              ? { input: { action: 'start', vaultId: 'forged-vault' } }
+              : {
+                  html: counter,
+                  action: 'restore',
+                  id: 'forged',
+                  vaultId: 'forged-vault',
+                  paths: ['../outside.mdx'],
+                  path: '../outside.mdx',
+                  revision: 'forged',
+                  source: 'malicious overwrite',
+                  name: 'note.mdx',
+                  dirty: false,
+                  busy: false,
+                },
+      ),
     );
+  await verifyPreviewContextCommands(invoke);
+  console.log('IPC_PREVIEW_CONTEXT_DENIED');
+  await verifyPreviewObservationCommands(invoke);
+  console.log('IPC_PREVIEW_OBSERVATION_DENIED');
+  await verifyPreviewCloseCommands(invoke);
+  console.log('IPC_PREVIEW_CLOSE_DENIED');
   for (const action of [
     'list',
     'append',

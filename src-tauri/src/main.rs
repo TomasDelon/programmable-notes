@@ -1,13 +1,48 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod documents;
 mod downloads;
+mod editor_close;
+#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+mod inline_fixture_geometry;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "local-inline-fixture", feature = "local-inline-runtime")
+))]
+mod inline_fixture_session;
+#[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+mod local_inline;
+#[cfg(all(feature = "local-inline-fixture", feature = "local-inline-runtime"))]
+compile_error!("Select one optional inline build, never both owners");
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod inline_geometry;
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod inline_protocol;
+#[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+mod native_inline_runtime;
+#[cfg(target_os = "linux")]
+mod preview_activation;
 #[cfg(target_os = "linux")]
 mod preview_failure;
 #[cfg(target_os = "linux")]
+mod preview_permissions;
+#[cfg(target_os = "linux")]
 mod renderer_failure;
+mod updates;
+#[cfg(target_os = "linux")]
+use documents::attachments::{
+    attachment_bytes, choose_attachments, export_attachment, finish_attachments,
+};
+#[cfg(target_os = "linux")]
+use documents::content::read_vault_sources;
+#[cfg(target_os = "linux")]
+use documents::file_moves::move_vault_file;
 use documents::{
-    close_document, confirm_discard, open_documents, recovery_draft, reopen_document,
-    save_document, save_document_as, set_documents_dirty,
+    choose_vault, close_document, confirm_discard, create_vault_directory, create_vault_source,
+    desktop_context_read, desktop_context_write, desktop_recents, editor_close_state,
+    enable_editor_close_guard, export_note_source, import_vault_sources, observe_document,
+    open_documents, open_notes_folder, open_vault_sources, poll_document_watch, recovery_draft,
+    reopen_document, resolve_editor_close, save_document, save_document_as, set_documents_dirty,
+    unwatch_document, vault_inventory, watch_document,
 };
 use preview_policy::{authorize, Supervisor, MAX_HTML_BYTES};
 use std::{
@@ -35,16 +70,26 @@ async fn start_preview(
     html: String,
 ) -> Result<String, String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     if !cfg!(feature = "custom-protocol") {
         return Err("Native preview requires an embedded-asset build; tauri dev cannot cross the private network boundary".into());
     }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let supervisor = state.supervisor.clone();
+    let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        supervisor
+        let mut supervisor = supervisor
             .lock()
-            .map_err(|_| "Supervisor poisoned".to_string())?
-            .start(&executable, &html)
+            .map_err(|_| "Supervisor poisoned".to_string())?;
+        if app
+            .try_state::<updates::Updates>()
+            .is_some_and(|updates| updates.installing.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            return Err("Preview cannot start while an update is installing".into());
+        }
+        supervisor.start(&executable, &html)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -52,6 +97,9 @@ async fn start_preview(
 #[tauri::command]
 async fn stop_preview(window: WebviewWindow, state: tauri::State<'_, Host>) -> Result<(), String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     let supervisor = state.supervisor.clone();
     tauri::async_runtime::spawn_blocking(move || {
         supervisor
@@ -68,6 +116,9 @@ async fn preview_connection_active(
     state: tauri::State<'_, Host>,
 ) -> Result<bool, String> {
     authorize(window.label(), state.child)?;
+    if cfg!(feature = "local-inline-runtime") {
+        return Err("The document runtime exclusively owns the native service".into());
+    }
     let supervisor = state.supervisor.clone();
     tauri::async_runtime::spawn_blocking(move || {
         supervisor
@@ -120,37 +171,112 @@ fn main() {
         context.config_mut().app.security.csp = None;
         context.config_mut().app.security.dev_csp = None;
     }
+
     let mut builder = tauri::Builder::default()
         .manage(Host {
             child,
             supervisor: std::sync::Arc::new(Mutex::new(Supervisor::default())),
         })
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             start_preview,
             stop_preview,
             preview_connection_active,
             host_probe,
             open_documents,
+            open_notes_folder,
+            choose_vault,
+            vault_inventory,
+            desktop_context_read,
+            desktop_context_write,
+            desktop_recents,
+            import_vault_sources,
+            #[cfg(target_os = "linux")]
+            choose_attachments,
+            #[cfg(target_os = "linux")]
+            attachment_bytes,
+            #[cfg(target_os = "linux")]
+            finish_attachments,
+            #[cfg(target_os = "linux")]
+            export_attachment,
+            open_vault_sources,
+            create_vault_source,
+            create_vault_directory,
+            move_vault_file,
+            read_vault_sources,
             save_document,
             save_document_as,
+            export_note_source,
             reopen_document,
+            observe_document,
+            watch_document,
+            poll_document_watch,
+            unwatch_document,
             close_document,
             confirm_discard,
             set_documents_dirty,
-            recovery_draft
+            enable_editor_close_guard,
+            editor_close_state,
+            resolve_editor_close,
+            recovery_draft,
+            updates::desktop_update_check,
+            updates::desktop_update_install,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_start,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_layout,
+            #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+            local_inline::native_inline_stop,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_begin,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_attach,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_detach,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_layout,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_status,
+            #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+            native_inline_runtime::native_runtime_stop
         ]);
+    #[cfg(all(target_os = "linux", feature = "local-inline-fixture"))]
+    {
+        builder = builder.manage(local_inline::Fixture::default());
+    }
+    #[cfg(all(target_os = "linux", feature = "local-inline-runtime"))]
+    {
+        builder = builder.manage(native_inline_runtime::Runtime::default());
+    }
+
     if !child {
         builder = builder
             .plugin(tauri_plugin_dialog::init())
+            .plugin(updates::plugin())
             .manage(std::sync::Arc::new(documents::Documents::default()))
             .on_window_event(documents::close_requested);
     }
-    let app=builder
+    let app = builder
         .setup(move |app| {
-            let label=if child {"preview"} else {"editor"};
-            let url=WebviewUrl::App(if child || editor_probe {"native-preview.html"} else {"index.html"}.into());
-            let mut builder=WebviewWindowBuilder::new(app,label,url)
-                .title(if child {"Unprivileged document preview"} else {"Programmable Notes"})
+            #[cfg(target_os = "linux")]
+            if !child {
+                native_documents::configure_file_moves(&app.path().app_data_dir()?)?;
+            }
+            let label = if child { "preview" } else { "editor" };
+            let url = WebviewUrl::App(
+                if child || editor_probe {
+                    "native-preview.html"
+                } else {
+                    "index.html"
+                }
+                .into(),
+            );
+            let mut builder = WebviewWindowBuilder::new(app, label, url)
+                .title(if child {
+                    "Unprivileged document preview"
+                } else {
+                    "Programmable Notes"
+                })
                 .disable_drag_drop_handler()
                 // Rebuilding untrusted output must not take source typing focus.
                 // The user can still explicitly activate and interact with it.
@@ -159,23 +285,53 @@ fn main() {
                 .on_navigation(allowed_navigation);
             if child {
                 // Native download handling is independent of IPC and iframe permissions.
-                builder=builder.on_download(downloads::deny);
+                builder = builder.on_download(downloads::deny);
             }
-            if let Some(html)=html.as_ref() {
-                let value=serde_json::to_string(html)?;
-                // The value is serialized data; it is never evaluated as document JavaScript in this shell.
-                builder=builder.initialization_script(format!("addEventListener('DOMContentLoaded',()=>{{document.querySelector('iframe').srcdoc={value};}},{{once:true}});"));
+            #[cfg(target_os = "linux")]
+            let renderer_hook = std::sync::Arc::new(std::sync::Once::new());
+            #[cfg(target_os = "linux")]
+            if child {
+                let html = html.clone();
+                let activation = std::sync::Arc::new(preview_activation::Activation::default());
+                let renderer_hook = renderer_hook.clone();
+                // The shell stays empty until this native callback installs all
+                // guards. Neither DOMContentLoaded nor a renderer message admits author code.
+                builder = builder.on_page_load(move |window, payload| {
+                    if child
+                        && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                        && preview_activation::trusted_shell(
+                            payload.url().as_str(),
+                            cfg!(feature = "custom-protocol"),
+                        )
+                    {
+                        if preview_permissions::activate(
+                            &window,
+                            child,
+                            activation.clone(),
+                            renderer_hook.clone(),
+                            html.clone(),
+                        )
+                        .is_err()
+                        {
+                            eprintln!("NATIVE_PREVIEW_ACTIVATION_FAILED reason=dispatch");
+                            window.app_handle().exit(1);
+                        }
+                    }
+                });
             }
             let _window = builder.build()?;
             #[cfg(target_os = "linux")]
             if child {
-                preview_failure::install(&_window)?;
+                // Observe startup loss as before. The activation callback repeats
+                // this installation through the same native Once before author code.
+                preview_failure::install_once(&_window, renderer_hook)?;
             } else {
                 renderer_failure::install(&_window)?;
             }
             Ok(())
         })
-        .build(context).expect("Failed to start native runtime");
+        .build(context)
+        .expect("Failed to start native runtime");
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
             if let Ok(mut supervisor) = app.state::<Host>().supervisor.lock() {

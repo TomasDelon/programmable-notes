@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "result": "failed",
+  "stage": "directory_return_preflight",
+  "startupPhase": "complete",
+  "failureKind": "observation_deadline",
+  "assertionKind": "none",
+  "primaryFailure": {
+    "stage": "directory_return_preflight",
+    "failureKind": "observation_deadline",
+    "assertionKind": "none"
+  },
+  "failureObservation": {
+    "status": "observed",
+    "unavailableReason": "none",
+    "noteOpened": true,
+    "titlePresent": true,
+    "sourcePresent": true,
+    "navExpanded": false,
+    "requestedRowActive": false,
+    "requestedRowSelected": true,
+    "documentFocused": true,
+    "activeRole": "document",
+    "activeLabel": "none"
+  },
+  "sourcePhase": "not_started",
+  "fixtureId": "pn-native-shared-0NK8Id",
+  "journey": "editor",
+  "interruptionState": "not_started",
+  "recovery": null,
+  "external": null,
+  "directory": {
+    "schema": 1,
+    "cancelled": true,
+    "foldersCreated": true,
+    "collisionGuards": true,
+    "primaryPreserved": true,
+    "passiveFolders": true,
+    "noteWritten": true,
+    "primaryReturned": false,
+    "restartObserved": false,
+    "retained": true
+  },
+  "profile": {
+    "kind": "run-private-xdg-v1",
+    "defaultRetainedEntries": 56,
+    "defaultPreserved": true,
+    "targetEntries": 6,
+    "targetValidRecords": 5
+  },
+  "readability": {
+    "viewport800x600": true,
+    "keyboardSourceFocus": false,
+    "title": false,
+    "source": false,
+    "preview": false
+  },
+  "initialChooserCancellation": {
+    "previewAbsent": true,
+    "sourceAbsent": true,
+    "grantUiAbsent": true,
+    "titleAbsent": true,
+    "chooseReady": true,
+    "noteRowsAbsent": true,
+    "osChooserDismissed": true,
+    "fixtureBytesUnchanged": true
+  },
+  "binarySha256": "13ab1849cd6ae22acc8b00198f14be1b7a90a2fb5c0c90129af516a6c8b9fac8",
+  "checkpoints": [
+    "actual-initial-os-chooser-cancelled-empty",
+    "actual-vault-chooser-and-shared-source",
+    "actual-new-folder-cancel-private-create-collisions-primary-identity"
+  ],
+  "cleanupVerified": true,
+  "forcedCleanup": true,
+  "scope": "Installed shared editor, real chooser/keyboard/autosave/close/reopen; no React or containment acceptance"
+}

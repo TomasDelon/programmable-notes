@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "baseCommit": "033cd20bfc33ae34ecb312f8ac40d4f8f8429560",
+  "dirtyCandidateAtBuild": true,
+  "packageSha256": "cbfbe14acb2ce02163e53c953f8fc2a4debfc3a833e4a1d6158ff429314abcbe",
+  "installedElfSha256": "13ab1849cd6ae22acc8b00198f14be1b7a90a2fb5c0c90129af516a6c8b9fac8",
+  "productionSecurityTest": false,
+  "sourceBuildIdentitySha256": "da64c5c965cceb37f83fb3466ac7b7949c76fb335feda97b8111eb0690a3acc7",
+  "capturedSourceInputs": 510,
+  "unchangedBundledInputs": 508,
+  "unbundledObserverChangesDuringBuild": [
+    {
+      "path": "scripts/native-shared-editor.mjs",
+      "before": "76e8e6c29b7fa7bf6e7d24250767e027ecab933c28a745c9cfca234bc3ec8c69",
+      "after": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f"
+    },
+    {
+      "path": "scripts/native-shared-external.mjs",
+      "before": "edcc254225315182246d078e40ce6f0165eec5fc7c01311ddff1d6cf4247fd77",
+      "after": "c7a5f24aea299cf62406602cf15c6e50bcf10f6efb40637305e5eabee49173d5"
+    }
+  ],
+  "maintainerScriptsUnchanged": true,
+  "apparmorProfileUnchanged": true,
+  "diagnostic": {
+    "elfSha256": "b4683ccc1e119bd6646d7bc7e32a639b9528d9c39b18a29c973715d037405d18",
+    "securityTest": true,
+    "installed": false,
+    "scope": "Empty-shell registered IPC only",
+    "observerFiles": {
+      "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+      "bin/registration-app": "b4683ccc1e119bd6646d7bc7e32a639b9528d9c39b18a29c973715d037405d18",
+      "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+      "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+      "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+      "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+      "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+      "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+      "scripts/native-shared-editor.mjs": "76e8e6c29b7fa7bf6e7d24250767e027ecab933c28a745c9cfca234bc3ec8c69",
+      "scripts/native-shared-external.mjs": "edcc254225315182246d078e40ce6f0165eec5fc7c01311ddff1d6cf4247fd77",
+      "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+      "scripts/native-shared-recovery.mjs": "c49e7fc2975043bd7afccd8c63a9dc87e212840d1059631c09979e5ad4490cc0",
+      "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+      "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+    },
+    "manifestSha256": "7b77bd5f4fed285d49e49ae77bf2b905cb815c022724f423961735c611c60dab",
+    "productionInstalledDuringProbe": "d1a8b530d384d73338ab96a38102e4cda058b3efbf5299a5ec3eeef72ee08756"
+  },
+  "observerSubjects": {
+    "external-and-first-failures": {
+      "files": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+        "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+        "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+        "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+        "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+        "scripts/native-shared-external.mjs": "72c65244ead4b0e9b2a6b71b9cf7515f65cb760ad76e254a32592e3a96419bb5",
+        "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+        "scripts/native-shared-recovery.mjs": "c49e7fc2975043bd7afccd8c63a9dc87e212840d1059631c09979e5ad4490cc0",
+        "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      },
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "manifestSha256": "edc28c3b76782d4bac0240f89a4d767bb5cb8e03c4d3933aa611e89f96680069"
+    },
+    "failed-selector": {
+      "files": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+        "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+        "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+        "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+        "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+        "scripts/native-shared-external.mjs": "68be048c3826ce176d8e0ff0159ade67001977362591137b0cb384ebf4f1f773",
+        "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+        "scripts/native-shared-recovery.mjs": "c49e7fc2975043bd7afccd8c63a9dc87e212840d1059631c09979e5ad4490cc0",
+        "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      },
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "manifestSha256": "67458830ed0a489779f27c5b9336bce818140f14e31da73df4c308b24f0b21f5"
+    },
+    "editor-and-changed-recovery": {
+      "files": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+        "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+        "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+        "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+        "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+        "scripts/native-shared-external.mjs": "bab7751e1bbd7f85b3e3025a865faedd4be7405e2a75a0de5195e4c4efe07ccb",
+        "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+        "scripts/native-shared-recovery.mjs": "c2319f7fcc8fc6211ffd6762850715c48cc903849f294451adf03669bdd796a0",
+        "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      },
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "manifestSha256": "d06497013071ede91805952d3de3f417bcc6478b58f00089988acbbc2beffffb"
+    },
+    "instrumented-recovery-only": {
+      "files": {
+        "bin/node": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+        "bin/tauri-driver": "762a5490fba6060a10b9da16ef566c6afca1f8cdf09ae2514425ab99e6b841d4",
+        "scripts/native-close-window.py": "c49da37f5118663507ab24f5a00d908417de20818884378e2d1193dc745d0685",
+        "scripts/native-dialog.py": "f3356870c82b5ff3e4f1951e9d4808d88260f74f6c6d2aa4d8520759cac387a3",
+        "scripts/native-observation-controls.mjs": "237715e83b20861c2350fcc33777ad3c0757e5d71b88ab635249e7423af9c514",
+        "scripts/native-observation-registration.mjs": "d8377344350db51887bff82181dd7603802b1b6e46ba9f487214dd320dc0aaf0",
+        "scripts/native-recovery-record.mjs": "54412df50995b59c8cd854b08820fd428af39e9fa1e92465eb27e0c770bdd5d2",
+        "scripts/native-shared-editor.mjs": "7f4587cc5ea40fa49de3a78f578e8a33db8a41d78d87573ef77367cb8f1aba4f",
+        "scripts/native-shared-external.mjs": "bab7751e1bbd7f85b3e3025a865faedd4be7405e2a75a0de5195e4c4efe07ccb",
+        "scripts/native-shared-profile.mjs": "c5dc6a74a2e8b6e9f82ebcb981e9fed419719340631efe3586eda42a87cc3d12",
+        "scripts/native-shared-recovery.mjs": "08ea5f239b602c817242e73cd1206dcbe61fe7dcdc95d50917819314b2d0c712",
+        "scripts/native-ui-lib.mjs": "fb7c7f8c2ef89913dcb946a89f64d5a782cc07cb80bb08f0b4a71c079a9b4101",
+        "scripts/native-webdriver-lib.mjs": "174eb62c0fd630d54c0c387e28e8fe459381eda5791785e3b7eaebe11e3d8aca"
+      },
+      "launcherSha256": "2c4c2ebd2061ce81e35bb26f3891e5becbae8977553300dfc50198ef9913650c",
+      "manifestSha256": "abe6ae0109e46f8c7f47111a9943a0fddec302c0853888f80eceb3f3401405cb",
+      "scope": "Readonlytoggleeventinstrumentation;10functionalcheckpoints,not a causal correction/reliability claim;08eabrowserruntimevalid/publiclexicalbindinglintcleanupseparate"
+    }
+  },
+  "kernel": "7.0.0-44-generic",
+  "packages": [
+    "libgtk-3-0 ",
+    "libwebkit2gtk-4.1-0:amd64 2.52.6-0ubuntu0.26.04.2"
+  ],
+  "scope": "Creation-only filesystem/editor witnesses, not full lifecycle, concurrency or React containment acceptance"
+}

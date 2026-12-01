@@ -1,0 +1,12 @@
+{
+  "result": "passed",
+  "stage": "controlled-writing-math-history",
+  "binarySha256": "9b5ac2886cacf9234cddebc9758090cc1667ef9e233c52969a3c09d99d6d1e7f",
+  "caret": "inside-complete-math-after-closing-dollar",
+  "errors": [],
+  "invalidCommandRed": true,
+  "exactUndoRedo": true,
+  "incompleteDollarsEditable": true,
+  "detailsHeaderUnobstructed": true,
+  "moveCancellationPreservesMath": true
+}

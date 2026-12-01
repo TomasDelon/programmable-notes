@@ -1,0 +1,26 @@
+.reference-operation-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reference-operation-preview p {
+  line-height: 1.65;
+}
+
+.reference-operation-preview code,
+.reference-operation-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reference-operation-preview-change {
+  margin: 0.75rem 0;
+}
+
+.reference-operation-preview-change pre {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem;
+  background: rgb(128 128 128 / 6%);
+  border: 1px solid rgb(128 128 128 / 16%);
+  border-radius: 0.5rem;
+}

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "result": "failed",
+  "stage": "recovery_dialog_action",
+  "startupPhase": "complete",
+  "failureKind": "observation_deadline",
+  "assertionKind": "none",
+  "primaryFailure": {
+    "stage": "recovery_dialog_action",
+    "failureKind": "observation_deadline",
+    "assertionKind": "none"
+  },
+  "failureObservation": {
+    "status": "observed",
+    "unavailableReason": "none",
+    "noteOpened": true,
+    "titlePresent": true,
+    "sourcePresent": true,
+    "navExpanded": false,
+    "requestedRowActive": false,
+    "requestedRowSelected": true,
+    "documentFocused": true,
+    "activeRole": "button",
+    "activeLabel": "Open navigation"
+  },
+  "sourcePhase": "not_started",
+  "fixtureId": "pn-native-shared-Ic1p5H",
+  "journey": "recovery",
+  "interruptionState": "confirmed",
+  "recovery": {
+    "initialRecords": 0,
+    "originalDigest": "3afcfe56704c5c75141baff740bb3420d636346ef66743986813693008308c65",
+    "pendingDigest": "a918f4c306b386cc72ac3e669c66eddf2596aff85faf9a7e6fe007aa55d043b2",
+    "restoredName": "recovered-pn-native-shared-Ic1p5H.mdx",
+    "fixtureRetained": true,
+    "snapshotRetained": "before-close-and-interruption",
+    "snapshot": {
+      "file": "e505c7b3ea8ae5604df49d8aef21ba88-00000000000000000015-88f54433aeb50df4537d8930ccc15ff1c4a0b2266c4a7479b3f59bf88e7d7fc6.pnrec",
+      "id": "88f54433aeb50df4537d8930ccc15ff1c4a0b2266c4a7479b3f59bf88e7d7fc6",
+      "metadata": {
+        "schema": 1,
+        "documentId": "e505c7b3ea8ae5604df49d8aef21ba88",
+        "name": "primary.mdx",
+        "baseline": "3afcfe56704c5c75141baff740bb3420d636346ef66743986813693008308c65",
+        "parent": "358b1d4cd1ddc69fce323a606b07a7fd4c582ad2041c303a220f8c501d84ff50",
+        "generation": 15,
+        "createdAtMs": 1795957842080,
+        "sourceBytes": 185
+      }
+    }
+  },
+  "external": null,
+  "directory": null,
+  "profile": {
+    "kind": "run-private-xdg-v1",
+    "defaultRetainedEntries": 56,
+    "defaultPreserved": true,
+    "targetEntries": 6,
+    "targetValidRecords": 5
+  },
+  "readability": null,
+  "binarySha256": "13ab1849cd6ae22acc8b00198f14be1b7a90a2fb5c0c90129af516a6c8b9fac8",
+  "checkpoints": [
+    "actual-vault-chooser-and-shared-source",
+    "real-save-failure-visible-text-and-original-bytes-retained",
+    "integrity-valid-app-snapshot-before-close-or-interruption",
+    "intentional-identity-checked-interruption-and-owned-descendants-gone"
+  ],
+  "cleanupVerified": true,
+  "forcedCleanup": true,
+  "scope": "Installed shared editor save failure, interruption and explicit new-copy recovery; no React or containment acceptance"
+}

@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "result": "passed",
+  "stage": "external_restart_reauthorization",
+  "startupPhase": "complete",
+  "failureKind": "none",
+  "assertionKind": "none",
+  "sourcePhase": "not_started",
+  "fixtureId": "pn-native-shared-s9DFwv",
+  "journey": "external",
+  "interruptionState": "not_started",
+  "recovery": null,
+  "external": {
+    "schema": 1,
+    "writer": "independent-node-process",
+    "observations": [
+      {
+        "kind": "direct",
+        "sourceSha256": "570bcfffc51c66d83eb2f65915361bfbab76e47faf3f42ea64e456e2cccd1772",
+        "mode": 416,
+        "writeCompletionToVisibleObservationMs": 147.674
+      },
+      {
+        "kind": "rename",
+        "sourceSha256": "182b2c10ddc50f3617845402846620762d147811c271c0dae5c0c303d9a6f28a",
+        "mode": 416,
+        "writeCompletionToVisibleObservationMs": 105.981
+      }
+    ],
+    "idleEchoChecks": 5,
+    "backgroundHistoryCheckpoints": 3,
+    "otherDocumentPreserved": true,
+    "backgroundObservations": [
+      {
+        "sourceSha256": "36c7e338f4e1da1341a5390fd8f3fbdf59b3d0ac657cf8ae4f9bb944a09c88a7",
+        "mode": 416
+      },
+      {
+        "sourceSha256": "11534c4e3082a7cdbab37782f7def023efd54cb15b070a354411f1a59c3150c0",
+        "mode": 416
+      },
+      {
+        "sourceSha256": "a6662d6f3c55de06290fc267769f857d599cb7b5788a20bb014758a93a416912",
+        "mode": 416
+      }
+    ],
+    "backgroundProgress": {
+      "publications": 3,
+      "historyChecks": 8,
+      "direction": "redo",
+      "step": 4,
+      "expectedSourceSha256": "a6662d6f3c55de06290fc267769f857d599cb7b5788a20bb014758a93a416912",
+      "actualDiskSha256": null,
+      "editor": null
+    },
+    "restarted": true,
+    "fixtureRetained": true,
+    "inventory": {
+      "schema": 1,
+      "created": true,
+      "renamed": true,
+      "movedOut": true,
+      "sameSourceDom": true,
+      "sourceFocused": true,
+      "titlePreserved": true,
+      "sourcePreserved": true,
+      "primaryNoEchoChecks": 3,
+      "noteRetained": true,
+      "noteSha256": "9e25bbf08226e1780e85c22bb69e29f0627907ad3fb71974f6bb927a7453e924",
+      "nativeGrantCounts": "not_observed"
+    },
+    "retainedRecovery": {
+      "initialEntries": 0,
+      "invalidRecords": 0,
+      "preserved": true
+    },
+    "inventoryScale": {
+      "schema": 1,
+      "expectedCount": 4096,
+      "createdCount": 4094,
+      "writtenCount": 4094,
+      "retainedCount": 4094,
+      "writerFdLimit": 4,
+      "writerPeakFds": 4,
+      "unidentifiedCreations": 0,
+      "navigationVisible": true,
+      "fullObserved": true,
+      "originalMembershipRestored": true,
+      "uniqueNames": true,
+      "exactNames": true,
+      "sameSourceDom": true,
+      "sourceFocused": true,
+      "titlePreserved": true,
+      "sourcePreserved": true,
+      "historyPreserved": true,
+      "primaryNoEchoChecks": 2,
+      "retainedModesPreserved": true,
+      "cleanupComplete": true,
+      "sourceSha256": "a6662d6f3c55de06290fc267769f857d599cb7b5788a20bb014758a93a416912",
+      "expectedNamesSha256": "aac525bfa7cc6690126386e46a75e01a7f2f1df442299dd66d8b4497945bb77e",
+      "expectedPayloadSha256": "6d25a94f76015a2024fc098e8506ff9edae3e2d4bccb8e2566e392ebbf0aee16",
+      "payloadReads": "not_observed",
+      "nativeGrantCounts": "not_observed"
+    },
+    "inventoryNegative": {
+      "schema": 1,
+      "deniedSubtree": true,
+      "deniedRecovered": true,
+      "symlinkRefused": true,
+      "symlinkRecovered": true,
+      "lastGoodPreserved": true,
+      "sameSourceDom": true,
+      "sourceFocused": true,
+      "titlePreserved": true,
+      "sourcePreserved": true,
+      "historyPreserved": true,
+      "primaryNoEchoChecks": 4,
+      "retained": true,
+      "cleanupRestored": true,
+      "replacementKind": "directory_symlink",
+      "canaryRead": "not_observed",
+      "nativeGrantCounts": "not_observed",
+      "sourceSha256": "a6662d6f3c55de06290fc267769f857d599cb7b5788a20bb014758a93a416912",
+      "canarySha256": "a1b2e4796955a7935eb8d0219da4f2c4331227bac17d1061f3f7bf6124a578bc"
+    }
+  },
+  "directory": null,
+  "profile": {
+    "kind": "run-private-xdg-v1",
+    "defaultRetainedEntries": 56,
+    "defaultPreserved": true,
+    "targetEntries": 6,
+    "targetValidRecords": 5
+  },
+  "readability": null,
+  "binarySha256": "6ee712541e30174d627b5df2165cf878c387ae691e7a37621ca61b8bb3c993e6",
+  "checkpoints": [
+    "actual-vault-chooser-and-shared-source",
+    "external-inventory-created-hidden-source-preserved",
+    "external-inventory-renamed-hidden-source-preserved",
+    "external-inventory-movedOut-hidden-source-preserved",
+    "external-direct-exact-visible-source",
+    "external-rename-exact-visible-source",
+    "external-next-keyboard-exact-save",
+    "external-and-local-keyboard-undo-redo-exact",
+    "external-three-background-checkpoints-and-prior-local-history",
+    "external-inventory-scale-exact4096",
+    "external-inventory-scale-original-two-restored",
+    "external-inventory-negative-deniedSubtree",
+    "external-inventory-negative-deniedRecovered",
+    "external-inventory-negative-symlinkRefused",
+    "external-inventory-negative-symlinkRecovered",
+    "external-fresh-process-chooser-exact-reopen"
+  ],
+  "cleanupVerified": true,
+  "forcedCleanup": false,
+  "scope": "Installed external direct/rename writer, exact source/history/autosave/restart and sampled latency; no React or containment acceptance"
+}
