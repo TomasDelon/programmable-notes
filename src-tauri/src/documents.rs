@@ -989,6 +989,23 @@ pub async fn open_notes_folder(
     .await
     .map_err(|e| e.to_string())?
 }
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum SaveDocumentError {
+    Conflict {
+        code: &'static str,
+        id: String,
+        revision: String,
+    },
+    Other(String),
+}
+
+impl From<String> for SaveDocumentError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 #[tauri::command]
 pub async fn save_document(
     app: AppHandle,
@@ -997,18 +1014,25 @@ pub async fn save_document(
     id: String,
     revision: String,
     source: String,
-) -> Result<Saved, String> {
+) -> Result<Saved, SaveDocumentError> {
     let docs = editor(&app, &window, &host)?;
     let operation = operation(&app, docs.clone())?;
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let result = store(&docs)?
             .save(&id, &revision, &source)
-            .map_err(|e| e.to_string());
+            .map_err(|error| match error {
+                native_documents::Error::Conflict => SaveDocumentError::Conflict {
+                    code: "external-change",
+                    id,
+                    revision,
+                },
+                error => SaveDocumentError::Other(error.to_string()),
+            });
         result
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| SaveDocumentError::Other(e.to_string()))?
 }
 #[tauri::command]
 pub async fn save_document_as(

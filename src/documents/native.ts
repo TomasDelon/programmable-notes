@@ -1,3 +1,4 @@
+import { DocumentWriteConflict } from '../application/autosave';
 import type { MoveRecoveryInput } from './moveRecovery';
 import type { VaultContentRequest } from './vaultContent';
 import type { VaultMoveRequest } from './vaultMove';
@@ -18,6 +19,21 @@ import type {
 } from './recovery';
 import type { NativeDocument } from './workspace';
 import type { NativeSourceObservation } from './nativeObservation';
+function matchesSaveConflict(value: unknown, id: string, revision: string) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
+    Reflect.ownKeys(value).length !== 3
+  )
+    return false;
+  return (
+    Object.getOwnPropertyDescriptor(value, 'code')?.value ===
+      'external-change' &&
+    Object.getOwnPropertyDescriptor(value, 'id')?.value === id &&
+    Object.getOwnPropertyDescriptor(value, 'revision')?.value === revision
+  );
+}
 export interface NativeVaultInfo {
   vaultId: string;
   /** Display label only; the root may have moved since OS authorization. */
@@ -136,6 +152,10 @@ export const nativeDocuments = {
       id,
       revision,
       source,
+    }).catch((error: unknown) => {
+      if (matchesSaveConflict(error, id, revision))
+        throw new DocumentWriteConflict();
+      throw error;
     }),
   saveAs: (name: string, source: string) =>
     invoke<NativeDocument | null>('save_document_as', { name, source }),

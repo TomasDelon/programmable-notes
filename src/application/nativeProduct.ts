@@ -1,3 +1,4 @@
+import { canAdoptReviewedDisk } from './autosave';
 import {
   decodeContextWrite,
   decodeDesktopDisplay,
@@ -16,6 +17,7 @@ import {
   type PrepareExternalHistory,
 } from '../editor/sourceWitness';
 import type {
+  ConflictCopyWitness,
   LoadedProductDocument,
   NativeProductServices,
   ProductApplication,
@@ -649,6 +651,91 @@ export function createNativeProduct(
       refresh();
       void protect().catch(() => {});
     }
+  }
+  async function useDiskVersion(
+    input: ConflictCopyWitness,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const observation = workspace.observation;
+    const surface = externalSurface;
+    const { sessionId: id, diskRevision, vaultLabel } = input;
+    const local = { ...input.local };
+    const generation = structuralGeneration;
+    if (!observation || !surface)
+      throw Error('Document observation is unavailable.');
+    const scope = observation.scope(id);
+    const current = () => {
+      signal?.throwIfAborted();
+      const session = workspace.controller.state(id);
+      const competing = session.externalObservation;
+      const selection = workspace.state();
+      if (
+        structuralGeneration !== generation ||
+        externalSurface !== surface ||
+        selection.operation ||
+        selection.selectedSessionId !== id ||
+        selection.vault?.displayPath !== vaultLabel ||
+        !scope.isCurrent() ||
+        !sameSourceWitness(session.witness, local) ||
+        session.unapplied ||
+        session.retainedFailures.length ||
+        !canAdoptReviewedDisk(session.autosave) ||
+        !competing?.observed ||
+        competing.issue ||
+        competing.observed.diskRevision !== diskRevision ||
+        !surface.canAdopt(id)
+      )
+        throw Error(
+          'The reviewed versions or editor changed. Review them again.',
+        );
+      return {
+        competing,
+        observed: competing.observed,
+        baseline: session.autosave.diskRevision,
+      };
+    };
+    return perform(async () => {
+      current();
+      const lease = workspace.controller.reserveObservation(id);
+      try {
+        await lease.settled();
+        const { competing, baseline } = current();
+        const receipt = await preserveAttempt({
+          sessionId: id,
+          logicalPath: scope.logicalPath,
+          batch: { expected: competing.base, source: local.source },
+        });
+        if (receipt.durable !== true)
+          throw Error(
+            'The local draft has no durable recovery acknowledgement.',
+          );
+        current();
+        const result = await observation.read(id, diskRevision).catch(() => ({
+          status: 'unavailable' as const,
+          reason: 'unreadable' as const,
+        }));
+        const { observed } = current();
+        if (result.status === 'changed') {
+          lease.retainExternal(local, baseline, {
+            source: result.source,
+            diskRevision: result.revision,
+          });
+          throw Error('The disk version changed. Review the new text.');
+        }
+        if (result.status === 'unavailable') {
+          lease.retainReadFailure(local, baseline, result.reason);
+          throw Error('The reviewed disk version could not be verified.');
+        }
+        const applyHistory = surface.prepareHistory?.(local, observed.source);
+        if (applyHistory === null)
+          throw Error('The editor history changed. Review the versions again.');
+        current();
+        lease.adoptReviewed(local, baseline, observed);
+        applyHistory?.();
+      } finally {
+        lease.release();
+      }
+    }, true);
   }
   function writeContext(input: DesktopContextInput): Promise<void> {
     admitted();
@@ -1294,6 +1381,7 @@ export function createNativeProduct(
     recoveryAcknowledged,
     ...(workspace.observation
       ? {
+          useDiskVersion,
           observeExternal(
             canAdopt: (sessionId: string) => boolean,
             prepareHistory?: PrepareExternalHistory,

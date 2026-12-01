@@ -4,6 +4,7 @@ import {
   type InventoryFixturePorts,
 } from '../helpers/nativeInventory';
 import { describe, expect, it, vi } from 'vitest';
+import { DocumentWriteConflict } from '../../src/application/autosave';
 import { createNativeWorkspace } from '../../src/application/nativeWorkspace';
 import { createNativeProduct } from '../../src/application/nativeProduct';
 import type { NativeProductServices } from '../../src/product/productApplication';
@@ -763,6 +764,220 @@ it('keeps native close dirty for retained external source even when the last loc
   expect(h.app.documents.state(id).autosave.status).toBe('saved');
   await expect(h.app.closeDocument(id)).rejects.toThrow();
   expect(h.ports.close).not.toHaveBeenCalled();
+});
+
+describe('using the reviewed disk version', () => {
+  const local = '\uFEFF# My accepted draft\r\n\r\nLes mathématiques.\r\n';
+  const diskSource = '\uFEFF# Active external edit\r\n\r\n$x$.\r\n';
+
+  async function conflict(writeFailure?: Error) {
+    const observe = vi.fn(async (_id: string, revision: string) =>
+      revision === 'disk-external' || revision === 'disk-1'
+        ? { status: 'unchanged', revision }
+        : {
+            status: 'changed',
+            baselineRevision: revision,
+            revision: 'disk-external',
+            source: diskSource,
+          },
+    );
+    const h = setup({
+      observe,
+      ...(writeFailure
+        ? {
+            save: vi.fn(async () => {
+              throw writeFailure;
+            }),
+          }
+        : {}),
+      watch: async () => 'a'.repeat(32),
+      pollWatch: async () => false,
+      unwatch: async () => {},
+    });
+    await h.app.chooseVault();
+    await h.app.open('plain.md');
+    const id = h.app.snapshot().selectedSessionId!;
+    const session = h.app.session(id);
+    if (writeFailure) {
+      session.publish({ expected: session.witness, source: local });
+      await expect(h.workspace.controller.flush()).rejects.toThrow();
+    }
+    const held = h.workspace.controller.reserveObservation(id);
+    await held.settled();
+    if (!writeFailure)
+      session.publish({ expected: session.witness, source: local });
+    held.retainExternal(session.witness, 'disk-0', {
+      source: diskSource,
+      diskRevision: 'disk-external',
+    });
+    held.release();
+    const ready = vi.fn(() => true);
+    const unbind = h.app.observeExternal!(ready);
+    await h.app.reconcileExternal!();
+    await tick();
+    vi.mocked(h.services.preserveAttempt).mockClear();
+    observe.mockClear();
+    const expected = {
+      sessionId: id,
+      local: session.witness,
+      diskRevision: 'disk-external',
+      vaultLabel: '/display/vault',
+    };
+    return { ...h, id, session, expected, observe, unbind, ready };
+  }
+
+  it('retains the exact local draft and adopts the disk revision without writing', async () => {
+    const h = await conflict();
+    try {
+      await h.app.useDiskVersion!(h.expected);
+      expect(h.services.preserveAttempt).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          sessionId: h.id,
+          logicalPath: 'plain.md',
+          batch: {
+            expected: {
+              sessionId: h.id,
+              editorRevision: 0,
+              source: '\uFEFF# Plain\r\n',
+            },
+            source: local,
+          },
+        }),
+      );
+      expect(h.observe).toHaveBeenCalledWith('grant-plain.md', 'disk-external');
+      const state = h.app.documents.state(h.id);
+      expect(state.externalObservation).toBeUndefined();
+      expect(state.externalCheckpoint).toEqual(h.expected.local);
+      expect(state.witness.source).toBe(diskSource);
+      expect(state.autosave).toMatchObject({
+        status: 'saved',
+        diskRevision: 'disk-external',
+      });
+      expect(h.ports.save).not.toHaveBeenCalled();
+      await h.app.reconcileExternal!();
+      h.session.publish({ expected: state.witness, source: diskSource + 'x' });
+      await h.workspace.controller.flush();
+      expect(h.ports.save).toHaveBeenCalledExactlyOnceWith(
+        'grant-plain.md',
+        'disk-external',
+        diskSource + 'x',
+      );
+    } finally {
+      h.unbind();
+      await h.app.reconcileExternal!();
+    }
+  });
+
+  it('keeps both choices recoverable if retention fails or the displayed disk version is stale', async () => {
+    const h = await conflict();
+    try {
+      vi.mocked(h.services.preserveAttempt).mockResolvedValueOnce({
+        durable: false,
+      });
+      await expect(h.app.useDiskVersion!(h.expected)).rejects.toThrow(
+        /durable recovery/,
+      );
+      expect(h.observe).not.toHaveBeenCalledWith(
+        'grant-plain.md',
+        'disk-external',
+      );
+      expect(h.session.witness).toEqual(h.expected.local);
+
+      const later = { revision: 'later-disk', source: 'New external version' };
+      h.observe.mockImplementation(async (_id, revision) => ({
+        status: 'changed',
+        baselineRevision: revision,
+        ...later,
+      }));
+      await expect(h.app.useDiskVersion!(h.expected)).rejects.toThrow(
+        /changed/,
+      );
+      expect(h.session.witness).toEqual(h.expected.local);
+      expect(h.app.documents.state(h.id).externalObservation?.observed).toEqual(
+        { diskRevision: later.revision, source: later.source },
+      );
+      expect(h.ports.save).not.toHaveBeenCalled();
+    } finally {
+      h.unbind();
+      await h.app.reconcileExternal!();
+    }
+  });
+
+  it('can use disk after an explicit native conflict refusal, but keeps ambiguous writes blocked', async () => {
+    const h = await conflict(new DocumentWriteConflict());
+    try {
+      expect(h.app.documents.state(h.id).autosave.status).toBe('blocked');
+      await h.app.useDiskVersion!(h.expected);
+      expect(h.app.documents.state(h.id).autosave).toMatchObject({
+        status: 'saved',
+        diskRevision: 'disk-external',
+      });
+      expect(h.session.witness.source).toBe(diskSource);
+      expect(h.ports.save).toHaveBeenCalledTimes(1);
+    } finally {
+      h.unbind();
+      await h.app.reconcileExternal!();
+    }
+
+    const unknown = await conflict(Error('Native save reply lost'));
+    try {
+      await expect(
+        unknown.app.useDiskVersion!(unknown.expected),
+      ).rejects.toThrow(/changed/);
+      expect(unknown.session.witness.source).toBe(local);
+      expect(unknown.app.documents.state(unknown.id).autosave.status).toBe(
+        'blocked',
+      );
+      expect(unknown.ports.save).toHaveBeenCalledTimes(1);
+    } finally {
+      unknown.unbind();
+      await unknown.app.reconcileExternal!();
+    }
+  });
+
+  it('keeps the existing choice if the review closes during retention', async () => {
+    const h = await conflict();
+    const cancelled = new AbortController();
+    try {
+      vi.mocked(h.services.preserveAttempt).mockImplementationOnce(async () => {
+        cancelled.abort();
+        return { durable: true };
+      });
+      await expect(
+        h.app.useDiskVersion!(h.expected, cancelled.signal),
+      ).rejects.toThrow();
+      expect(h.session.witness).toEqual(h.expected.local);
+      expect(h.observe).not.toHaveBeenCalledWith(
+        'grant-plain.md',
+        'disk-external',
+      );
+      expect(h.ports.save).not.toHaveBeenCalled();
+    } finally {
+      h.unbind();
+      await h.app.reconcileExternal!();
+    }
+  });
+
+  it('refuses a stale local witness after asynchronous retention', async () => {
+    const h = await conflict();
+    try {
+      vi.mocked(h.services.preserveAttempt).mockImplementationOnce(async () => {
+        h.session.publish({ expected: h.session.witness, source: 'new local' });
+        return { durable: true };
+      });
+      await expect(h.app.useDiskVersion!(h.expected)).rejects.toThrow(
+        /changed/,
+      );
+      expect(h.session.witness.source).toBe('new local');
+      expect(
+        h.app.documents.state(h.id).externalObservation?.observed?.source,
+      ).toBe(diskSource);
+      expect(h.ports.save).not.toHaveBeenCalled();
+    } finally {
+      h.unbind();
+      await h.app.reconcileExternal!();
+    }
+  });
 });
 
 it('owns live external observation through trusted surface binding and drains before native document close', async () => {

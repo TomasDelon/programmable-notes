@@ -1773,6 +1773,62 @@ async function observeReviewConflict(
   });
 }
 
+it('uses the exact reviewed disk version after retaining the current editor text', async () => {
+  const foreign = '\uFEFF# Kept by external editor\r\n\r\nMath $x$.\r\n';
+  let external = false;
+  const preserve = vi.fn(async () => ({ durable: true }));
+  const h = fixture({
+    preserveAttempt: preserve,
+    observation: {
+      observe: async (_grant, revision) =>
+        external && revision === 'disk-0'
+          ? {
+              status: 'changed',
+              baselineRevision: revision,
+              revision: 'reviewed',
+              source: foreign,
+            }
+          : { status: 'unchanged', revision },
+      watch: async () => 'a'.repeat(32),
+      pollWatch: async () => false,
+      unwatch: async () => {},
+    },
+  });
+  const editor = await chooseAndOpen();
+  const id = h.application.snapshot().selectedSessionId!;
+  const local = original + '\r\nMy pending text';
+  await act(async () => {
+    const lease = h.workspace.controller.reserveObservation(id);
+    await lease.settled();
+    const session = h.application.session(id);
+    session.publish({ expected: session.witness, source: local });
+    external = true;
+    lease.retainExternal(session.witness, 'disk-0', {
+      source: foreign,
+      diskRevision: 'reviewed',
+    });
+    lease.release();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  expect(screen.getByLabelText('Your accepted text').textContent).toBe(local);
+  expect(screen.getByLabelText('Last observed on disk').textContent).toBe(
+    foreign,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Use disk version' }));
+  await waitFor(() => {
+    expect(h.application.session(id).witness.source).toBe(foreign);
+    expect(screen.queryByRole('dialog', { name: 'Review changes' })).toBeNull();
+  });
+  expect(preserve).toHaveBeenCalledWith(
+    expect.objectContaining({
+      batch: expect.objectContaining({ source: local }),
+    }),
+  );
+  expect(h.save).not.toHaveBeenCalled();
+  expect(editor).toHaveTextContent('Kept by external editor');
+  expect(editor).toHaveFocus();
+});
+
 it('saves the displayed local version as a copy while the original conflict stays open', async () => {
   const disk = new Map([['occupied.md', 'Occupied']]);
   const copy = vi.fn<NonNullable<NativeWorkspacePorts['conflictCopy']>>(

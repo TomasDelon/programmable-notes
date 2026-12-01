@@ -89,6 +89,22 @@ export class UnsavedDocumentsError extends Error {
   }
 }
 
+/** The trusted writer compared the original and refused before publication. */
+export class DocumentWriteConflict extends Error {
+  constructor() {
+    super('File changed on disk; review both versions before saving.');
+    this.name = 'DocumentWriteConflict';
+  }
+}
+
+export function canAdoptReviewedDisk(state: AutosaveState): boolean {
+  return (
+    state.durable &&
+    state.status !== 'writing' &&
+    (!state.error || state.error instanceof DocumentWriteConflict)
+  );
+}
+
 function validRevision(revision: number) {
   return Number.isSafeInteger(revision) && revision >= 0;
 }
@@ -190,7 +206,12 @@ export class AutosaveCoordinator {
       requireHeld();
       if (
         entry.running ||
-        entry.error ||
+        (entry.error &&
+          !(
+            entry.error instanceof DocumentWriteConflict &&
+            baseline.revision !== expected.diskRevision &&
+            next.source === baseline.source
+          )) ||
         !entry.durable ||
         expected.documentId !== documentId ||
         next.documentId !== documentId ||
@@ -261,6 +282,7 @@ export class AutosaveCoordinator {
           source: next.source,
         };
         entry.latest = snapshot;
+        entry.error = null;
         entry.diskBaseline = {
           revision: baseline.revision,
           source: baseline.source,
@@ -445,7 +467,7 @@ export class AutosaveCoordinator {
       // keeps updating latest, but does not silently retry or change disk CAS.
       // Even undo to the old baseline must check disk again: a lost IPC reply
       // may hide a successful publication, so old matching bytes prove nothing.
-      entry.durable = false;
+      if (!(error instanceof DocumentWriteConflict)) entry.durable = false;
       entry.error = error || Error('Persistence failed.');
       this.notify(entry);
     }

@@ -383,6 +383,7 @@ export function useWorkspaceInteraction(input: WorkspaceInteractionInput) {
   return {
     canLeaveDraft: () => latest.current.canLeave(),
     focusCreatedDocument,
+    requestDocumentFocus,
     shouldRestoreDialogFocus: () => {
       const target = pendingFocus.current;
       return (

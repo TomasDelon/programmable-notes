@@ -6,7 +6,7 @@ The latest [dollar-authoring packet](security-evidence/2026-11-30-dollar-demotio
 implements the owner's escape/demotion rule, inline TeX dollar lexing, raw invalid
 coloring and plain clipboard/atomic history. It also corrects a real recovery
 acknowledgement error after Undo/Redo. Current-source full gates and actual native
-writing/content journeys pass. The verified ELF 9400c607… is now installed through
+writing/content journeys pass. The verified ELF 9400c607… was delivered through
 a user-local desktop entry without sudo, and a normal launch opens the retained
 owner text unchanged. The system DEB remains older; user-local execution does not
 inherit its AppArmor or system-updater path. General native React remains disabled.
@@ -53,6 +53,14 @@ a Mathematics toggle. [Earlier receipts](security-evidence/2026-11-30-conflict-c
 Current source additionally retains uncertain copy attempts for fresh-authorized
 inspection. Safe replacement still needs a proved strategy for external writers,
 including the final-check/rename and late-descriptor races.
+
+The conflict review now offers **Use disk version** after an external edit.
+It durably retains the current local draft, rechecks the exact displayed disk
+revision, then adopts those bytes in the editor without publishing a file.
+Stale choices and ambiguous save outcomes stay paused. The checked WebKitGTK
+journey verified an independent writer, unchanged disk inode and timestamps
+during adoption, subsequent autosave and exact Recovery after restart.
+[Conflict resolution evidence](security-evidence/2026-12-01-use-disk-version/README.md).
 
 Full-vault body search and incoming links now use bounded read-only source
 observations, independent of editing grants. The sidebar retains path matches,

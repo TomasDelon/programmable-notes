@@ -181,6 +181,10 @@ export interface ProductApplication {
     generation: number,
     entry: InspectedCopy,
   ): Promise<void>;
+  useDiskVersion?(
+    expected: ConflictCopyWitness,
+    signal?: AbortSignal,
+  ): Promise<void>;
   saveConflictCopy?(
     expected: ConflictCopyWitness,
     path: string,

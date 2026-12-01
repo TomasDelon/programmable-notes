@@ -1632,6 +1632,7 @@ export function ProductRoot({
       )}
       {reviewOpen && document && (
         <ConflictReviewDialog
+          key={`${id}:${editorMount}:${mode}`}
           application={application}
           snapshot={snapshot}
           session={document}
@@ -1650,7 +1651,25 @@ export function ProductRoot({
                 ))
             );
           }}
-          onClose={() => setReviewOwner(null)}
+          onUsedDisk={() => {
+            interaction.requestDocumentFocus(
+              reviewOwner.id,
+              globalThis.document.activeElement,
+              mode,
+              () =>
+                mounted.current &&
+                latest.current.application === application &&
+                latest.current.editorMount === editorMount,
+            );
+            setReviewOwner((current) =>
+              current === reviewOwner ? null : current,
+            );
+          }}
+          onClose={() =>
+            setReviewOwner((current) =>
+              current === reviewOwner ? null : current,
+            )
+          }
         />
       )}
       {recoveryOpen && snapshot.recovery && (

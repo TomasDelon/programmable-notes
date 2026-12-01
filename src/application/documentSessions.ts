@@ -74,6 +74,12 @@ export interface DocumentObservationReservation {
     expectedDiskRevision: string,
     observed: { readonly source: string; readonly diskRevision: string },
   ): SourceWitness;
+  /** Caller has durably retained local text and checked the exact reviewed disk revision. */
+  adoptReviewed(
+    expected: SourceWitness,
+    expectedDiskRevision: string,
+    observed: ObservedSource,
+  ): SourceWitness;
   retainExternal(
     expected: SourceWitness,
     expectedDiskRevision: string,
@@ -326,6 +332,63 @@ export class DocumentSessions {
       entry.externalPause = persistence;
       this.notify(entry);
     };
+    const adoptObserved = (
+      expected: SourceWitness,
+      expectedDiskRevision: string,
+      observed: ObservedSource,
+      reviewed: boolean,
+    ) => {
+      requireBaseline(expectedDiskRevision);
+      const retained = entry.externalObservation?.observed;
+      if (
+        (reviewed && (!retained || entry.externalObservation?.issue)) ||
+        (retained &&
+          (retained.source !== observed.source ||
+            retained.diskRevision !== observed.diskRevision)) ||
+        !this.current(entry, expected) ||
+        entry.unapplied ||
+        entry.retainedFailures.length ||
+        expected.editorRevision >= Number.MAX_SAFE_INTEGER ||
+        typeof observed.source !== 'string' ||
+        !this.withinBudget(observed.source, documentId)
+      )
+        throw Error('External source competes with current or unapplied text.');
+      const previous = { ...entry.witness };
+      const next = {
+        sessionId: documentId,
+        editorRevision: previous.editorRevision + 1,
+        source: observed.source,
+      };
+      const before = {
+        documentId,
+        ...expected,
+        diskRevision: expectedDiskRevision,
+      };
+      if (reviewed) {
+        persistence.reconcile(
+          before,
+          { documentId, ...next },
+          {
+            revision: observed.diskRevision,
+            source: observed.source,
+          },
+        );
+      } else {
+        persistence.adopt(before, {
+          documentId,
+          ...next,
+          diskRevision: observed.diskRevision,
+        });
+      }
+      // No callbacks/awaits between persistence and canonical acceptance.
+      // Queued subscribers can only observe the complete new transaction.
+      entry.witness = next;
+      entry.externalCheckpoint = previous;
+      entry.externalObservation = undefined;
+      entry.externalPause = undefined;
+      this.notify(entry);
+      return { ...next };
+    };
     return {
       settled: async () => {
         requireHeld();
@@ -367,42 +430,10 @@ export class DocumentSessions {
         entry.externalPause = undefined;
         this.notify(entry);
       },
-      adopt: (expected, expectedDiskRevision, observed) => {
-        requireBaseline(expectedDiskRevision);
-        const retained = entry.externalObservation?.observed;
-        if (
-          (retained &&
-            (retained.source !== observed.source ||
-              retained.diskRevision !== observed.diskRevision)) ||
-          !this.current(entry, expected) ||
-          entry.unapplied ||
-          entry.retainedFailures.length ||
-          expected.editorRevision >= Number.MAX_SAFE_INTEGER ||
-          typeof observed.source !== 'string' ||
-          !this.withinBudget(observed.source, documentId)
-        )
-          throw Error(
-            'External source competes with current or unapplied text.',
-          );
-        const previous = { ...entry.witness };
-        const next = {
-          sessionId: documentId,
-          editorRevision: previous.editorRevision + 1,
-          source: observed.source,
-        };
-        persistence.adopt(
-          { documentId, ...expected, diskRevision: expectedDiskRevision },
-          { documentId, ...next, diskRevision: observed.diskRevision },
-        );
-        // No callbacks/awaits between persistence and canonical acceptance.
-        // Queued subscribers can only observe the complete new transaction.
-        entry.witness = next;
-        entry.externalCheckpoint = previous;
-        entry.externalObservation = undefined;
-        entry.externalPause = undefined;
-        this.notify(entry);
-        return { ...next };
-      },
+      adopt: (expected, baseline, observed) =>
+        adoptObserved(expected, baseline, observed, false),
+      adoptReviewed: (expected, baseline, observed) =>
+        adoptObserved(expected, baseline, observed, true),
       release: () => {
         if (entry.observation !== token) return;
         entry.observation = undefined;

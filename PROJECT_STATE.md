@@ -8,6 +8,15 @@ machine after the desktop reported the test service's OOM.
 
 ## Current work
 
+Conflict inspection now has **Use disk version**. A confirmed pre-publication
+save refusal can adopt the exact reviewed disk bytes after durably retaining
+local text and checking the displayed disk revision. Dismissal cancels pending
+adoption. The extracted Debian candidate passed physical writing, an
+independent writer, zero note changes during adoption, restored editor focus,
+subsequent autosave and exact draft recovery after restart. See the
+[use-disk evidence](docs/security-evidence/2026-12-01-use-disk-version/README.md).
+Keep My Version and automatic merge still require safe concurrent replacement.
+
 Folder rename is in development under DATA-02/A06. Native tests exercise a real
 case-only rename, collisions, exact bytes and permissions, late external writes,
 pre-opened descendant grants, and inspection under fresh vault authority after
@@ -45,8 +54,8 @@ verified privileged package handoff, and an actual installed upgrade.
 The GitHub native check for `289fa6a` exposed a journal lock that could survive
 briefly in a concurrent forked descriptor after its owning Store dropped.
 A deterministic duplicate-descriptor test reproduced the failure. Explicit
-owner-drop unlock is now covered locally. The installed reference-review image
-remains tied to the fully checked `f171950` checkpoint.
+owner-drop unlock passed the native job in CI run `46622764475`, and both
+required jobs passed at `eed5275`.
 
 The optional authored-inline Linux build uses the existing editor and one
 resource-limited service per document. A real single counter passed physical
@@ -68,6 +77,11 @@ Rebuild. All disposable services and test windows are closed. Details and artifa
 in `.superpowers/sdd/local-inline-authoring/progress.md`.
 
 Native focus, partial resize and selected permission refusals also passed.
+A separate Settings journey on the optional build showed the component source
+next to the same live counter, kept Undo and Redo, collected the preview on
+disable and restored both preferences on restart. The sampled service peak was
+about 63 MiB. The ordinary package also passed mouse mode selection, sidebar
+hover and Settings from Preview.
 Commit `54e909c` and CI run `46597268161` passed both required checks. The
 [authored-inline evidence](docs/security-evidence/2026-12-01-local-inline-authoring/README.md)
 records the tested scope. Full native containment, normal installed runtime
@@ -78,11 +92,11 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry now points to the verified user-local ELF `9c782280…` and its
-notices. The normal system package upgrade and system AppArmor path acceptance
-remain pending. The previous user-local ELF `9400c607…` delivered math and recovery
-in `298941e`, with both required checks passing in run `46544925465`.
-See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
+The desktop entry points to the verified user-local ELF `dbeb9130…` and its
+notices. The exact Debian image and previous launcher are retained privately.
+The normal system package upgrade and system AppArmor path acceptance remain
+pending. The earlier ELF `9400c607…` delivered math and recovery in `298941e`
+with both required checks passing. See the [math packet](docs/security-evidence/2026-11-30-dollar-demotion/README.md).
 
 The recovered owner text is open unchanged in the previous process. Do not type in,
 close or use it for tests. The original owner window closed normally only after a

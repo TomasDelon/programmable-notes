@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { canAdoptReviewedDisk } from '../application/autosave';
 import type { DocumentSessionState } from '../application/documentSessions';
 import { sameSourceWitness } from '../editor/sourceWitness';
 import { ProductDialog } from '../ui/ProductDialog';
@@ -31,12 +32,14 @@ export function ConflictReviewDialog({
   snapshot,
   session,
   onClose,
+  onUsedDisk,
   shouldRestoreFocus,
 }: {
   application: ProductApplication;
   snapshot: ProductSnapshot;
   session: DocumentSessionState;
   onClose(): void;
+  onUsedDisk(): void;
   shouldRestoreFocus(): boolean;
 }) {
   const [choice, setChoice] = useState<ConflictCopyWitness | null>(null);
@@ -44,6 +47,12 @@ export function ConflictReviewDialog({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const diskChoice = useRef<AbortController | null>(null);
+  useEffect(() => () => diskChoice.current?.abort(), []);
+  function closeReview() {
+    diskChoice.current?.abort();
+    onClose();
+  }
   const nameInput = useRef<HTMLInputElement>(null);
   const copyAction = useRef<HTMLButtonElement>(null);
   const inspectAction = useRef<HTMLButtonElement>(null);
@@ -51,14 +60,18 @@ export function ConflictReviewDialog({
   const { witness, externalObservation } = session;
   const observed = externalObservation?.observed;
   const uncertain = snapshot.uncertainConflictCopy;
-  const canChoose =
-    !!application.saveConflictCopy &&
+  const canReview =
     !!snapshot.vaultLabel &&
     !!observed &&
     !externalObservation?.issue &&
     !session.unapplied &&
     !session.retainedFailures.length &&
     !uncertain;
+  const canChoose = !!application.saveConflictCopy && canReview;
+  const canUseDisk =
+    !!application.useDiskVersion &&
+    canReview &&
+    canAdoptReviewedDisk(session.autosave);
   if (
     choice &&
     (!canChoose ||
@@ -106,10 +119,50 @@ export function ConflictReviewDialog({
     }
   }
 
+  async function chooseDiskVersion() {
+    const accept = application.useDiskVersion;
+    if (
+      inFlight.current ||
+      !canUseDisk ||
+      !accept ||
+      !observed ||
+      !snapshot.vaultLabel
+    )
+      return;
+    const choice = new AbortController();
+    diskChoice.current = choice;
+    inFlight.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      await accept(
+        {
+          sessionId: witness.sessionId,
+          local: witness,
+          diskRevision: observed.diskRevision,
+          vaultLabel: snapshot.vaultLabel,
+        },
+        choice.signal,
+      );
+      if (!choice.signal.aborted) onUsedDisk();
+    } catch (error) {
+      if (choice.signal.aborted) return;
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'The disk version could not be used.',
+      );
+    } finally {
+      diskChoice.current = null;
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <ProductDialog
       title="Review changes"
-      onClose={onClose}
+      onClose={closeReview}
       shouldRestoreFocus={shouldRestoreFocus}
     >
       <div className="web-form">
@@ -142,6 +195,19 @@ export function ConflictReviewDialog({
         ) : externalObservation && externalObservation.issue !== 'missing' ? (
           <p>The file is unavailable. No disk text could be read.</p>
         ) : null}
+        {canUseDisk && (
+          <>
+            <p>Your accepted text will be kept in Recovery.</p>
+            <button
+              type="button"
+              className="web-button"
+              disabled={busy || !!choice}
+              onClick={() => void chooseDiskVersion()}
+            >
+              Use disk version
+            </button>
+          </>
+        )}
         {application.saveConflictCopy && (
           <button
             ref={copyAction}

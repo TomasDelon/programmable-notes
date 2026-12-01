@@ -2,6 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { createHash, webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocuments } from '../../src/documents/useDocuments';
+import { nativeDocuments } from '../../src/documents/native';
+import { DocumentWriteConflict } from '../../src/application/autosave';
 import {
   compilerFiles,
   MAX_FILES,
@@ -71,6 +73,36 @@ describe('native notes folder IPC', () => {
       result.current.workspace.files['opened-1/math/widgets/Counter.tsx'],
     ).toBe(module.source);
     expect(result.current.dirty).toBe(true);
+  });
+
+  it('recognizes only an exact save refusal for the requested grant and revision', async () => {
+    const refusal = {
+      code: 'external-change',
+      id: note.id,
+      revision: note.revision,
+    };
+    invoke.mockRejectedValueOnce(refusal);
+    await expect(
+      nativeDocuments.save(note.id, note.revision, 'local'),
+    ).rejects.toBeInstanceOf(DocumentWriteConflict);
+
+    for (const ambiguous of [
+      { ...refusal, id: module.id },
+      { ...refusal, revision: 'later' },
+      { ...refusal, extra: true },
+      'File changed on disk; review both versions before saving.',
+      {
+        ...refusal,
+        get code() {
+          throw Error('Wire getters are not data');
+        },
+      },
+    ]) {
+      invoke.mockRejectedValueOnce(ambiguous);
+      await expect(
+        nativeDocuments.save(note.id, note.revision, 'local'),
+      ).rejects.toBe(ambiguous);
+    }
   });
 
   it('leaves accepted folder context, dirty source and selection intact after cancellation', async () => {

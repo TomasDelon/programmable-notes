@@ -398,7 +398,7 @@ impl AuthorizedFile {
         };
         if renamed < 0 {
             let e = std::io::Error::last_os_error();
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
+            if flags == libc::RENAME_NOREPLACE && e.kind() == std::io::ErrorKind::AlreadyExists {
                 return Err(Error::Conflict);
             }
             // Once publication was attempted, a failed syscall (notably I/O

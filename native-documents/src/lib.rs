@@ -316,6 +316,11 @@ impl Store {
             return Err(Error::Rejected("File exceeds 500 KB limit"));
         }
         let old = self.grants.get(id).ok_or(Error::UnknownGrant)?;
+        // An existing grant can only publish a replacement. A Conflict on this
+        // path certifies an observed refusal before the rename.
+        if old.file.snapshot.is_none() {
+            return Err(Error::StaleRevision);
+        }
         let observed = if old.revision == revision {
             None
         } else {
