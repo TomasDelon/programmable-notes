@@ -2,11 +2,12 @@
 
 use native_documents::{
     relocation_intent::{
-        begin_note_trash_residue, configure_file_moves, inspect_note_trash, observe_restored_note,
-        observe_trashed_note, pending_note_trash_restores, pending_trashed_notes,
-        pending_vault_file_moves, place_prepared_note_trash, prepare_note_trash,
-        read_reviewed_restore, record_reviewed_restore, restore_trashed_note, FileMoveOutcome,
-        NoteTrashOutcome, NoteTrashPlacement,
+        begin_note_trash_residue, configure_file_moves, inspect_note_trash, inspect_restored_file,
+        observe_restored_note, observe_trashed_note, open_restored_file,
+        pending_note_trash_restores, pending_trashed_notes, pending_vault_file_moves,
+        place_prepared_note_trash, prepare_note_trash, read_reviewed_restore,
+        record_reviewed_restore, restore_trashed_note, FileMoveOutcome, NoteTrashOutcome,
+        NoteTrashPlacement,
     },
     Store, Vault,
 };
@@ -53,6 +54,7 @@ fn restores_original_path_at_capacity_without_a_second_legacy_claim() {
         let original = root_path.join(ORIGINAL);
         let alternate = root_path.join(ALTERNATE);
         fs::write(&original, SOURCE).unwrap();
+        fs::set_permissions(&original, fs::Permissions::from_mode(0o640)).unwrap();
         let inode = fs::metadata(&original).unwrap().ino();
         configure_file_moves(&private).unwrap();
         let vault = Vault::select_authorized(&root_path).unwrap();
@@ -62,6 +64,7 @@ fn restores_original_path_at_capacity_without_a_second_legacy_claim() {
             .unwrap()
             .remove(0);
         let pending = old.prepare_save_as(&original).unwrap();
+        let pending_after_new_writes = old.prepare_save_as(&original).unwrap();
 
         let mut store = Store::default();
         let note = store
@@ -141,6 +144,45 @@ fn restores_original_path_at_capacity_without_a_second_legacy_claim() {
         assert_eq!(fs::metadata(&original).unwrap().ino(), inode);
         assert_eq!(fs::read(&original).unwrap(), SOURCE.as_bytes());
         assert!(!alternate.exists());
+        let observed = inspect_restored_file(&reopened, RESTORE).unwrap();
+        let mut editor = open_restored_file(&reopened, RESTORE, &observed).unwrap();
+        let first = editor
+            .save(&reopened, &observed.revision, "\u{feff}First\r\n")
+            .unwrap();
+        let second = editor
+            .save(&reopened, &first.revision, "\u{feff}Second\r\n")
+            .unwrap();
+        assert!(first.durable && second.durable);
+        let different_authorization = Vault::select_authorized(&root_path).unwrap();
+        assert!(editor
+            .save(&different_authorization, &second.revision, "Wrong scope")
+            .is_err());
+        assert_eq!(fs::read_to_string(&original).unwrap(), "\u{feff}Second\r\n");
+        assert_eq!(fs::metadata(&original).unwrap().mode() & 0o777, 0o640);
+        assert!(old.save(&stale.id, &stale.revision, "Stale grant").is_err());
+        assert!(old
+            .commit_save_as(pending_after_new_writes, "Stale Save As")
+            .is_err());
+        let replacement = root_path.join("external.md");
+        fs::copy(&original, &replacement).unwrap();
+        fs::rename(&replacement, &original).unwrap();
+        assert!(editor
+            .save(&reopened, &second.revision, "Stale editor")
+            .is_err());
+        assert_eq!(fs::read_to_string(&original).unwrap(), "\u{feff}Second\r\n");
+        let renewed = Vault::select_authorized(&root_path).unwrap();
+        let current = inspect_restored_file(&renewed, RESTORE).unwrap();
+        let mut editor = open_restored_file(&renewed, RESTORE, &current).unwrap();
+        assert!(
+            editor
+                .save(&renewed, &current.revision, "Explicitly opened\r\n")
+                .unwrap()
+                .durable
+        );
+        assert_eq!(
+            fs::read_to_string(&original).unwrap(),
+            "Explicitly opened\r\n"
+        );
         return;
     }
 
@@ -504,6 +546,7 @@ fn placed_trash_protects_the_real_note_and_retains_late_external_writes() {
     assert_eq!(observation.operation_id, restore_id);
     assert_eq!(observation.trash_id, id);
     assert_eq!(observation.destination_path, alternate);
+    assert!(inspect_restored_file(&reopened, restore_id).is_err());
     assert!(Store::default()
         .open_vault(&reopened, &[alternate.into()])
         .is_err());
@@ -554,14 +597,24 @@ fn placed_trash_protects_the_real_note_and_retains_late_external_writes() {
     assert!(fs::read_to_string(&restored)
         .unwrap()
         .ends_with("Late write after review\r\n"));
+    let restored_file = inspect_restored_file(&reopened, restore_id).unwrap();
+    assert_eq!(restored_file.destination_path, alternate);
+    assert_eq!(
+        restored_file.source.as_bytes(),
+        fs::read(&restored).unwrap()
+    );
 
     let foreign = Vault::select_authorized(&scratch).unwrap();
+    assert!(inspect_restored_file(&foreign, restore_id).is_err());
     assert!(observe_restored_note(&foreign, restore_id).is_err());
     assert!(read_reviewed_restore(&foreign, restore_id).is_err());
     let retained = root.join("notes/retained-original.mdx");
     fs::rename(&restored, &retained).unwrap();
     fs::copy(&retained, &restored).unwrap();
     assert!(observe_restored_note(&reopened, restore_id).is_err());
+    let replacement = inspect_restored_file(&reopened, restore_id).unwrap();
+    assert_eq!(replacement.source, restored_file.source);
+    assert_ne!(replacement.revision, restored_file.revision);
 
     let retired_parent = root.join("retired-parent");
     fs::rename(root.join("notes"), &retired_parent).unwrap();
@@ -569,4 +622,5 @@ fn placed_trash_protects_the_real_note_and_retains_late_external_writes() {
     fs::rename(retired_parent.join("retained-original.mdx"), &restored).unwrap();
     assert_eq!(fs::metadata(&restored).unwrap().ino(), inode);
     assert!(observe_restored_note(&reopened, restore_id).is_err());
+    assert!(inspect_restored_file(&reopened, restore_id).is_err());
 }

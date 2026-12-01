@@ -28,6 +28,7 @@
 - [x] Use the native chooser and exclusive-create authority for file import. Verify cancellation, mixed selections, duplicate basenames and partial results. Reuse shared sidebar file actions as the underlying operations pass acceptance.
 - [x] Verify the sidebar search and file navigation journey with Tab and Enter against the web reference. Confirm Ctrl+backslash and literal AltGr entry separately on the French keyboard layout.
 - [x] Match the web's source-folder import. Select a directory through the native picker, preserve its top-level name and nested source paths, refuse occupied names, then verify open and restart in the packaged Linux editor.
+- [ ] Match the web's note attachments. Add a validated image or PDF through the native picker, retain its exact bytes in the authorized vault, and verify Preview, export, cancellation and restart without risking unrelated note text.
 
 ## 4. Complete Linux acceptance
 

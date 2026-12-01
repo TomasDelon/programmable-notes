@@ -157,4 +157,10 @@ file import, vault and selected-note reopening, refusal of a replacement vault,
 Preview deletion with continued autosave and exact undo/redo, retained-draft
 close, persistent Recents and French keyboard navigation.
 
+Attachments remain open. The web inspector exposed **Add image or PDF** and
+passed its asset tests. The same note details panel in this installed Linux
+image exposed move or rename, export and close. A disposable Linux session
+confirmed that the attachment action was absent and then closed normally with
+the fixture's original bytes intact.
+
 [Linux production acceptance](../2026-12-01-linux-acceptance/README.md)

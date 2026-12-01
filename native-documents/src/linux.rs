@@ -341,6 +341,14 @@ impl AuthorizedFile {
     }
 
     fn write_permitted(&mut self, source: &str) -> Result<bool, Error> {
+        self.write_permitted_with(source, |_| Ok(()))
+    }
+
+    pub(super) fn write_permitted_with(
+        &mut self,
+        source: &str,
+        before_publication: impl FnOnce(&File) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let before = if let Some(expected) = &self.snapshot {
             let (file, now) = self.current().map_err(|_| Error::Conflict)?;
             if !expected.matches(&now) {
@@ -387,6 +395,7 @@ impl AuthorizedFile {
         } else {
             0
         };
+        before_publication(&temporary.file)?;
         let renamed = unsafe {
             libc::renameat2(
                 self.directory.as_raw_fd(),
@@ -508,7 +517,10 @@ fn copy_xattrs(source: &File, target: &File) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_observed_owner(metadata: &Metadata, expected_uid: libc::uid_t) -> Result<(), Error> {
+pub(super) fn check_observed_owner(
+    metadata: &Metadata,
+    expected_uid: libc::uid_t,
+) -> Result<(), Error> {
     if metadata.uid() != expected_uid || metadata.nlink() != 1 || metadata.mode() & 0o400 == 0 {
         return Err(Error::Rejected(
             "Observation requires a readable, singly-linked owned source",

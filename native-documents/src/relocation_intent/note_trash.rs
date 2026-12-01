@@ -8,11 +8,11 @@ use super::{
 };
 use crate::{
     directory_subject::{mount_id, observe_move, regular, DirectoryId},
-    linux::AuthorizedFile,
+    linux::{check_observed_owner, AuthorizedFile},
     preparation::{self, at, create_file, file_identity, named_matches, private_directory},
     snapshots::SourceIdentity,
     vault::{validate_source_path, DirectoryStamp},
-    Error, Store, Vault,
+    Error, Saved, Store, Vault,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -24,6 +24,7 @@ use std::{
         unix::fs::{MetadataExt, PermissionsExt},
     },
     path::Path,
+    sync::Arc,
 };
 
 const PRIVATE_ROOT: &str = ".programmable-notes";
@@ -480,6 +481,7 @@ pub struct NoteTrashObservation {
 
 struct ObservedNote {
     file: AuthorizedFile,
+    source: String,
     root: DirectoryId,
     parent: DirectoryId,
     note: DirectoryId,
@@ -487,31 +489,54 @@ struct ObservedNote {
     fingerprint: Vec<u8>,
 }
 
-fn observe_note_at(
+fn observe_file_at(
     vault: &Vault,
     intent: &MoveIntent,
     endpoint: &MoveEndpoint,
 ) -> Result<Option<ObservedNote>, IntentError> {
+    observe_file_at_with(vault, intent, endpoint, || {})
+}
+
+fn observe_file_at_with(
+    vault: &Vault,
+    intent: &MoveIntent,
+    endpoint: &MoveEndpoint,
+    after_read: impl FnOnce(),
+) -> Result<Option<ObservedNote>, IntentError> {
     let target = intent.prepare_endpoint(vault, endpoint)?;
+    let root = observe_move(vault.root_descriptor())?;
+    let parent = observe_move(target.parent_descriptor())?;
+    if !intent.root.same_subject(&root) || !endpoint.parent.same_subject(&parent) {
+        return Err(UNAVAILABLE);
+    }
     if !target.entry_exists()? {
         return Ok(None);
     }
-    let (file, contents) = intent.read_endpoint(vault, endpoint)?;
+    let leaf = endpoint
+        .logical_path
+        .rsplit('/')
+        .next()
+        .ok_or(UNAVAILABLE)?;
+    let pinned = at(target.parent_descriptor(), leaf, libc::O_PATH, 0)?;
+    check_observed_owner(&pinned.metadata()?, unsafe { libc::geteuid() })?;
+    let (file, contents) = AuthorizedFile::select_anchored(
+        target.parent_descriptor().try_clone()?,
+        OsStr::new(leaf),
+        target.path.clone(),
+        pinned,
+    )?;
+    after_read();
     let snapshot = file.snapshot.as_ref().ok_or(Error::Conflict)?;
-    let pinned = target.pin_observed_name(snapshot)?;
-    let root = observe_move(vault.root_descriptor())?;
-    let parent = observe_move(target.parent_descriptor())?;
-    let note = regular(&pinned, &parent)?;
-    if !intent.root.same_subject(&root)
-        || !endpoint.parent.same_subject(&parent)
-        || file.endpoint()? != target.endpoint()?
-        || !intent
-            .source_generation
-            .as_ref()
-            .is_some_and(|generation| generation.same_subject(&note))
+    let latest = intent.prepare_endpoint(vault, endpoint)?;
+    if !endpoint
+        .parent
+        .same_subject(&observe_move(latest.parent_descriptor())?)
+        || latest.endpoint()? != file.endpoint()?
     {
         return Err(UNAVAILABLE);
     }
+    let pinned = latest.pin_observed_name(snapshot)?;
+    let note = regular(&pinned, &parent)?;
     let metadata = &snapshot.metadata;
     let expected = ExpectedFile {
         identity: file_identity(metadata),
@@ -520,8 +545,7 @@ fn observe_note_at(
         uid: metadata.uid(),
         gid: metadata.gid(),
     };
-    // Observe the current bytes of the same inode. A writer may have retained
-    // its original descriptor after the note entered Trash.
+    // Include content, identity and metadata from the same pinned regular file.
     let current = serde_json::to_vec(&(
         &root,
         &parent,
@@ -535,12 +559,31 @@ fn observe_note_at(
     .map_err(|_| UNAVAILABLE)?;
     Ok(Some(ObservedNote {
         file,
+        source: contents,
         root,
         parent,
         note,
         expected,
         fingerprint: current,
     }))
+}
+
+fn observe_note_at(
+    vault: &Vault,
+    intent: &MoveIntent,
+    endpoint: &MoveEndpoint,
+) -> Result<Option<ObservedNote>, IntentError> {
+    let Some(observed) = observe_file_at(vault, intent, endpoint)? else {
+        return Ok(None);
+    };
+    if !intent
+        .source_generation
+        .as_ref()
+        .is_some_and(|generation| generation.same_subject(&observed.note))
+    {
+        return Err(UNAVAILABLE);
+    }
+    Ok(Some(observed))
 }
 
 struct TrashedNote {
@@ -1108,6 +1151,163 @@ fn load_restore_review(
     Ok(Some((stored.observation, file)))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoredFileObservation {
+    pub destination_path: String,
+    pub revision: String,
+    pub source: String,
+}
+
+/// A new writer for one explicitly reviewed restore destination.
+pub struct RestoredFileEditor {
+    vault: Arc<()>,
+    operation: String,
+    revision: String,
+}
+
+pub fn open_restored_file(
+    vault: &Vault,
+    operation: &str,
+    expected: &RestoredFileObservation,
+) -> Result<RestoredFileEditor, IntentError> {
+    if !record::valid_id(operation) {
+        return Err(UNAVAILABLE);
+    }
+    let permits = crate::relocation::publication_permits()?;
+    let lock = permits.durable().ok_or(UNAVAILABLE)?;
+    let current = verified_restored_file(lock, vault, operation)?;
+    if &current.observation != expected {
+        return Err(Error::Conflict.into());
+    }
+    permits.check_restored_file(&current.file, &[&current.trash_id, operation])?;
+    Ok(RestoredFileEditor {
+        vault: vault.origin.clone(),
+        operation: operation.into(),
+        revision: current.observation.revision,
+    })
+}
+
+impl RestoredFileEditor {
+    pub fn save(
+        &mut self,
+        vault: &Vault,
+        revision: &str,
+        source: &str,
+    ) -> Result<Saved, IntentError> {
+        self.save_with_publication_hook(vault, revision, source, || {})
+    }
+
+    fn save_with_publication_hook(
+        &mut self,
+        vault: &Vault,
+        revision: &str,
+        source: &str,
+        publication_ready: impl FnOnce(),
+    ) -> Result<Saved, IntentError> {
+        if !Arc::ptr_eq(&self.vault, &vault.origin) || self.revision != revision {
+            return Err(Error::StaleRevision.into());
+        }
+        if source.len() > crate::MAX_SOURCE_BYTES {
+            return Err(Error::Rejected("File exceeds 500 KB limit").into());
+        }
+        let permits = crate::relocation::reviewed_publication_permits()?;
+        let lock = permits.durable().ok_or(UNAVAILABLE)?;
+        let current = verified_restored_file(lock, vault, &self.operation)?;
+        if current.observation.revision != self.revision {
+            return Err(Error::Conflict.into());
+        }
+        let claims = [&current.trash_id, &self.operation].map(String::as_str);
+        permits.check_restored_file(&current.file, &claims)?;
+        let mut file = current.file;
+        let mut committed = None;
+        let durable = file.write_permitted_with(source, |staged| {
+            let latest = verified_restored_file(lock, vault, &self.operation)
+                .map_err(|_| Error::Conflict)?;
+            if latest.observation.revision != self.revision {
+                return Err(Error::Conflict);
+            }
+            permits.check_restored_file(&latest.file, &claims)?;
+            committed = Some(staged.try_clone()?);
+            publication_ready();
+            Ok(())
+        })?;
+        let unconfirmed = || {
+            Error::PublicationUncertain(std::io::Error::other(
+                "The saved restore destination could not be verified",
+            ))
+        };
+        let saved =
+            verified_restored_file(lock, vault, &self.operation).map_err(|_| unconfirmed())?;
+        let committed = committed.ok_or_else(unconfirmed)?;
+        let committed_metadata = committed.metadata().map_err(|_| unconfirmed())?;
+        if !file
+            .snapshot
+            .as_ref()
+            .zip(saved.file.snapshot.as_ref())
+            .is_some_and(|(written, observed)| written.matches(observed))
+            || saved.file.snapshot.as_ref().is_none_or(|snapshot| {
+                file_identity(&snapshot.metadata) != file_identity(&committed_metadata)
+            })
+        {
+            return Err(unconfirmed().into());
+        }
+        self.revision = saved.observation.revision;
+        Ok(Saved {
+            revision: self.revision.clone(),
+            durable,
+        })
+    }
+}
+
+/// Inspect the current file at the approved restore destination. Its revision
+/// is a fresh read witness, distinct from the original restoration receipt.
+pub fn inspect_restored_file(
+    vault: &Vault,
+    operation: &str,
+) -> Result<RestoredFileObservation, IntentError> {
+    if !record::valid_id(operation) {
+        return Err(UNAVAILABLE);
+    }
+    let lock = coordination::read_permit()?.ok_or(UNAVAILABLE)?;
+    Ok(verified_restored_file(&lock, vault, operation)?.observation)
+}
+
+struct VerifiedRestoredFile {
+    file: AuthorizedFile,
+    observation: RestoredFileObservation,
+    trash_id: String,
+}
+
+fn verified_restored_file(
+    lock: &DurablePermits,
+    vault: &Vault,
+    operation: &str,
+) -> Result<VerifiedRestoredFile, IntentError> {
+    let (intent, slot) = restore_claims(lock, vault, operation)?.ok_or(UNAVAILABLE)?;
+    let reviewed = reviewed_restore(vault, &intent, &slot)?.ok_or(UNAVAILABLE)?;
+    if intent
+        .prepare_endpoint(vault, &intent.source)?
+        .entry_exists()?
+    {
+        return Err(UNAVAILABLE);
+    }
+    let current = observe_file_at(vault, &intent, &intent.destination)?.ok_or(UNAVAILABLE)?;
+    Ok(VerifiedRestoredFile {
+        file: current.file,
+        observation: RestoredFileObservation {
+            destination_path: intent.destination.logical_path,
+            revision: coordination::hash(&[
+                b"trash-restored-current-file-v1",
+                operation.as_bytes(),
+                reviewed.revision.as_bytes(),
+                &current.fingerprint,
+            ]),
+            source: current.source,
+        },
+        trash_id: slot,
+    })
+}
+
 /// Re-read historical acknowledgement from its authenticated private record.
 /// A later content change has its own current observation.
 pub fn read_reviewed_restore(
@@ -1119,12 +1319,20 @@ pub fn read_reviewed_restore(
     }
     let lock = coordination::read_permit()?.ok_or(UNAVAILABLE)?;
     let (intent, slot) = restore_claims(&lock, vault, operation)?.ok_or(UNAVAILABLE)?;
-    let (directory, custody) = read_slot(vault, &slot)?.ok_or(UNAVAILABLE)?;
+    reviewed_restore(vault, &intent, &slot)
+}
+
+fn reviewed_restore(
+    vault: &Vault,
+    intent: &MoveIntent,
+    slot: &str,
+) -> Result<Option<NoteRestoreObservation>, IntentError> {
+    let (directory, custody) = read_slot(vault, slot)?.ok_or(UNAVAILABLE)?;
     let reader = RelocationIntents { directory };
     let Some((reviewed, _)) = load_restore_review(&reader, &custody)? else {
         return Ok(None);
     };
-    if reviewed.operation_id != operation
+    if reviewed.operation_id != intent.operation_id
         || reviewed.trash_id != slot
         || reviewed.destination_path != intent.destination.logical_path
     {
@@ -1214,7 +1422,7 @@ fn restore_intent(
             file.parent_descriptor(),
             file.endpoint()?,
             file.snapshot.as_ref().map(|snapshot| &snapshot.metadata),
-            Some(slot),
+            &[slot],
         )?;
     }
     let parent = observe_move(target.parent_descriptor())?;
@@ -1403,6 +1611,7 @@ mod tests {
     const RESTORE: &str = "00000000000000000000000000000092";
     const ORIGINAL: &str = "original.md";
     const ALTERNATE: &str = "alternate.md";
+    const NESTED: &str = "nested/alternate.md";
     const SOURCE: &str = "\u{feff}# Trashed note\r\n";
 
     fn launch(root: &Path, role: &str, target: &str, stage: &str) -> std::process::ExitStatus {
@@ -1428,6 +1637,9 @@ mod tests {
                 (ALTERNATE, "recorded"),
                 (ALTERNATE, "placed"),
                 (ALTERNATE, "invalid-sidecar"),
+                (NESTED, "detached-parent"),
+                (NESTED, "hard-link"),
+                (ORIGINAL, "competing-writers"),
             ] {
                 let root = std::env::temp_dir().join(format!(
                     "pn-interrupted-restore-{}",
@@ -1494,13 +1706,17 @@ mod tests {
                 let claim = Claim::from_intent(&intent);
                 Some(publish(&permit, &claim, &intent).ok().unwrap())
             };
-            if stage == "placed" {
+            if matches!(
+                stage.as_str(),
+                "placed" | "detached-parent" | "hard-link" | "competing-writers"
+            ) {
                 assert!(finish_rename(&vault, &intent).unwrap());
             }
             std::process::exit(75);
         }
 
         fs::create_dir(&vault_dir).unwrap();
+        fs::create_dir(vault_dir.join("nested")).unwrap();
         let mut store = Store::default();
         let pending_save = store.prepare_save_as(&vault_dir.join(target)).unwrap();
         fs::write(vault_dir.join(ORIGINAL), SOURCE).unwrap();
@@ -1534,7 +1750,10 @@ mod tests {
         assert!(store
             .commit_save_as(pending_save, "Stale vacant destination")
             .is_err());
-        if stage == "placed" {
+        if matches!(
+            stage.as_str(),
+            "placed" | "detached-parent" | "hard-link" | "competing-writers"
+        ) {
             assert_eq!(records[0].source, "absent");
             assert_eq!(records[0].destination, "matches");
             let recovered = observe_restored_note(&reopened, RESTORE).unwrap().unwrap();
@@ -1545,7 +1764,53 @@ mod tests {
             );
             let restored = vault_dir.join(target);
             assert_eq!(fs::read_to_string(&restored).unwrap(), SOURCE);
-            assert_eq!(fs::metadata(restored).unwrap().ino(), inode);
+            assert_eq!(fs::metadata(&restored).unwrap().ino(), inode);
+            if stage == "competing-writers" {
+                race_reviewed_writers(&reopened, &restored);
+                let permit = coordination::exclusive().unwrap();
+                let (mut another, _) = restore_claims(&permit, &reopened, RESTORE)
+                    .unwrap()
+                    .unwrap();
+                another.operation_id = crate::random_id().unwrap();
+                let independent = Claim::from_intent(&another);
+                let _lease = publish(&permit, &independent, &another).ok().unwrap();
+                drop(permit);
+                let current = inspect_restored_file(&reopened, RESTORE).unwrap();
+                assert!(open_restored_file(&reopened, RESTORE, &current).is_err());
+                assert_eq!(fs::read_to_string(&restored).unwrap(), "First valid save");
+            }
+            if stage == "hard-link" {
+                let lock = coordination::read_permit().unwrap().unwrap();
+                let (intent, _) = restore_claims(&lock, &reopened, RESTORE).unwrap().unwrap();
+                fs::hard_link(&restored, vault_dir.join("additional-link.md")).unwrap();
+                let read = std::cell::Cell::new(false);
+                assert!(
+                    observe_file_at_with(&reopened, &intent, &intent.destination, || {
+                        read.set(true);
+                    })
+                    .is_err()
+                );
+                assert!(!read.get(), "An unauthorized linked payload was read");
+            }
+            if stage == "detached-parent" {
+                let lock = coordination::read_permit().unwrap().unwrap();
+                let (intent, _) = restore_claims(&lock, &reopened, RESTORE).unwrap().unwrap();
+                let detached = vault_dir.join("detached");
+                let parent = restored.parent().unwrap();
+                assert!(
+                    observe_file_at_with(&reopened, &intent, &intent.destination, || {
+                        fs::rename(parent, &detached).unwrap();
+                        fs::create_dir(parent).unwrap();
+                        fs::write(&restored, "Substituted source").unwrap();
+                    })
+                    .is_err()
+                );
+                assert_eq!(fs::read_to_string(&restored).unwrap(), "Substituted source");
+                assert_eq!(
+                    fs::read_to_string(detached.join("alternate.md")).unwrap(),
+                    SOURCE
+                );
+            }
             return;
         }
         assert_eq!(records[0].source, "matches");
@@ -1595,5 +1860,49 @@ mod tests {
         let restored = vault_dir.join(target);
         assert_eq!(fs::read_to_string(&restored).unwrap(), SOURCE);
         assert_eq!(fs::metadata(restored).unwrap().ino(), inode);
+    }
+
+    fn race_reviewed_writers(vault: &Vault, path: &Path) {
+        use std::{sync::mpsc::channel, thread, time::Duration};
+        let current = inspect_restored_file(vault, RESTORE).unwrap();
+        let mut first = open_restored_file(vault, RESTORE, &current).unwrap();
+        let mut second = open_restored_file(vault, RESTORE, &current).unwrap();
+        let revision = &current.revision;
+        thread::scope(|scope| {
+            let (first_ready, first_boundary) = channel();
+            let (release_first, wait_first) = channel();
+            let one = scope.spawn(move || {
+                first.save_with_publication_hook(vault, revision, "First valid save", || {
+                    first_ready.send(()).unwrap();
+                    wait_first.recv().unwrap();
+                })
+            });
+            first_boundary.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (second_started, second_attempt) = channel();
+            let (second_ready, second_boundary) = channel();
+            let (release_second, wait_second) = channel();
+            let two = scope.spawn(move || {
+                second_started.send(()).unwrap();
+                second.save_with_publication_hook(vault, revision, "Competing save", || {
+                    second_ready.send(()).unwrap();
+                    wait_second.recv().unwrap();
+                })
+            });
+            second_attempt.recv_timeout(Duration::from_secs(5)).unwrap();
+            let shared = second_boundary
+                .recv_timeout(Duration::from_millis(300))
+                .is_ok();
+            release_first.send(()).unwrap();
+            let first_result = one.join().unwrap();
+            let _ = release_second.send(());
+            let second_result = two.join().unwrap();
+            assert!(first_result.unwrap().durable);
+            assert!(!shared);
+            assert!(matches!(
+                second_result,
+                Err(IntentError::Scope(Error::Conflict))
+            ));
+        });
+        assert_eq!(fs::read_to_string(path).unwrap(), "First valid save");
     }
 }

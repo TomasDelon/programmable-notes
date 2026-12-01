@@ -13,15 +13,16 @@ mod folder_rebind;
 pub use folder_rebind::{FolderRebindOutcome, ReboundFolderGrant};
 mod note_trash;
 pub use note_trash::{
-    begin_note_trash_residue, inspect_note_trash, observe_restored_note, observe_trashed_note,
-    pending_note_trash_restores, pending_trashed_notes, place_prepared_note_trash,
-    prepare_note_trash, read_reviewed_restore, record_reviewed_restore, restore_trashed_note,
-    resume_trash_restore, NoteRestoreObservation, NoteTrashObservation, NoteTrashOutcome,
-    NoteTrashPlacement, NoteTrashPreparation, NoteTrashResidue, NoteTrashResiduePage,
-    NoteTrashResidueScan, PendingNoteRestore, PendingTrashedNote,
+    begin_note_trash_residue, inspect_note_trash, inspect_restored_file, observe_restored_note,
+    observe_trashed_note, open_restored_file, pending_note_trash_restores, pending_trashed_notes,
+    place_prepared_note_trash, prepare_note_trash, read_reviewed_restore, record_reviewed_restore,
+    restore_trashed_note, resume_trash_restore, NoteRestoreObservation, NoteTrashObservation,
+    NoteTrashOutcome, NoteTrashPlacement, NoteTrashPreparation, NoteTrashResidue,
+    NoteTrashResiduePage, NoteTrashResidueScan, PendingNoteRestore, PendingTrashedNote,
+    RestoredFileEditor, RestoredFileObservation,
 };
 mod inspection;
-pub(crate) use coordination::{read_permit, DurablePermits};
+pub(crate) use coordination::{exclusive as reviewed_write_permit, read_permit, DurablePermits};
 pub use file_move::{
     acknowledge_pending_vault_file_move, configure_file_moves, inspect_pending_vault_file_move,
     pending_vault_file_moves, FileMoveOutcome, PendingFileMove,

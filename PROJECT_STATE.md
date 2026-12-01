@@ -82,8 +82,11 @@ parent, records the reviewed observation atomically and rereads that receipt
 after later edits. The original path and parent can be restored at catalog
 capacity using the original hold. Alternate locations still require a separate
 hold. Explicit resume after process exit verifies the parked bytes, destination
-and durable record before moving. Fresh write admission and safe legacy hold
-retirement remain open.
+and durable record before moving. A dedicated native proof opens an explicitly
+reviewed current file and saves while old Store and Save As grants stay fenced.
+The installed app has no Trash command. Automatic reopen after a restored
+file changes inode, safe legacy hold retirement and desktop acceptance remain
+open.
 See `.superpowers/sdd/note-trash/progress.md`.
 
 The file move dialog can review captured links and imports using accepted open

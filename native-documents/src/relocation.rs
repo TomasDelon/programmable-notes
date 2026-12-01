@@ -112,6 +112,23 @@ pub(super) struct PublicationPermits {
 }
 
 impl PublicationPermits {
+    pub(super) fn durable(&self) -> Option<&crate::relocation_intent::DurablePermits> {
+        self.durable.as_ref()
+    }
+
+    pub(super) fn check_restored_file(
+        &self,
+        file: &AuthorizedFile,
+        reviewed_claims: &[&str],
+    ) -> Result<(), Error> {
+        let durable = self.durable.as_ref().ok_or(LOCK_ERROR)?;
+        let parent = file.parent_descriptor();
+        let endpoint = file.endpoint()?;
+        let object = file.snapshot.as_ref().map(|snapshot| &snapshot.metadata);
+        durable.check_excluding(parent, endpoint, object, reviewed_claims)?;
+        check_reserved(&self.local, endpoint, object)
+    }
+
     pub(super) fn check(
         &self,
         parent: &File,
@@ -172,6 +189,15 @@ pub(super) fn permit_file(file: &AuthorizedFile) -> Result<PublicationPermits, E
     let permits = publication_permits()?;
     permits.check_file(file)?;
     Ok(permits)
+}
+
+pub(super) fn reviewed_publication_permits(
+) -> Result<PublicationPermits, crate::relocation_intent::IntentError> {
+    let durable = crate::relocation_intent::reviewed_write_permit()?;
+    Ok(PublicationPermits {
+        durable: Some(durable),
+        local: MOVES.read().map_err(|_| LOCK_ERROR)?,
+    })
 }
 
 // Losing this token deliberately leaves both names protected for the process

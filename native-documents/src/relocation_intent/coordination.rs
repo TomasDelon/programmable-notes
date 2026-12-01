@@ -198,20 +198,20 @@ impl DurablePermits {
         endpoint: (u64, u64, &CStr),
         object: Option<&Metadata>,
     ) -> Result<(), Error> {
-        self.check_excluding(parent, endpoint, object, None)
+        self.check_excluding(parent, endpoint, object, &[])
     }
-    pub(super) fn check_excluding(
+    pub(crate) fn check_excluding(
         &self,
         parent: &File,
         (dev, ino, name): (u64, u64, &CStr),
         object: Option<&Metadata>,
-        excluded: Option<&str>,
+        excluded: &[&str],
     ) -> Result<(), Error> {
         self.check_folder(parent, name)?;
         let mut active = self
             .claims
             .iter()
-            .filter(|claim| claim.phase == "held" && excluded != Some(&claim.id))
+            .filter(|claim| claim.phase == "held" && !excluded.contains(&claim.id.as_str()))
             .peekable();
         if active.peek().is_none() {
             return Ok(());
@@ -330,7 +330,7 @@ fn lock(exclusive: bool) -> Result<Option<DurablePermits>, Error> {
 pub(crate) fn read_permit() -> Result<Option<DurablePermits>, Error> {
     lock(false)
 }
-pub(super) fn exclusive() -> Result<DurablePermits, IntentError> {
+pub(crate) fn exclusive() -> Result<DurablePermits, IntentError> {
     lock(true)?.ok_or(IntentError::Rejected(
         "File moves require trusted coordination",
     ))

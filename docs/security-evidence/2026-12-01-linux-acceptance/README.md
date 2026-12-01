@@ -51,6 +51,16 @@ placement from fresh vault authority. Explicit resume reread and synced the
 record before moving. A refused sync, stale review or independent occupant
 left the note parked. No restart replayed an operation automatically.
 
+A native write proof separately observes the current file at the reviewed
+destination. A new editor must accept its exact bytes and current revision.
+It saved twice while preserving BOM, CRLF and file mode. Ordinary grants issued
+before Trash remained refused. Of two cooperating editors with the same revision,
+one saved and the other received a conflict. An equal-byte independent replacement
+invalidated the live editor and required a fresh explicit observation and
+selection. A detached destination parent, extra hard link and independent held
+claim were refused. The proof stays in the library while desktop lifecycle,
+automatic renewal and retirement of older holds remain open.
+
 ## Idle restart and navigation
 
 The optional authored-inline executable `5acff41e4372d0a2882c219d2ddad72ca9ce133851b52cc3cf37940ac649fabc`
