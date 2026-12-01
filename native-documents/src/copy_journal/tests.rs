@@ -36,6 +36,24 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn dropping_a_copy_journal_releases_the_lock_while_an_inherited_descriptor_remains() {
+    let f = Fixture::new();
+    let journal = CopyJournal::open(&f.private).unwrap();
+    // Between fork and exec, the child can still share this open file description.
+    let inherited = journal.directory.try_clone().unwrap();
+    assert!(matches!(
+        CopyJournal::open_readonly(&f.private),
+        Err(JournalError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock
+    ));
+    drop(journal);
+    let read = CopyJournal::open_readonly(&f.private).unwrap().unwrap();
+    let inherited_read = read.directory.try_clone().unwrap();
+    drop(read);
+    assert!(CopyJournal::open(&f.private).is_ok());
+    drop((inherited, inherited_read));
+}
+
+#[test]
 fn copy_journal_restart_requires_inspection_after_fresh_authorization_and_retains_exact_source() {
     let f = Fixture::new();
     assert!(CopyJournal::open_readonly(&f.private).unwrap().is_none());

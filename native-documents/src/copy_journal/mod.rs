@@ -91,6 +91,13 @@ pub struct CopyJournal {
     location: PathBuf,
     writable: bool,
 }
+impl Drop for CopyJournal {
+    fn drop(&mut self) {
+        // A subprocess can inherit the open file description until exec.
+        // Release ownership when this journal closes.
+        let _ = self.directory.unlock();
+    }
+}
 // Consume the live sequence even when a transport/storage fault interrupts
 // the call before the existing publication slot is reached. The private lock
 // serializes this arm with other journal operations.

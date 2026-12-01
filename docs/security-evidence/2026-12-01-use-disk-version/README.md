@@ -62,3 +62,25 @@ The tested executable and notices were copied to a digest-specific user-local
 directory. The desktop entry was validated and repointed atomically after
 the previous file was retained. The existing editor process and its
 writing stayed open. The system-installed update path remains pending.
+
+## Copy journal lock follow-up
+
+Native CI run 46631902666 failed at a copy journal reopen with EAGAIN
+after the old journal closed. A duplicate-descriptor test reproduced the
+failure locally. Explicit unlock on owner drop corrected it. Both read-only
+and writable owners retained exclusive access while live and released it
+with duplicate descriptors still open. Native tests passed with 232 cases
+and the seven existing infrastructure ignores. The last browser input
+manifest differed only in the two native copy journal files.
+
+The rebuilt Debian image SHA256 is
+`a1254e2db1bb9cb39c7dee8470a26c6ac1274ad8b7a28213265383739b6486a4`.
+Its extracted executable SHA256 is
+`b68ccd982bd8a6eb4b17550cc748eda330ae5a97bff149089dd106a0d5b768c4`.
+Package inspection passed. The same real file conflict journey additionally
+created an exact separate local copy before adopting the reviewed disk text.
+The original file retained its identity, metadata and bytes through both
+choices. Further typing saved normally, and normal close and restart recovered
+the exact draft in a separate file. The first observer passed both choices
+and reached close. The subsequent observer covered the process exit and
+restart. The user-local launcher now points to the rebuilt image.

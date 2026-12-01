@@ -16,6 +16,10 @@ independent writer, zero note changes during adoption, restored editor focus,
 subsequent autosave and exact draft recovery after restart. See the
 [use-disk evidence](docs/security-evidence/2026-12-01-use-disk-version/README.md).
 Keep My Version and automatic merge still require safe concurrent replacement.
+The copy journal now releases its lock when the owning journal closes. A
+descriptor-retention regression reproduced the prior CI refusal. The rebuilt
+package passed Save my version as a copy, Use disk version, continued autosave
+and restart recovery in one Linux journey.
 
 Folder rename is in development under DATA-02/A06. Native tests exercise a real
 case-only rename, collisions, exact bytes and permissions, late external writes,
@@ -92,7 +96,7 @@ Commit `f362902` and CI run `46560709321` cover that earlier scoped result.
 
 ## Installed editor and owner writing
 
-The desktop entry points to the verified user-local ELF `dbeb9130…` and its
+The desktop entry points to the verified user-local ELF `b68ccd98…` and its
 notices. The exact Debian image and previous launcher are retained privately.
 The normal system package upgrade and system AppArmor path acceptance remain
 pending. The earlier ELF `9400c607…` delivered math and recovery in `298941e`
